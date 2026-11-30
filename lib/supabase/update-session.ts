@@ -31,6 +31,11 @@ const AUTH_STATUS_PATHS = ['/auth/pending', '/auth/rejected'] as const
 function isPublicCarbCalculatorPath(pathname: string) {
   return pathname === '/carb-calculator' || pathname.startsWith('/carb-calculator/')
 }
+
+/** 공식 브랜드 홈 — 비로그인 공개 (기존 앱 로그인 게이트와 분리) */
+function isPublicBrandHomePath(pathname: string) {
+  return pathname === '/' || pathname === '/home' || pathname.startsWith('/home/')
+}
 const AUTH_CACHE_TTL_MS = process.env.NODE_ENV === 'development' ? 5000 : 8000
 
 let sessionAuthCache: {
@@ -276,19 +281,11 @@ export async function updateSession(request: NextRequest) {
 
     const { user, staleSession } = await getSessionUser(supabase, request)
 
-    if (isPublicCarbCalculatorPath(request.nextUrl.pathname)) {
+    if (
+      isPublicCarbCalculatorPath(request.nextUrl.pathname) ||
+      isPublicBrandHomePath(request.nextUrl.pathname)
+    ) {
       return finalizeProxyResponse(request, supabaseResponse, staleSession)
-    }
-
-    if (request.nextUrl.pathname === '/' && !user) {
-      const url = request.nextUrl.clone()
-      url.pathname = '/auth/login'
-      url.search = ''
-      return finalizeProxyResponse(
-        request,
-        NextResponse.redirect(url),
-        staleSession || shouldSkipAuthLookup(request),
-      )
     }
 
     if (

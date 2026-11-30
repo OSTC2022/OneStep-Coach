@@ -1,0 +1,275 @@
+/* ONE STEP official brand site — scoped tokens (does not override app chrome) */
+.brand-site {
+  --bs-black: #090909;
+  --bs-black-2: #141414;
+  --bs-off: #f5f5f0;
+  --bs-lime: #b5ff00;
+  --bs-muted: #888888;
+  --bs-track: color-mix(in srgb, var(--bs-lime) 35%, transparent);
+  color: var(--bs-off);
+  background: var(--bs-black);
+  font-family: var(--font-noto-sans-kr), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.brand-site * {
+  box-sizing: border-box;
+}
+
+.brand-site .bs-display {
+  font-family: var(--font-orbitron), var(--font-black-han-sans), sans-serif;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  font-weight: 800;
+  line-height: 0.95;
+}
+
+.brand-site .bs-ko-display {
+  font-family: var(--font-black-han-sans), var(--font-noto-sans-kr), sans-serif;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  font-weight: 400;
+}
+
+.brand-site .bs-track-line {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--bs-track) 12%,
+    var(--bs-lime) 50%,
+    var(--bs-track) 88%,
+    transparent
+  );
+  height: 1px;
+}
+
+.brand-site .bs-media {
+  background:
+    linear-gradient(160deg, rgba(9, 9, 9, 0.15), rgba(9, 9, 9, 0.72)),
+    radial-gradient(ellipse at 70% 40%, rgba(181, 255, 0, 0.12), transparent 55%),
+    repeating-linear-gradient(
+      -12deg,
+      transparent,
+      transparent 18px,
+      rgba(181, 255, 0, 0.04) 18px,
+      rgba(181, 255, 0, 0.04) 19px
+    ),
+    var(--bs-black-2);
+  background-size: cover;
+  background-position: center;
+}
+
+.brand-site .bs-reveal {
+  opacity: 0;
+  transform: translateY(1.25rem);
+  transition:
+    opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-site .bs-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-site .bs-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+.brand-site .bs-nav {
+  transition:
+    background-color 0.35s ease,
+    border-color 0.35s ease,
+    backdrop-filter 0.35s ease;
+}
+
+.brand-site .bs-nav.is-solid {
+  background: color-mix(in srgb, var(--bs-black) 88%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--bs-off) 12%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.brand-site .bs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.7rem 1.35rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.brand-site .bs-btn:active {
+  transform: scale(0.98);
+}
+
+.brand-site .bs-btn-primary {
+  background: var(--bs-lime);
+  color: var(--bs-black);
+}
+
+.brand-site .bs-btn-primary:hover {
+  filter: brightness(1.05);
+}
+
+.brand-site .bs-btn-ghost {
+  background: transparent;
+  color: var(--bs-off);
+  border-color: color-mix(in srgb, var(--bs-off) 35%, transparent);
+}
+
+.brand-site .bs-btn-ghost:hover {
+  border-color: var(--bs-lime);
+  color: var(--bs-lime);
+}
+
+.brand-site .bs-btn-dark {
+  background: var(--bs-black);
+  color: var(--bs-off);
+  border-color: color-mix(in srgb, var(--bs-black) 20%, transparent);
+}
+
+.brand-site .bs-btn-dark:hover {
+  background: var(--bs-black-2);
+}
+
+.brand-site .bs-section {
+  padding: clamp(4.5rem, 10vw, 7.5rem) clamp(1.25rem, 4vw, 3rem);
+}
+
+.brand-site .bs-section-light {
+  background: var(--bs-off);
+  color: var(--bs-black);
+}
+
+.brand-site .bs-section-light .bs-muted {
+  color: #5a5a5a;
+}
+
+.brand-site .bs-muted {
+  color: var(--bs-muted);
+}
+
+.brand-site .bs-lime {
+  color: var(--bs-lime);
+}
+
+.brand-site .bs-grid-pain {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 768px) {
+  .brand-site .bs-grid-pain {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1100px) {
+  .brand-site .bs-grid-pain {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.brand-site .bs-method {
+  display: grid;
+  gap: 1.5rem;
+}
+
+@media (min-width: 900px) {
+  .brand-site .bs-method {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+
+.brand-site .bs-program-row {
+  display: grid;
+  gap: clamp(1.25rem, 3vw, 2.5rem);
+  align-items: stretch;
+}
+
+@media (min-width: 900px) {
+  .brand-site .bs-program-row {
+    grid-template-columns: 1.1fr 0.9fr;
+  }
+
+  .brand-site .bs-program-row.is-flip {
+    grid-template-columns: 0.9fr 1.1fr;
+  }
+
+  .brand-site .bs-program-row.is-flip .bs-program-copy {
+    order: 2;
+  }
+
+  .brand-site .bs-program-row.is-flip .bs-program-media {
+    order: 1;
+  }
+}
+
+.brand-site .bs-faq details {
+  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.brand-site .bs-faq summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 1.1rem 0;
+  font-weight: 600;
+}
+
+.brand-site .bs-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.brand-site .bs-facility-track {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.brand-site .bs-facility-track::-webkit-scrollbar {
+  display: none;
+  height: 0;
+}
+
+.brand-site .bs-facility-track > * {
+  scroll-snap-align: start;
+  flex: 0 0 min(82vw, 22rem);
+}
+
+@media (min-width: 900px) {
+  .brand-site .bs-facility-track > * {
+    flex-basis: min(30vw, 20rem);
+  }
+}
+
+@keyframes bsDemoFade {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -14,8 +14,26 @@ export type KakaoLink =
 
 /** 카카오톡 채널 친구 추가 URL (채널 전용) */
 export function buildKakaoChannelFriendUrl(channelPublicId: string): string {
-  const id = channelPublicId.trim().replace(/\/friend$/i, '')
+  const id = channelPublicId.trim().replace(/\/friend$/i, '').replace(/\/chat$/i, '')
   return `https://pf.kakao.com/${id}/friend`
+}
+
+/** 카카오톡 채널 1:1 채팅 URL (상담·문의) */
+export function buildKakaoChannelChatUrl(channelPublicId: string): string {
+  const id = channelPublicId.trim().replace(/\/friend$/i, '').replace(/\/chat$/i, '')
+  return `https://pf.kakao.com/${id}/chat`
+}
+
+/** 친구추가·홈 URL을 채팅 URL로 변환 */
+export function toKakaoChannelChatUrl(href: string): string {
+  const trimmed = href.trim()
+  if (/\/chat\/?$/i.test(trimmed)) return trimmed.replace(/\/?$/, '')
+  if (/\/friend\/?$/i.test(trimmed)) {
+    return trimmed.replace(/\/friend\/?$/i, '/chat')
+  }
+  const match = trimmed.match(/pf\.kakao\.com\/([^/?#]+)/i)
+  if (match) return buildKakaoChannelChatUrl(match[1])
+  return trimmed
 }
 
 function extractChannelPublicId(value: string): string | null {
@@ -23,14 +41,18 @@ function extractChannelPublicId(value: string): string | null {
 
   if (/^https?:\/\//i.test(trimmed)) {
     const match = trimmed.match(/pf\.kakao\.com\/([^/?#]+)/i)
-    if (match) return match[1].replace(/\/friend$/i, '')
+    if (match) {
+      return match[1].replace(/\/friend$/i, '').replace(/\/chat$/i, '')
+    }
     return null
   }
 
   const normalized = trimmed.replace(/^\/+/, '')
   if (/^pf\.kakao\.com\//i.test(normalized)) {
     const id = normalized.replace(/^pf\.kakao\.com\//i, '').split(/[/?#]/)[0]
-    return id ? id.replace(/\/friend$/i, '') : null
+    return id
+      ? id.replace(/\/friend$/i, '').replace(/\/chat$/i, '')
+      : null
   }
 
   if (/^_[A-Za-z0-9_-]+$/.test(trimmed)) return trimmed

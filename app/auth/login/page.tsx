@@ -1,6 +1,7 @@
 'use client'
 
 import { Suspense, useEffect, useState, type FormEvent } from 'react'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { isRedirectError } from 'next/dist/client/components/redirect-error'
 import { requestPasswordReset, signIn } from '@/lib/actions/auth'
@@ -270,10 +271,10 @@ function LoginPageInner() {
   }, [resetState])
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center p-4 bg-background">
+    <div className="relative flex min-h-screen flex-col items-center justify-center p-4 bg-background">
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/10 via-background to-background" />
 
-      <Card className="w-full max-w-md relative z-10 border-border/50 bg-card/80 backdrop-blur-sm">
+      <Card className="relative z-10 w-full max-w-md border-border/50 bg-card/80 backdrop-blur-sm">
         <CardHeader className="space-y-4 text-center">
           <BrandPulseAppIcon className="mx-auto h-20 w-20 translate-y-2" />
           <div>
@@ -605,6 +606,14 @@ function LoginPageInner() {
           </Tabs>
         </CardContent>
       </Card>
+      <p className="relative z-10 mt-6 text-center text-sm text-muted-foreground">
+        <Link
+          href="/home"
+          className="underline-offset-4 transition-colors hover:text-foreground hover:underline"
+        >
+          공식 홈페이지 보기
+        </Link>
+      </p>
     </div>
   )
 }
