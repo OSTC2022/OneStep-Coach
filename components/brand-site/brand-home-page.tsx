@@ -590,6 +590,14 @@ export function BrandHomePage() {
             <div className="space-y-2 text-white/70">
               <p>{CENTER_INFO.address}</p>
               <p>{CENTER_INFO.hours}</p>
+              {CENTER_INFO.phone ? (
+                <a
+                  href={`tel:${CENTER_INFO.phone.replace(/-/g, '')}`}
+                  className="block text-white/70 no-underline"
+                >
+                  TEL. {CENTER_INFO.phone}
+                </a>
+              ) : null}
               <a
                 href={BRAND.instagram}
                 target="_blank"
