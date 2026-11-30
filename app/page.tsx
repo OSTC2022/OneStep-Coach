@@ -1,7 +1,5 @@
 import type { Metadata } from 'next'
 import { BrandHomePage } from '@/components/brand-site/brand-home-page'
-import { HomeLauncher } from '@/components/brand/home-launcher'
-import { resolveHomeDestination } from '@/lib/home-destination'
 
 export const metadata: Metadata = {
   title: {
@@ -31,14 +29,6 @@ export const metadata: Metadata = {
   },
 }
 
-export default async function Home() {
-  const redirectTo = await resolveHomeDestination()
-
-  // 로그인 회원·PWA: 기존처럼 스플래시 후 대시보드
-  if (redirectTo) {
-    return <HomeLauncher redirectTo={redirectTo} />
-  }
-
-  // 비로그인: 공식 브랜드 홈
+export default function Home() {
   return <BrandHomePage />
 }
