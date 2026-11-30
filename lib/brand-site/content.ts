@@ -116,7 +116,7 @@ export const PROGRAMS = [
     code: '04',
     name: 'BODY PROJECT',
     nameKo: '체력·다이어트 클래스',
-    status: 'coming' as const,
+    status: 'open' as const,
     summary:
       '육상 트레이닝의 원리를 활용해 러닝과 전신 운동을 결합한 집중형 프로그램.',
     points: [

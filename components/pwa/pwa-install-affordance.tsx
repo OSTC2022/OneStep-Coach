@@ -9,6 +9,10 @@ export function PwaInstallAffordance() {
   const pathname = usePathname() ?? ''
 
   if (pathname.startsWith('/dashboard')) return null
+  // 브랜드 홈 헤더 CTA와 겹치지 않도록 숨김
+  if (pathname === '/' || pathname === '/home' || pathname.startsWith('/home/')) {
+    return null
+  }
 
   const showShare = pathname.startsWith('/auth/login')
 

@@ -34,17 +34,17 @@ export function BrandNav() {
         solid && 'is-solid',
       )}
     >
-      <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4 sm:h-16 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-14 max-w-7xl items-center gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
         <a
           href="#top"
-          className="flex min-w-0 shrink-0 items-center gap-2.5 no-underline sm:gap-3"
+          className="flex min-w-0 shrink items-center gap-2 no-underline sm:gap-3"
         >
-          <BrandPulseAppIcon className="h-9 w-9 sm:h-10 sm:w-10" />
+          <BrandPulseAppIcon className="h-8 w-8 shrink-0 sm:h-10 sm:w-10" />
           <span className="min-w-0">
-            <p className="bs-display text-[13px] text-[color:var(--bs-off)] sm:text-sm">
+            <p className="bs-display truncate text-[11px] text-[color:var(--bs-off)] sm:text-sm">
               {BRAND.name}
             </p>
-            <p className="truncate text-[9px] tracking-[0.14em] text-[color:var(--bs-muted)] sm:text-[10px]">
+            <p className="hidden truncate text-[9px] tracking-[0.14em] text-[color:var(--bs-muted)] sm:block sm:text-[10px]">
               TRAINING CENTER
             </p>
           </span>
@@ -62,21 +62,31 @@ export function BrandNav() {
           ))}
         </nav>
 
-        <div className="ml-auto flex items-center gap-2">
-          <a href="#contact" className="bs-btn bs-btn-primary hidden sm:inline-flex">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <a
+            href="#contact"
+            className="bs-btn bs-btn-primary !min-h-8 !px-2.5 !py-0 text-[11px] whitespace-nowrap sm:!min-h-[2.75rem] sm:!px-[1.35rem] sm:!py-[0.7rem] sm:text-[0.8125rem]"
+          >
             체험 신청
           </a>
-          <Link href={BRAND.loginHref} className="bs-btn bs-btn-ghost">
+          <Link
+            href={BRAND.loginHref}
+            className="bs-btn bs-btn-ghost !min-h-8 !px-2.5 !py-0 text-[11px] whitespace-nowrap sm:!min-h-[2.75rem] sm:!px-[1.35rem] sm:!py-[0.7rem] sm:text-[0.8125rem]"
+          >
             회원 로그인
           </Link>
           <button
             type="button"
-            className="inline-flex h-10 w-10 items-center justify-center border border-white/20 text-[color:var(--bs-off)] lg:hidden"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center border border-white/20 text-[color:var(--bs-off)] sm:h-10 sm:w-10 lg:hidden"
             aria-label={open ? '메뉴 닫기' : '메뉴 열기'}
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
           >
-            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {open ? (
+              <X className="h-4 w-4 sm:h-5 sm:w-5" />
+            ) : (
+              <Menu className="h-4 w-4 sm:h-5 sm:w-5" />
+            )}
           </button>
         </div>
       </div>
