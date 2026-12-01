@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { format, parseISO } from 'date-fns'
 import { ko } from 'date-fns/locale'
 import {
@@ -66,7 +66,8 @@ export function LessonStatusMemoBoard({
   onNotesChange,
   defaultOpen = false,
 }: LessonStatusMemoBoardProps) {
-  const [open, setOpen] = useState(defaultOpen)
+  // 마운트 즉시 open=true 하면 Radix Dialog가 트리거 교체 클릭과 경합해 터질 수 있음
+  const [open, setOpen] = useState(false)
   const [notes, setNotes] = useState<StaffMemoNote[]>(initialNotes)
   const [search, setSearch] = useState('')
   const [nameInput, setNameInput] = useState('')
@@ -77,6 +78,7 @@ export function LessonStatusMemoBoard({
   const [searchOpen, setSearchOpen] = useState(false)
   const [isSearching, setIsSearching] = useState(false)
   const [isPending, startTransition] = useTransition()
+  const didAutoOpenRef = useRef(false)
 
   function replaceNotes(next: StaffMemoNote[], syncParent = true) {
     setNotes(next)
@@ -93,6 +95,18 @@ export function LessonStatusMemoBoard({
       toast.warning('DB 마이그레이션 필요', { description: migrationWarning })
     }
   }, [migrationWarning])
+
+  useEffect(() => {
+    if (!defaultOpen || didAutoOpenRef.current) return
+    didAutoOpenRef.current = true
+    const timer = window.setTimeout(() => {
+      setOpen(true)
+      refreshNotesQuietly()
+    }, 60)
+    return () => window.clearTimeout(timer)
+    // refreshNotesQuietly는 매 렌더 재생성 — defaultOpen 최초 1회만
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultOpen])
 
   useEffect(() => {
     const q = nameInput.trim()
@@ -272,7 +286,7 @@ export function LessonStatusMemoBoard({
 
       <DialogContent
         mobileSheet
-        className="flex max-h-[min(90dvh,720px)] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
+        className="flex max-h-[min(90dvh,720px)] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden bg-background p-0 sm:max-w-md"
       >
         <DialogHeader className="shrink-0 border-b border-border/70 bg-muted/25 px-4 py-3 text-left">
           <DialogTitle className="flex items-center gap-2 text-base">

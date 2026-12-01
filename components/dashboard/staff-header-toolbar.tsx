@@ -58,6 +58,11 @@ const RunningScheduleToolbarButton = dynamic(
 function LazyMemoBoardButton({ className }: { className?: string }) {
   const [active, setActive] = useState(false)
 
+  useEffect(() => {
+    // hover 시 미리 받아 두면 첫 클릭 체감이 좋아짐
+    void import('@/components/lesson-status/lesson-status-memo-board')
+  }, [])
+
   if (!active) {
     return (
       <Button
@@ -65,6 +70,9 @@ function LazyMemoBoardButton({ className }: { className?: string }) {
         variant="outline"
         size="sm"
         className={cn(TRIGGER, className)}
+        onPointerEnter={() => {
+          void import('@/components/lesson-status/lesson-status-memo-board')
+        }}
         onClick={() => setActive(true)}
       >
         <NotebookPen className="mr-1 h-3.5 w-3.5" />
