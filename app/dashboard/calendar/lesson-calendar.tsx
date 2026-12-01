@@ -54,6 +54,8 @@ import { InstructorColorLabel } from '@/components/instructors/instructor-color-
 import { CalendarSearch } from './calendar-search'
 import { CalendarInstructorList } from './calendar-instructor-list'
 import { LessonStatusMemoBoard } from '@/components/lesson-status/lesson-status-memo-board'
+import { BookingOfferToolbarButton } from '@/components/dashboard/booking-offer-dialog'
+import { CoachDayShareToolbarButton } from '@/components/dashboard/coach-day-share-dialog'
 import { RunningScheduleToolbarButton } from '@/components/dashboard/running-schedule-toolbar-button'
 import type { StaffMemoNote } from '@/lib/actions/staff-memo-notes'
 import type { CenterRunningTrainingScheduleBundle } from '@/lib/actions/center-running-training-schedule'
@@ -181,6 +183,8 @@ interface LessonCalendarProps {
   memoMigrationWarning?: string
   initialRunningSchedule?: CenterRunningTrainingScheduleBundle | null
   initialYouthRunningSchedule?: CenterRunningTrainingScheduleBundle | null
+  /** 예약 링크·오늘 수업 공유 — 관리자만 */
+  canManagePublicLinks?: boolean
 }
 
 export function LessonCalendar({
@@ -192,6 +196,7 @@ export function LessonCalendar({
   memoMigrationWarning,
   initialRunningSchedule = null,
   initialYouthRunningSchedule = null,
+  canManagePublicLinks = false,
 }: LessonCalendarProps) {
   const [view, setView] = useState<CalendarView>('month')
   const [currentDate, setCurrentDate] = useState(new Date())
@@ -1744,6 +1749,20 @@ export function LessonCalendar({
             migrationWarning={memoMigrationWarning}
             triggerClassName="h-7 text-[11px] md:h-8 md:text-xs"
           />
+          {canManagePublicLinks ? (
+            <BookingOfferToolbarButton
+              triggerClassName="h-7 text-[11px] md:h-8 md:text-xs"
+              lessons={lessons}
+              instructors={instructors}
+            />
+          ) : null}
+          {canManagePublicLinks ? (
+            <CoachDayShareToolbarButton
+              triggerClassName="h-7 text-[11px] md:h-8 md:text-xs"
+              instructors={instructors}
+              currentInstructorId={defaultInstructorId}
+            />
+          ) : null}
           <RunningScheduleToolbarButton
             initialBundle={initialRunningSchedule}
             initialYouthBundle={initialYouthRunningSchedule}

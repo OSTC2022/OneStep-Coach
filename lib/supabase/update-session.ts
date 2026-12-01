@@ -36,6 +36,16 @@ function isPublicCarbCalculatorPath(pathname: string) {
 function isPublicBrandHomePath(pathname: string) {
   return pathname === '/' || pathname === '/home' || pathname.startsWith('/home/')
 }
+
+/** 공개 예약 링크 — 로그인 없이 슬롯 선택 */
+function isPublicBookingPath(pathname: string) {
+  return pathname === '/book' || pathname.startsWith('/book/')
+}
+
+/** 강사 일일 수업 공유 — 로그인 없이 일정 확인 */
+function isPublicCoachDayPath(pathname: string) {
+  return pathname === '/coach-day' || pathname.startsWith('/coach-day/')
+}
 const AUTH_CACHE_TTL_MS = process.env.NODE_ENV === 'development' ? 5000 : 8000
 
 let sessionAuthCache: {
@@ -283,7 +293,9 @@ export async function updateSession(request: NextRequest) {
 
     if (
       isPublicCarbCalculatorPath(request.nextUrl.pathname) ||
-      isPublicBrandHomePath(request.nextUrl.pathname)
+      isPublicBrandHomePath(request.nextUrl.pathname) ||
+      isPublicBookingPath(request.nextUrl.pathname) ||
+      isPublicCoachDayPath(request.nextUrl.pathname)
     ) {
       return finalizeProxyResponse(request, supabaseResponse, staleSession)
     }

@@ -1,3 +1,4 @@
+import { getCurrentUser } from '@/lib/actions/auth'
 import { getLessonsForRange } from '@/lib/actions/lessons'
 import { getInstructorForCurrentUser, getInstructors } from '@/lib/actions/instructors'
 import { listMembersForCalendarPicker } from '@/lib/actions/members'
@@ -57,6 +58,7 @@ export default async function CalendarPage() {
     memoResult,
     runningSchedule,
     youthRunningSchedule,
+    currentUser,
   ] = await Promise.all([
     getLessonsForRange(dateFrom, dateTo),
     getInstructors({ isActive: true, calendar: true, limit: 80 }),
@@ -65,6 +67,7 @@ export default async function CalendarPage() {
     listStaffMemoNotes(),
     getCenterRunningTrainingScheduleForStaff('adult_running'),
     getCenterRunningTrainingScheduleForStaff('youth_athletics'),
+    getCurrentUser(),
   ])
 
   if (process.env.NODE_ENV === 'development') {
@@ -85,6 +88,7 @@ export default async function CalendarPage() {
         memoMigrationWarning={memoResult.warning}
         initialRunningSchedule={runningSchedule}
         initialYouthRunningSchedule={youthRunningSchedule}
+        canManagePublicLinks={currentUser?.role === 'admin'}
       />
     </div>
   )

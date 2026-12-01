@@ -22,6 +22,7 @@ interface CalendarViewProps {
   memoMigrationWarning?: string
   initialRunningSchedule?: CenterRunningTrainingScheduleBundle | null
   initialYouthRunningSchedule?: CenterRunningTrainingScheduleBundle | null
+  canManagePublicLinks?: boolean
 }
 
 export function CalendarView(props: CalendarViewProps) {
