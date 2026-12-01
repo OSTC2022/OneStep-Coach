@@ -288,6 +288,6 @@ export const CENTER_INFO = {
   address: '경기도 오산시 오산로 393 원스텝 트레이닝 센터 3층',
   phone: '031-375-6163',
   /** 채널 URL/ID — NEXT_PUBLIC_BRAND_KAKAO_CHANNEL 이 있으면 그쪽이 우선 */
-  kakao: 'onesteptc' as string | null,
+  kakao: '_xjLfeX' as string | null,
   hours: '평일 11시 ~ 20시 · 주말 09시 ~ 18시',
 }

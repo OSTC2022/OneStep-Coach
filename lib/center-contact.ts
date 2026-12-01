@@ -18,7 +18,8 @@ export const CENTER_CONTACT_TOPICS = [
 ] as const
 
 export const KAKAO_CHANNEL_QR_SRC = '/images/kakao-channel-qr.png'
-export const KAKAO_CHANNEL_DEFAULT_ID = 'onesteptc'
+/** pf.kakao.com 공개 채널 ID (검색 아이디 @onesteptc 와 별개) */
+export const KAKAO_CHANNEL_DEFAULT_ID = '_xjLfeX'
 
 const UNASSIGNED_COACH_LABEL = '자율배정'
 

@@ -27,7 +27,7 @@ const CENTER_SETTINGS_SELECT_LEGACY =
 export const DEFAULT_CENTER_SETTINGS: CenterSettings = {
   id: CENTER_SETTINGS_ID,
   name: '센터',
-  kakao_id: 'onesteptc',
+  kakao_id: '_xjLfeX',
   instagram_id: null,
   blog_url: null,
   center_phone: null,
