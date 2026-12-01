@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, Loader2, MessageCircle, Share2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -82,13 +82,16 @@ export function CoachDayShareToolbarButton({
   instructors,
   currentInstructorId,
   triggerClassName,
+  defaultOpen = false,
 }: {
   instructors: Instructor[]
   currentInstructorId?: string | null
   triggerClassName?: string
+  defaultOpen?: boolean
 }) {
   const today = useMemo(() => toDateValue(new Date()), [])
   const [open, setOpen] = useState(false)
+  const didAutoOpenRef = useRef(false)
   const [instructorId, setInstructorId] = useState(() =>
     pickDefaultInstructorId(instructors, currentInstructorId),
   )
@@ -119,6 +122,22 @@ export function CoachDayShareToolbarButton({
     }
     setShares(result.items ?? [])
   }
+
+  useEffect(() => {
+    if (!instructors.length) return
+    setInstructorId((prev) =>
+      prev && instructors.some((item) => item.id === prev)
+        ? prev
+        : pickDefaultInstructorId(instructors, currentInstructorId),
+    )
+  }, [instructors, currentInstructorId])
+
+  useEffect(() => {
+    if (!defaultOpen || didAutoOpenRef.current) return
+    didAutoOpenRef.current = true
+    const timer = window.setTimeout(() => setOpen(true), 60)
+    return () => window.clearTimeout(timer)
+  }, [defaultOpen])
 
   useEffect(() => {
     if (!open) return

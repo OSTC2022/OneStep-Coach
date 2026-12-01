@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { ListChecks, Loader2, NotebookPen } from 'lucide-react'
+import { ListChecks, Loader2, NotebookPen, Share2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StaffToolbarErrorBoundary } from '@/components/dashboard/staff-toolbar-error-boundary'
 import { getInstructors } from '@/lib/actions/instructors'
@@ -59,7 +59,6 @@ function LazyMemoBoardButton({ className }: { className?: string }) {
   const [active, setActive] = useState(false)
 
   useEffect(() => {
-    // hover 시 미리 받아 두면 첫 클릭 체감이 좋아짐
     void import('@/components/lesson-status/lesson-status-memo-board')
   }, [])
 
@@ -92,17 +91,17 @@ function LazyMemoBoardButton({ className }: { className?: string }) {
   )
 }
 
-/** 관리자·강사 전역 상단 */
-export function StaffHeaderToolbar({ user }: { user: User }) {
-  const pathname = usePathname()
-  const isAdmin = user.role === 'admin'
-  const isStaff = isAdmin || user.role === 'instructor'
+/** 첫 화면부터 아이콘 표시 · 클릭 한 번에 다이얼로그 오픈 */
+function LazyCoachDayShareButton({ className }: { className?: string }) {
+  const [active, setActive] = useState(false)
   const [instructors, setInstructors] = useState<Instructor[]>([])
-  const [coachReady, setCoachReady] = useState(false)
-  const hideHeaderMemo = pathname?.startsWith('/dashboard/lesson-status')
 
   useEffect(() => {
-    if (!isAdmin || !coachReady) return
+    void import('@/components/dashboard/coach-day-share-dialog')
+  }, [])
+
+  useEffect(() => {
+    if (!active) return
     let cancelled = false
     void getInstructors({ isActive: true, calendar: true, limit: 80 })
       .then((list) => {
@@ -114,7 +113,43 @@ export function StaffHeaderToolbar({ user }: { user: User }) {
     return () => {
       cancelled = true
     }
-  }, [isAdmin, coachReady])
+  }, [active])
+
+  if (!active) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className={cn(TRIGGER, className)}
+        onPointerEnter={() => {
+          void import('@/components/dashboard/coach-day-share-dialog')
+        }}
+        onClick={() => setActive(true)}
+      >
+        <Share2 className="mr-1 h-3.5 w-3.5" />
+        오늘 수업 공유
+      </Button>
+    )
+  }
+
+  return (
+    <StaffToolbarErrorBoundary fallbackLabel="오늘 수업 공유">
+      <CoachDayShareToolbarButton
+        triggerClassName={cn(TRIGGER, className)}
+        instructors={instructors}
+        defaultOpen
+      />
+    </StaffToolbarErrorBoundary>
+  )
+}
+
+/** 관리자·강사 전역 상단 */
+export function StaffHeaderToolbar({ user }: { user: User }) {
+  const pathname = usePathname()
+  const isAdmin = user.role === 'admin'
+  const isStaff = isAdmin || user.role === 'instructor'
+  const hideHeaderMemo = pathname?.startsWith('/dashboard/lesson-status')
 
   if (!isStaff) return null
 
@@ -128,26 +163,7 @@ export function StaffHeaderToolbar({ user }: { user: User }) {
         </StaffToolbarErrorBoundary>
       ) : null}
 
-      {isAdmin ? (
-        coachReady ? (
-          <StaffToolbarErrorBoundary fallbackLabel="오늘 수업 공유">
-            <CoachDayShareToolbarButton
-              triggerClassName={TRIGGER}
-              instructors={instructors}
-            />
-          </StaffToolbarErrorBoundary>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={TRIGGER}
-            onClick={() => setCoachReady(true)}
-          >
-            오늘 수업 공유
-          </Button>
-        )
-      ) : null}
+      {isAdmin ? <LazyCoachDayShareButton /> : null}
 
       <StaffToolbarErrorBoundary fallbackLabel="러닝 스케줄">
         <RunningScheduleToolbarButton triggerClassName={TRIGGER} />
