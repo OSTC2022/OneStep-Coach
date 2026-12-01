@@ -33,10 +33,6 @@ export type BrandTrialInquiryResult =
 
 const PROGRAM_IDS = new Set(PROGRAMS.map((p) => p.id))
 
-/** IP/폰 기준 간단 쿨다운 (서버리스에서는 인스턴스 단위 best-effort) */
-const recentByKey = new Map<string, number>()
-const COOLDOWN_MS = 60_000
-
 export async function submitBrandTrialInquiry(
   input: BrandTrialInquiryInput,
 ): Promise<BrandTrialInquiryResult> {
@@ -79,15 +75,6 @@ export async function submitBrandTrialInquiry(
     return { ok: false, error: '상담 내용은 500자 이내로 작성해 주세요.' }
   }
 
-  const cooldownKey = phone
-  const last = recentByKey.get(cooldownKey) ?? 0
-  if (Date.now() - last < COOLDOWN_MS) {
-    return {
-      ok: false,
-      error: '잠시 후 다시 신청해 주세요. (1분 이내 중복 신청 제한)',
-    }
-  }
-
   const chatUrl = getBrandKakaoChatUrl()
   if (!chatUrl) {
     return {
@@ -110,7 +97,6 @@ export async function submitBrandTrialInquiry(
     message,
   })
 
-  recentByKey.set(cooldownKey, Date.now())
   return {
     ok: true,
     channel: 'kakao',
