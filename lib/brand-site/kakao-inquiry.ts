@@ -43,7 +43,10 @@ export function getBrandKakaoChatUrl(): string | null {
 export type TrialInquiryDraft = {
   name: string
   phone: string
+  age?: string
+  sport?: string
   programLabel: string
+  preferredDates?: string[]
   preferredTime?: string
   message?: string
 }
@@ -54,8 +57,13 @@ export function buildTrialKakaoMessage(draft: TrialInquiryDraft): string {
     '[ONE STEP 체험 수업 신청]',
     `이름: ${draft.name}`,
     `연락처: ${draft.phone}`,
-    `관심 프로그램: ${draft.programLabel}`,
   ]
+  if (draft.age?.trim()) lines.push(`나이(만): ${draft.age.trim()}`)
+  if (draft.sport?.trim()) lines.push(`현재 종목: ${draft.sport.trim()}`)
+  lines.push(`관심 프로그램: ${draft.programLabel}`)
+  if (draft.preferredDates?.length) {
+    lines.push(`희망 일시: ${draft.preferredDates.join(', ')}`)
+  }
   if (draft.preferredTime?.trim()) {
     lines.push(`희망 시간: ${draft.preferredTime.trim()}`)
   }

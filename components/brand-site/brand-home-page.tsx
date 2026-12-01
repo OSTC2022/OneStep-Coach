@@ -539,11 +539,11 @@ export function BrandHomePage() {
               신청하세요.
             </h2>
             <p className="bs-reveal mt-4 text-sm leading-relaxed text-[color:var(--bs-black)]/70">
-              신청해 주셔서 감사합니다.
+              신청서를 작성하신 뒤 카카오톡으로 보내 주세요.
               <br />
-              남겨주신 내용을 꼼꼼히 확인한 뒤 연락처로 순차 안내드리며,
+              남겨주신 내용을 확인한 뒤 순차 안내드리며,
               <br />
-              운영 시간 내에는 최대한 빠르게 문자 또는 전화로 연락드리겠습니다.
+              운영 시간 내에는 최대한 빠르게 카톡 또는 전화로 연락드리겠습니다.
             </p>
             <div className="bs-track-line bs-reveal mt-8 w-full max-w-xs" />
             <dl className="bs-reveal mt-8 space-y-3 text-sm">

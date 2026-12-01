@@ -2,10 +2,10 @@
 
 import { PROGRAMS } from '@/lib/brand-site/content'
 import {
-  isSolapiSmsConfigured,
-  normalizeKrPhone,
-  sendSolapiSms,
-} from '@/lib/brand-site/solapi-sms'
+  buildTrialKakaoMessage,
+  getBrandKakaoChatUrl,
+} from '@/lib/brand-site/kakao-inquiry'
+import { normalizeKrPhone } from '@/lib/brand-site/solapi-sms'
 
 export type BrandTrialInquiryInput = {
   name: string
@@ -20,7 +20,12 @@ export type BrandTrialInquiryInput = {
 }
 
 export type BrandTrialInquiryResult =
-  | { ok: true; channel: 'sms' }
+  | {
+      ok: true
+      channel: 'kakao'
+      chatUrl: string
+      draftMessage: string
+    }
   | {
       ok: false
       error: string
@@ -31,33 +36,6 @@ const PROGRAM_IDS = new Set(PROGRAMS.map((p) => p.id))
 /** IP/폰 기준 간단 쿨다운 (서버리스에서는 인스턴스 단위 best-effort) */
 const recentByKey = new Map<string, number>()
 const COOLDOWN_MS = 60_000
-
-function buildOwnerSmsText(input: {
-  name: string
-  phone: string
-  age?: string
-  sport?: string
-  programLabel: string
-  preferredDates?: string[]
-  preferredTime?: string
-  message?: string
-}): string {
-  // 발신번호(From)는 솔라피 등록 번호만 가능. 신청자 번호는 본문에 넣어 회신·연락용으로 표시.
-  const lines = [
-    '[ONE STEP 체험신청]',
-    `신청자:${input.name}`,
-    `회신연락처:${input.phone}`,
-    ...(input.age ? [`나이(만):${input.age}`] : []),
-    ...(input.sport ? [`현재종목:${input.sport}`] : []),
-    `프로그램:${input.programLabel}`,
-  ]
-  if (input.preferredDates?.length) {
-    lines.push(`희망일시:${input.preferredDates.join(', ')}`)
-  }
-  if (input.preferredTime) lines.push(`희망시간:${input.preferredTime}`)
-  if (input.message) lines.push(`상담내용:${input.message}`)
-  return lines.join('\n')
-}
 
 export async function submitBrandTrialInquiry(
   input: BrandTrialInquiryInput,
@@ -110,17 +88,18 @@ export async function submitBrandTrialInquiry(
     }
   }
 
-  if (!isSolapiSmsConfigured()) {
+  const chatUrl = getBrandKakaoChatUrl()
+  if (!chatUrl) {
     return {
       ok: false,
-      error: '문자 알림이 아직 설정되지 않았습니다. 환경변수를 확인해 주세요.',
+      error: '카카오톡 채널이 설정되지 않았습니다. 잠시 후 다시 시도해 주세요.',
     }
   }
 
   const programLabel =
     PROGRAMS.find((p) => p.id === programId)?.nameKo ?? programId
 
-  const text = buildOwnerSmsText({
+  const draftMessage = buildTrialKakaoMessage({
     name,
     phone: phoneRaw,
     age,
@@ -131,14 +110,11 @@ export async function submitBrandTrialInquiry(
     message,
   })
 
-  const sent = await sendSolapiSms(text)
-  if (!sent.ok) {
-    return {
-      ok: false,
-      error: sent.error,
-    }
-  }
-
   recentByKey.set(cooldownKey, Date.now())
-  return { ok: true, channel: 'sms' }
+  return {
+    ok: true,
+    channel: 'kakao',
+    chatUrl,
+    draftMessage,
+  }
 }

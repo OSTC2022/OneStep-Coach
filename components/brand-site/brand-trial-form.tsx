@@ -208,10 +208,19 @@ export function BrandTrialForm() {
       })
 
       if (result.ok) {
-        toast.success('체험 신청이 접수되었습니다.', {
-          description: '센터로 문자 알림이 전송되었습니다. 곧 연락드리겠습니다.',
+        try {
+          await navigator.clipboard.writeText(result.draftMessage)
+        } catch {
+          /* 클립보드 실패해도 카톡은 열기 */
+        }
+        window.open(result.chatUrl, '_blank', 'noopener,noreferrer')
+        toast.success('카카오톡으로 이어집니다.', {
+          description:
+            '신청 내용이 복사되었습니다. 카톡 채팅창에 붙여넣기(길게 누르기 → 붙여넣기) 해주세요.',
+          duration: 8000,
         })
         form.reset()
+        setProgramId('')
         setPickerDate(tomorrowDateValue())
         setPreferredSlots([])
         return
@@ -232,13 +241,9 @@ export function BrandTrialForm() {
       onSubmit={(e) => void onSubmit(e)}
       className="bs-reveal border border-black/10 bg-white p-5 shadow-sm sm:p-7"
     >
-      <p className="mb-4 text-sm leading-relaxed text-black/65">
-        신청해 주셔서 감사합니다.
-        <br />
-        남겨주신 내용을 확인한 뒤 연락처로 순차 안내드리며,
-        <br />
-        운영 시간 내에는 최대한 빠르게 문자 또는 전화로 연락드리겠습니다.
-      </p>
+      <h3 className="bs-ko-display mb-5 text-[1.35rem] font-bold tracking-tight text-black sm:text-[1.55rem]">
+        체험 수업 신청서
+      </h3>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block text-sm">
@@ -370,7 +375,7 @@ export function BrandTrialForm() {
         disabled={pending}
         className="bs-btn bs-btn-dark mt-6 w-full disabled:opacity-60"
       >
-        {pending ? '신청 접수 중…' : '체험 수업 신청하기'}
+        {pending ? '카카오톡 연결 중…' : '카카오톡으로 신청하기'}
       </button>
 
       {pickerOpen ? (
