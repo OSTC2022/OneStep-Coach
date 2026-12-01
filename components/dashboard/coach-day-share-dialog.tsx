@@ -26,6 +26,7 @@ import {
   createCoachDayShare,
   listMyCoachDayShares,
   previewCoachDayLessons,
+  reopenCoachDayShare,
   sendCoachDayKakao,
   type CoachDayShareListItem,
 } from '@/lib/actions/coach-day-shares'
@@ -230,6 +231,16 @@ export function CoachDayShareToolbarButton({
       return
     }
     toast.success('공유 링크를 마감했습니다.')
+    await refreshShares()
+  }
+
+  async function handleReopen(id: string) {
+    const result = await reopenCoachDayShare(id)
+    if (result.error) {
+      toast.error(result.error)
+      return
+    }
+    toast.success('공유 링크를 다시 열었습니다.')
     await refreshShares()
   }
 
@@ -493,7 +504,17 @@ export function CoachDayShareToolbarButton({
                       >
                         마감
                       </Button>
-                    ) : null}
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8"
+                        onClick={() => void handleReopen(share.id)}
+                      >
+                        다시 열기
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}

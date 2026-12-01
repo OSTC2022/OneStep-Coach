@@ -372,6 +372,29 @@ export async function closeCoachDayShare(
   return { ok: true }
 }
 
+export async function reopenCoachDayShare(
+  shareId: string,
+): Promise<{ ok?: true; error?: string }> {
+  const user = await requireRole(['admin'])
+  const supabase = await createClient()
+
+  const { data, error } = await supabase
+    .from('coach_day_shares')
+    .update({ status: 'open' })
+    .eq('id', shareId)
+    .eq('created_by', user.id)
+    .select('id')
+    .maybeSingle()
+
+  if (error) {
+    if (isMissingTableError(error)) return { error: TABLE_HINT }
+    return { error: '공유 링크를 다시 열지 못했습니다.' }
+  }
+  if (!data) return { error: '공유 링크를 찾을 수 없습니다.' }
+  revalidatePath('/dashboard/calendar')
+  return { ok: true }
+}
+
 export async function getPublicCoachDayShare(
   token: string,
 ): Promise<PublicCoachDayShare | null> {
