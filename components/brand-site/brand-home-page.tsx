@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import { ChevronDown, MapPinned } from 'lucide-react'
 import { BrandNav } from '@/components/brand-site/brand-nav'
@@ -20,10 +21,12 @@ import {
   PROGRAMS,
   TECH_LIVE,
 } from '@/lib/brand-site/content'
+import { cn } from '@/lib/utils'
 import './brand-site.css'
 
 export function BrandHomePage() {
   useBrandReveal()
+  const [openCoach, setOpenCoach] = useState<string | null>(null)
 
   return (
     <div className="brand-site min-h-[100dvh]" id="top">
@@ -282,71 +285,90 @@ export function BrandHomePage() {
             전문성이 만드는 성장.
           </h2>
           <div className="mt-12 grid max-w-3xl gap-6 sm:grid-cols-2">
-            {COACHES.map((coach) => (
-              <article
-                key={coach.name}
-                className="bs-reveal group relative border border-white/10 bg-[color:var(--bs-black-2)]"
-              >
-                <div className="relative">
-                  <BrandMedia
-                    src={coach.image}
-                    alt={`${coach.name} 코치`}
-                    className="aspect-[4/5] w-full"
-                    objectPosition={coach.imagePosition}
-                    zoom={coach.imageZoom}
-                  />
-                  <div className="pointer-events-none absolute inset-0 flex flex-col overflow-hidden bg-black/92 p-3.5 opacity-0 transition-opacity duration-300 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:opacity-100 sm:p-4">
-                    <p className="bs-display shrink-0 text-[10px] font-semibold tracking-[0.2em] text-[color:var(--bs-lime)]">
-                      PROFILE
-                    </p>
-                    <div className="mt-2.5 flex min-h-0 flex-1 flex-col justify-between gap-2.5 overflow-hidden break-keep text-[12px] leading-snug text-white sm:gap-3 sm:text-[13px]">
-                      {(
-                        [
-                          ['학력', coach.education],
-                          ['경력', coach.careerItems],
-                          ['소속', coach.affiliation],
-                          ['활동', coach.activities],
-                        ] as const
-                      ).map(([label, items]) => (
-                        <div key={label} className="min-w-0">
-                          <p className="mb-1 text-[11px] font-bold tracking-wide text-[color:var(--bs-lime)] sm:text-[12px]">
-                            {label}
-                          </p>
-                          <ul className="space-y-0.5 font-medium sm:space-y-1">
-                            {items.map((item) => (
-                              <li key={item} className="flex gap-1.5">
-                                <span className="shrink-0 text-[color:var(--bs-lime)]">
-                                  ·
-                                </span>
-                                <span className="min-w-0 flex-1 whitespace-pre-line break-words [overflow-wrap:anywhere]">
-                                  {item}
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
+            {COACHES.map((coach) => {
+              const profileOpen = openCoach === coach.name
+              return (
+                <article
+                  key={coach.name}
+                  className="bs-reveal group relative border border-white/10 bg-[color:var(--bs-black-2)]"
+                >
+                  <button
+                    type="button"
+                    className="relative block w-full cursor-pointer border-0 bg-transparent p-0 text-left"
+                    aria-expanded={profileOpen}
+                    aria-label={`${coach.name} 코치 이력 ${profileOpen ? '닫기' : '보기'}`}
+                    onClick={() =>
+                      setOpenCoach((prev) =>
+                        prev === coach.name ? null : coach.name,
+                      )
+                    }
+                  >
+                    <BrandMedia
+                      src={coach.image}
+                      alt={`${coach.name} 코치`}
+                      className="aspect-[4/5] w-full"
+                      objectPosition={coach.imagePosition}
+                      zoom={coach.imageZoom}
+                    />
+                    <div
+                      className={cn(
+                        'absolute inset-0 flex flex-col overflow-hidden bg-black/92 p-3.5 transition-opacity duration-300 sm:p-4',
+                        'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100',
+                        profileOpen && 'pointer-events-auto opacity-100',
+                      )}
+                    >
+                      <p className="bs-display shrink-0 text-[10px] font-semibold tracking-[0.2em] text-[color:var(--bs-lime)]">
+                        PROFILE
+                      </p>
+                      <div className="mt-2.5 flex min-h-0 flex-1 flex-col justify-between gap-2.5 overflow-hidden break-keep text-[12px] leading-snug text-white sm:gap-3 sm:text-[13px]">
+                        {(
+                          [
+                            ['학력', coach.education],
+                            ['경력', coach.careerItems],
+                            ['소속', coach.affiliation],
+                            ['활동', coach.activities],
+                          ] as const
+                        ).map(([label, items]) => (
+                          <div key={label} className="min-w-0">
+                            <p className="mb-1 text-[11px] font-bold tracking-wide text-[color:var(--bs-lime)] sm:text-[12px]">
+                              {label}
+                            </p>
+                            <ul className="space-y-0.5 font-medium sm:space-y-1">
+                              {items.map((item) => (
+                                <li key={item} className="flex gap-1.5">
+                                  <span className="shrink-0 text-[color:var(--bs-lime)]">
+                                    ·
+                                  </span>
+                                  <span className="min-w-0 flex-1 whitespace-pre-line break-words [overflow-wrap:anywhere]">
+                                    {item}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
                     </div>
+                  </button>
+                  <div className="p-5">
+                    <p className="bs-ko-display text-[1.35rem] font-semibold tracking-tight text-white sm:text-[1.5rem]">
+                      {coach.name}{' '}
+                      <span className="text-[color:var(--bs-lime)]">코치</span>
+                    </p>
+                    <p className="mt-1.5 text-sm font-medium text-[color:var(--bs-lime)]">
+                      {coach.role}
+                    </p>
+                    <p className="mt-2 text-sm text-white/70">{coach.programs}</p>
+                    <p className="mt-3 text-sm leading-relaxed text-white/85">
+                      {coach.philosophy}
+                    </p>
+                    <p className="mt-3 text-[11px] text-white/50">
+                      사진을 누르면 학력·경력·소속·활동이 표시됩니다
+                    </p>
                   </div>
-                </div>
-                <div className="p-5">
-                  <p className="bs-ko-display text-[1.35rem] font-semibold tracking-tight text-white sm:text-[1.5rem]">
-                    {coach.name}{' '}
-                    <span className="text-[color:var(--bs-lime)]">코치</span>
-                  </p>
-                  <p className="mt-1.5 text-sm font-medium text-[color:var(--bs-lime)]">
-                    {coach.role}
-                  </p>
-                  <p className="mt-2 text-sm text-white/70">{coach.programs}</p>
-                  <p className="mt-3 text-sm leading-relaxed text-white/85">
-                    {coach.philosophy}
-                  </p>
-                  <p className="mt-3 text-[11px] text-white/50">
-                    사진에 마우스를 올리면 학력·경력·소속·활동이 표시됩니다
-                  </p>
-                </div>
-              </article>
-            ))}
+                </article>
+              )
+            })}
           </div>
         </div>
       </section>
