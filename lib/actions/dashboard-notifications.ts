@@ -26,7 +26,7 @@ export async function getDashboardNotifications(): Promise<DashboardNotification
 
   const notifications: DashboardNotification[] = []
 
-  if (user.role === 'admin' || user.role === 'instructor') {
+  if (user.role === 'admin') {
     try {
       const supabase = await createStaffDataClient()
       const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
@@ -66,9 +66,7 @@ export async function getDashboardNotifications(): Promise<DashboardNotification
     } catch (error) {
       console.error('getDashboardNotifications bookings:', error)
     }
-  }
 
-  if (user.role === 'admin') {
     const pending = await listPendingAccounts()
     for (const account of pending) {
       notifications.push({

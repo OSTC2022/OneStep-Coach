@@ -16,6 +16,7 @@ import {
 import { LogOut, User as UserIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import type { User } from '@/lib/types'
+import { AdminBookingHeaderAlert } from '@/components/dashboard/admin-booking-header-alert'
 import { NotificationBell } from '@/components/dashboard/notification-bell'
 import { MemberBackupHeaderMenu } from '@/components/dashboard/member-backup-header-menu'
 import { UserAvatar } from '@/components/dashboard/user-avatar'
@@ -46,7 +47,9 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
       <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b border-border bg-background px-4 sm:gap-3 md:bg-background/95 md:backdrop-blur md:supports-[backdrop-filter]:bg-background/60 md:gap-4">
         <SidebarTrigger className="-ml-1" />
 
-        <div className="flex-1" />
+        <div className="flex min-w-0 flex-1 items-center">
+          {user?.role === 'admin' ? <AdminBookingHeaderAlert /> : null}
+        </div>
 
         {canOpenRunningSchedule ? (
           <RunningScheduleToolbarButton triggerClassName="h-8 shrink-0 text-xs" />
