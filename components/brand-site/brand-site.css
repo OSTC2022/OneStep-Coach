@@ -72,6 +72,34 @@
   transform: none;
 }
 
+/* 터치 스크롤 중 sticky :hover 로 프로필이 깜빡이며 끊기는 현상 방지 */
+.brand-site .bs-coach-profile {
+  pointer-events: none;
+  opacity: 0;
+}
+
+.brand-site .bs-coach-profile.is-open {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .brand-site .group:hover .bs-coach-profile {
+    pointer-events: auto;
+    opacity: 1;
+  }
+}
+
+/* 모바일: reveal 이동량을 줄여 스크롤 중 '살짝 되돌아감' 완화 */
+@media (hover: none), (pointer: coarse) {
+  .brand-site .bs-reveal {
+    transform: translateY(0.45rem);
+    transition:
+      opacity 0.45s ease-out,
+      transform 0.45s ease-out;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .brand-site .bs-reveal {
     opacity: 1;
@@ -240,8 +268,11 @@
   display: flex;
   gap: 0.75rem;
   overflow-x: auto;
-  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  /* mandatory 스냅은 세로 터치 스크롤과 충돌해 살짝 되돌아가는 느낌이 남 */
+  scroll-snap-type: x proximity;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
   padding-bottom: 0;
   scrollbar-width: none;
   -ms-overflow-style: none;

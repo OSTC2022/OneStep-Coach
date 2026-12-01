@@ -294,7 +294,7 @@ export function BrandHomePage() {
                 >
                   <button
                     type="button"
-                    className="relative block w-full cursor-pointer border-0 bg-transparent p-0 text-left"
+                    className="relative block w-full cursor-pointer touch-manipulation border-0 bg-transparent p-0 text-left"
                     aria-expanded={profileOpen}
                     aria-label={`${coach.name} 코치 이력 ${profileOpen ? '닫기' : '보기'}`}
                     onClick={() =>
@@ -312,9 +312,8 @@ export function BrandHomePage() {
                     />
                     <div
                       className={cn(
-                        'absolute inset-0 flex flex-col overflow-hidden bg-black/92 p-3.5 transition-opacity duration-300 sm:p-4',
-                        'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100',
-                        profileOpen && 'pointer-events-auto opacity-100',
+                        'bs-coach-profile absolute inset-0 flex flex-col overflow-hidden bg-black/92 p-3.5 transition-opacity duration-300 sm:p-4',
+                        profileOpen && 'is-open',
                       )}
                     >
                       <p className="bs-display shrink-0 text-[10px] font-semibold tracking-[0.2em] text-[color:var(--bs-lime)]">
@@ -363,7 +362,7 @@ export function BrandHomePage() {
                       {coach.philosophy}
                     </p>
                     <p className="mt-3 text-[11px] text-white/50">
-                      사진을 누르면 학력·경력·소속·활동이 표시됩니다
+                      사진을 누르면 이력이 열리고, 다시 누르면 닫힙니다
                     </p>
                   </div>
                 </article>
