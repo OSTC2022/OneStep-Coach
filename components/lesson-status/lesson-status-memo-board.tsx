@@ -40,6 +40,8 @@ import {
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 
+const EMPTY_NOTES: StaffMemoNote[] = []
+
 interface LessonStatusMemoBoardProps {
   initialNotes?: StaffMemoNote[]
   migrationWarning?: string
@@ -60,7 +62,7 @@ function formatNoteTime(value: string) {
 }
 
 export function LessonStatusMemoBoard({
-  initialNotes = [],
+  initialNotes = EMPTY_NOTES,
   migrationWarning,
   triggerClassName,
   onNotesChange,
