@@ -53,6 +53,7 @@ import type { Instructor, Lesson } from '@/lib/types'
 import { InstructorColorLabel } from '@/components/instructors/instructor-color-label'
 import { CalendarSearch } from './calendar-search'
 import { CalendarInstructorList } from './calendar-instructor-list'
+import { LessonStatusMemoBoard } from '@/components/lesson-status/lesson-status-memo-board'
 import { addWeeks, isSameMonth } from 'date-fns'
 import {
   isEditableTarget,
@@ -1727,6 +1728,10 @@ export function LessonCalendar({
           </div>
 
           <div className="flex flex-wrap items-center gap-1 sm:justify-end md:gap-1.5">
+          <LessonStatusMemoBoard
+            triggerClassName="h-7 text-[11px] md:h-8 md:text-xs"
+            persistOpen={false}
+          />
           <Select value={instructorFilter} onValueChange={setInstructorFilter}>
             <SelectTrigger className="h-7 w-[108px] text-[11px] md:h-9 md:w-[130px] md:text-sm">
               {instructorFilter !== 'all' ? (
