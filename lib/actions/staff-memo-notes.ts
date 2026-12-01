@@ -1,8 +1,20 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { getCurrentUser, requireRole } from '@/lib/actions/auth'
+import { getCurrentUser } from '@/lib/actions/auth'
 import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
+
+async function requireStaffForMemo(): Promise<
+  | { ok: true }
+  | { ok: false; error: string }
+> {
+  const user = await getCurrentUser()
+  if (!user) return { ok: false, error: '로그인이 필요합니다.' }
+  if (user.role !== 'admin' && user.role !== 'instructor') {
+    return { ok: false, error: '권한이 없습니다.' }
+  }
+  return { ok: true }
+}
 
 export type StaffMemoNote = {
   id: string
@@ -40,8 +52,12 @@ function revalidateMemoPaths() {
 export async function listStaffMemoNotes(): Promise<{
   data: StaffMemoNote[]
   warning?: string
+  error?: string
 }> {
-  await requireRole(['admin', 'instructor'])
+  // redirect() 금지 — 클라이언트에서 호출 시 페이지가 끊긴다
+  const gate = await requireStaffForMemo()
+  if (!gate.ok) return { data: [], error: gate.error }
+
   const supabase = await createStaffDataClient()
 
   const { data, error } = await supabase
@@ -55,7 +71,7 @@ export async function listStaffMemoNotes(): Promise<{
       return { data: [], warning: MIGRATION_HINT }
     }
     console.error('listStaffMemoNotes:', error)
-    return { data: [] }
+    return { data: [], error: error.message }
   }
 
   return { data: (data ?? []) as StaffMemoNote[] }
@@ -65,8 +81,11 @@ export async function listStaffMemoNotes(): Promise<{
 export async function listStaffMemoNotesForMember(memberId: string): Promise<{
   data: StaffMemoNote[]
   warning?: string
+  error?: string
 }> {
-  await requireRole(['admin', 'instructor'])
+  const gate = await requireStaffForMemo()
+  if (!gate.ok) return { data: [], error: gate.error }
+
   const id = memberId.trim()
   if (!id) return { data: [] }
 
@@ -83,7 +102,7 @@ export async function listStaffMemoNotesForMember(memberId: string): Promise<{
       return { data: [], warning: MIGRATION_HINT }
     }
     console.error('listStaffMemoNotesForMember:', error)
-    return { data: [] }
+    return { data: [], error: error.message }
   }
 
   return { data: (data ?? []) as StaffMemoNote[] }
@@ -94,7 +113,9 @@ export async function createStaffMemoNote(input: {
   memberName: string
   body: string
 }): Promise<{ data?: StaffMemoNote; error?: string; warning?: string }> {
-  await requireRole(['admin', 'instructor'])
+  const gate = await requireStaffForMemo()
+  if (!gate.ok) return { error: gate.error }
+
   const user = await getCurrentUser()
   const supabase = await createStaffDataClient()
 
@@ -133,7 +154,9 @@ export async function updateStaffMemoNote(
     body: string
   },
 ): Promise<{ data?: StaffMemoNote; error?: string }> {
-  await requireRole(['admin', 'instructor'])
+  const gate = await requireStaffForMemo()
+  if (!gate.ok) return { error: gate.error }
+
   const supabase = await createStaffDataClient()
 
   const memberName = input.memberName.trim()
@@ -167,7 +190,9 @@ export async function updateStaffMemoNote(
 export async function deleteStaffMemoNote(
   id: string,
 ): Promise<{ error?: string }> {
-  await requireRole(['admin', 'instructor'])
+  const gate = await requireStaffForMemo()
+  if (!gate.ok) return { error: gate.error }
+
   const supabase = await createStaffDataClient()
 
   const { error } = await supabase.from('staff_memo_notes').delete().eq('id', id)

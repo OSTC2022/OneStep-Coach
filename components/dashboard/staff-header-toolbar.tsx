@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { ListChecks, Loader2, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getInstructors } from '@/lib/actions/instructors'
+import { buildLessonStatusEntryPath } from '@/lib/lesson-status-date'
 import type { Instructor, User } from '@/lib/types'
 
 const TRIGGER = 'h-8 shrink-0 text-xs'
@@ -74,8 +75,8 @@ export function StaffHeaderToolbar({ user }: { user: User }) {
 
   return (
     <div className="flex max-w-full shrink-0 items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {/* 헤더 다이얼로그가 페이지를 깨뜨려 수업현황에서 알림장을 연다 */}
-      <Link href="/dashboard/lesson-status?memo=1">
+      {/* 헤더 인라인 다이얼로그는 페이지 크래시를 유발 → 수업현황에서 연다 */}
+      <Link href={`${buildLessonStatusEntryPath()}&memo=1`}>
         <Button type="button" variant="outline" size="sm" className={TRIGGER}>
           <NotebookPen className="mr-1 h-3.5 w-3.5" />
           알림장

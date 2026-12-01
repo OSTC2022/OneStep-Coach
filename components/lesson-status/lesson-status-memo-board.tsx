@@ -20,7 +20,6 @@ import {
   type StaffMemoNote,
 } from '@/lib/actions/staff-memo-notes'
 import {
-  listMembersForPicker,
   searchMembersForPickerCached,
   type MemberPickerOption,
 } from '@/lib/actions/members'
@@ -41,14 +40,12 @@ import {
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 
-const OPEN_STORAGE_KEY = 'lesson-status:staff-memo-open'
-
 interface LessonStatusMemoBoardProps {
   initialNotes?: StaffMemoNote[]
   migrationWarning?: string
   triggerClassName?: string
   onNotesChange?: (notes: StaffMemoNote[]) => void
-  /** false면 열림 상태 localStorage 복원 안 함 (전역 헤더용) */
+  /** @deprecated 자동 재오픈이 페이지 끊김을 유발해 무시됨 */
   persistOpen?: boolean
   /** 마운트 시 바로 열기 (헤더 → 수업현황 진입용) */
   defaultOpen?: boolean
@@ -67,71 +64,35 @@ export function LessonStatusMemoBoard({
   migrationWarning,
   triggerClassName,
   onNotesChange,
-  persistOpen = true,
   defaultOpen = false,
 }: LessonStatusMemoBoardProps) {
   const [open, setOpen] = useState(defaultOpen)
   const [notes, setNotes] = useState<StaffMemoNote[]>(initialNotes)
-
-  function replaceNotes(next: StaffMemoNote[]) {
-    setNotes(next)
-    onNotesChange?.(next)
-  }
   const [search, setSearch] = useState('')
   const [nameInput, setNameInput] = useState('')
   const [bodyInput, setBodyInput] = useState('')
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [memberCatalog, setMemberCatalog] = useState<MemberPickerOption[]>([])
   const [remoteMatches, setRemoteMatches] = useState<MemberPickerOption[]>([])
   const [searchOpen, setSearchOpen] = useState(false)
   const [isSearching, setIsSearching] = useState(false)
-  const [catalogLoaded, setCatalogLoaded] = useState(false)
   const [isPending, startTransition] = useTransition()
 
-  useEffect(() => {
-    if (defaultOpen) return
-    if (!persistOpen) return
-    try {
-      if (window.localStorage.getItem(OPEN_STORAGE_KEY) === '1') {
-        setOpen(true)
-      }
-    } catch {
-      /* ignore */
-    }
-  }, [persistOpen, defaultOpen])
-
-  useEffect(() => {
-    if (!persistOpen) return
-    try {
-      window.localStorage.setItem(OPEN_STORAGE_KEY, open ? '1' : '0')
-    } catch {
-      /* ignore */
-    }
-  }, [open, persistOpen])
+  function replaceNotes(next: StaffMemoNote[], syncParent = true) {
+    setNotes(next)
+    // 열기 새로고침 때는 부모(수업현황 전체) 리렌더를 피한다
+    if (syncParent) onNotesChange?.(next)
+  }
 
   useEffect(() => {
     setNotes(initialNotes)
   }, [initialNotes])
 
   useEffect(() => {
-    if (!open || catalogLoaded) return
-    if (nameInput.trim().length < 1 && !searchOpen) return
-    let cancelled = false
-    void listMembersForPicker(120)
-      .then((rows) => {
-        if (!cancelled) {
-          setMemberCatalog(rows)
-          setCatalogLoaded(true)
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setCatalogLoaded(true)
-      })
-    return () => {
-      cancelled = true
+    if (migrationWarning) {
+      toast.warning('DB 마이그레이션 필요', { description: migrationWarning })
     }
-  }, [open, catalogLoaded, nameInput, searchOpen])
+  }, [migrationWarning])
 
   useEffect(() => {
     const q = nameInput.trim()
@@ -164,17 +125,8 @@ export function LessonStatusMemoBoard({
   const suggestions = useMemo(() => {
     const q = nameInput.trim()
     if (!q) return []
-
-    const local = filterSortMembersForPicker(memberCatalog, q, { limit: 10 })
-    const merged = new Map<string, MemberPickerOption>()
-    for (const member of local) merged.set(member.id, member)
-    for (const member of remoteMatches) {
-      if (!merged.has(member.id)) merged.set(member.id, member)
-    }
-    return filterSortMembersForPicker(Array.from(merged.values()), q, {
-      limit: 10,
-    })
-  }, [memberCatalog, remoteMatches, nameInput])
+    return filterSortMembersForPicker(remoteMatches, q, { limit: 10 })
+  }, [remoteMatches, nameInput])
 
   const filteredNotes = useMemo(() => {
     const q = search.trim()
@@ -273,12 +225,22 @@ export function LessonStatusMemoBoard({
     })
   }
 
-  function refreshNotes() {
+  function refreshNotesQuietly() {
+    // 이미 서버에서 받은 initialNotes가 있으면 재조회하지 않음 (깜박임·끊김 방지)
+    if (initialNotes.length > 0) return
     startTransition(async () => {
-      const result = await listStaffMemoNotes()
-      replaceNotes(result.data)
-      if (result.warning) {
-        toast.warning('DB 마이그레이션 필요', { description: result.warning })
+      try {
+        const result = await listStaffMemoNotes()
+        if (result.error) {
+          toast.error('알림장 불러오기 실패', { description: result.error })
+          return
+        }
+        replaceNotes(result.data, false)
+        if (result.warning) {
+          toast.warning('DB 마이그레이션 필요', { description: result.warning })
+        }
+      } catch (error) {
+        console.error('refreshNotesQuietly:', error)
       }
     })
   }
@@ -288,7 +250,7 @@ export function LessonStatusMemoBoard({
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
-        if (next) refreshNotes()
+        if (next) refreshNotesQuietly()
       }}
     >
       <DialogTrigger asChild>
@@ -322,24 +284,18 @@ export function LessonStatusMemoBoard({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-          {migrationWarning ? (
-            <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-100">
-              {migrationWarning}
-            </p>
-          ) : null}
-
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="메모 검색 (초성 가능)"
+              placeholder="메모 검색"
               className="h-9 pl-8 text-sm"
             />
           </div>
 
-          <div className="space-y-2 rounded-md border border-dashed border-border/80 bg-muted/15 p-2.5">
+          <div className="space-y-2 rounded-md border border-border/70 p-3">
             <div className="relative">
               <Input
                 value={nameInput}
@@ -352,47 +308,51 @@ export function LessonStatusMemoBoard({
                 placeholder="이름"
                 className="h-9 text-sm"
               />
-              {searchOpen && nameInput.trim() ? (
-                <div
-                  className="absolute left-0 right-0 top-full z-50 mt-1 max-h-44 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-lg"
-                  onMouseDown={(e) => e.preventDefault()}
-                >
-                  {isSearching && suggestions.length === 0 && !catalogLoaded ? (
-                    <p className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-muted-foreground">
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                      검색중…
+              {searchOpen && (suggestions.length > 0 || isSearching) ? (
+                <div className="absolute z-20 mt-1 max-h-40 w-full overflow-y-auto rounded-md border bg-popover shadow-md">
+                  {isSearching ? (
+                    <p className="px-3 py-2 text-xs text-muted-foreground">
+                      검색 중…
                     </p>
-                  ) : null}
-                  {suggestions.map((member) => (
-                    <button
-                      key={member.id}
-                      type="button"
-                      className="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
-                      onClick={() => pickMember(member)}
-                    >
-                      <span className="font-medium">{member.name}</span>
-                      {member.sport ? (
-                        <span className="ml-1.5 text-xs text-muted-foreground">
-                          {member.sport}
-                        </span>
-                      ) : null}
-                    </button>
-                  ))}
-                  {!isSearching && suggestions.length === 0 ? (
-                    <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
-                      등록 회원이 없어도 “{nameInput.trim()}” 이름으로 저장됩니다.
-                    </p>
-                  ) : null}
+                  ) : (
+                    suggestions.map((member) => (
+                      <button
+                        key={member.id}
+                        type="button"
+                        className="flex w-full px-3 py-2 text-left text-sm hover:bg-muted"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => pickMember(member)}
+                      >
+                        {member.name}
+                      </button>
+                    ))
+                  )}
                 </div>
               ) : null}
             </div>
             <Textarea
               value={bodyInput}
               onChange={(e) => setBodyInput(e.target.value)}
-              placeholder="내용"
-              className="min-h-[80px] resize-none text-sm"
+              placeholder="메모 내용"
+              className="min-h-[72px] text-sm"
             />
-            <div className="flex items-center justify-end gap-1.5">
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                className="h-8"
+                disabled={isPending}
+                onClick={handleSubmit}
+              >
+                {isPending ? (
+                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                ) : editingId ? (
+                  <Pencil className="mr-1 h-3.5 w-3.5" />
+                ) : (
+                  <Plus className="mr-1 h-3.5 w-3.5" />
+                )}
+                {editingId ? '수정' : '추가'}
+              </Button>
               {editingId ? (
                 <Button
                   type="button"
@@ -400,65 +360,43 @@ export function LessonStatusMemoBoard({
                   size="sm"
                   className="h-8"
                   onClick={resetForm}
-                  disabled={isPending}
                 >
                   취소
                 </Button>
               ) : null}
-              <Button
-                type="button"
-                size="sm"
-                className="h-8 gap-1"
-                onClick={handleSubmit}
-                disabled={isPending}
-              >
-                {isPending ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : editingId ? (
-                  <Pencil className="h-3.5 w-3.5" />
-                ) : (
-                  <Plus className="h-3.5 w-3.5" />
-                )}
-                {editingId ? '수정' : '추가'}
-              </Button>
             </div>
           </div>
 
-          <div className="space-y-2">
+          <ul className="space-y-2">
             {filteredNotes.length === 0 ? (
-              <p className="px-1 py-8 text-center text-xs text-muted-foreground">
-                {search.trim()
-                  ? '검색 결과가 없습니다.'
-                  : '아직 메모가 없습니다. 위쪽에서 추가하세요.'}
-              </p>
+              <li className="rounded-md border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
+                등록된 메모가 없습니다.
+              </li>
             ) : (
               filteredNotes.map((note) => (
-                <article
+                <li
                   key={note.id}
-                  className="rounded-md border border-border/70 bg-background/60 px-2.5 py-2"
+                  className="rounded-md border border-border/70 px-3 py-2"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm leading-snug">
-                        <span className="font-semibold text-foreground">
-                          {note.member_name}
-                        </span>
-                        <span className="text-muted-foreground"> — </span>
-                        <span className="text-foreground/90">{note.body}</span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">
+                        {note.member_name}
                       </p>
-                      <p className="mt-1 text-[10px] text-muted-foreground">
+                      <p className="mt-0.5 whitespace-pre-wrap text-sm text-foreground/90">
+                        {note.body}
+                      </p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
                         {formatNoteTime(note.updated_at)}
                       </p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-0.5">
+                    <div className="flex shrink-0 gap-1">
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
                         className="h-7 w-7"
                         onClick={() => startEdit(note)}
-                        disabled={isPending}
-                        aria-label="메모 수정"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
@@ -466,32 +404,17 @@ export function LessonStatusMemoBoard({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-destructive hover:text-destructive"
+                        className="h-7 w-7 text-destructive"
                         onClick={() => handleDelete(note.id)}
-                        disabled={isPending}
-                        aria-label="메모 삭제"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
                   </div>
-                </article>
+                </li>
               ))
             )}
-          </div>
-        </div>
-
-        <div className="flex shrink-0 justify-end border-t border-border/60 px-3 py-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 text-[11px] text-muted-foreground"
-            onClick={refreshNotes}
-            disabled={isPending}
-          >
-            새로고침
-          </Button>
+          </ul>
         </div>
       </DialogContent>
     </Dialog>
