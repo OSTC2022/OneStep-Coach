@@ -246,8 +246,11 @@ export function CoachDayShareToolbarButton({
           오늘 수업 공유
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent
+        mobileSheet
+        className="flex max-h-[min(90dvh,880px)] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+      >
+        <DialogHeader className="shrink-0 border-b px-5 py-4 text-left">
           <DialogTitle>강사 일일 수업 공유</DialogTitle>
           <DialogDescription>
             강사와 날짜(복수)를 고르면 실시간 수업 목록 링크를 만들고, 카카오톡으로도 보낼 수
@@ -255,7 +258,7 @@ export function CoachDayShareToolbarButton({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-5 py-4">
           <div>
             <Label className="mb-1.5 block">강사</Label>
             <Select value={instructorId} onValueChange={setInstructorId}>

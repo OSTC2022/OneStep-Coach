@@ -48,6 +48,8 @@ interface LessonStatusMemoBoardProps {
   migrationWarning?: string
   triggerClassName?: string
   onNotesChange?: (notes: StaffMemoNote[]) => void
+  /** false면 열림 상태 localStorage 복원 안 함 (전역 헤더용) */
+  persistOpen?: boolean
 }
 
 function formatNoteTime(value: string) {
@@ -63,6 +65,7 @@ export function LessonStatusMemoBoard({
   migrationWarning,
   triggerClassName,
   onNotesChange,
+  persistOpen = true,
 }: LessonStatusMemoBoardProps) {
   const [open, setOpen] = useState(false)
   const [notes, setNotes] = useState<StaffMemoNote[]>(initialNotes)
@@ -84,6 +87,7 @@ export function LessonStatusMemoBoard({
   const [isPending, startTransition] = useTransition()
 
   useEffect(() => {
+    if (!persistOpen) return
     try {
       if (window.localStorage.getItem(OPEN_STORAGE_KEY) === '1') {
         setOpen(true)
@@ -91,15 +95,16 @@ export function LessonStatusMemoBoard({
     } catch {
       /* ignore */
     }
-  }, [])
+  }, [persistOpen])
 
   useEffect(() => {
+    if (!persistOpen) return
     try {
       window.localStorage.setItem(OPEN_STORAGE_KEY, open ? '1' : '0')
     } catch {
       /* ignore */
     }
-  }, [open])
+  }, [open, persistOpen])
 
   useEffect(() => {
     setNotes(initialNotes)
@@ -107,8 +112,9 @@ export function LessonStatusMemoBoard({
 
   useEffect(() => {
     if (!open || catalogLoaded) return
+    if (nameInput.trim().length < 1 && !searchOpen) return
     let cancelled = false
-    void listMembersForPicker(300)
+    void listMembersForPicker(120)
       .then((rows) => {
         if (!cancelled) {
           setMemberCatalog(rows)
@@ -121,7 +127,7 @@ export function LessonStatusMemoBoard({
     return () => {
       cancelled = true
     }
-  }, [open, catalogLoaded])
+  }, [open, catalogLoaded, nameInput, searchOpen])
 
   useEffect(() => {
     const q = nameInput.trim()
@@ -299,7 +305,8 @@ export function LessonStatusMemoBoard({
       </DialogTrigger>
 
       <DialogContent
-        className="flex max-h-[min(88vh,640px)] w-[min(100vw-1.5rem,420px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
+        mobileSheet
+        className="flex max-h-[min(90dvh,720px)] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
         opaqueBackdrop
       >
         <DialogHeader className="shrink-0 border-b border-border/70 bg-muted/25 px-4 py-3 text-left">

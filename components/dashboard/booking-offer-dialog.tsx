@@ -363,8 +363,11 @@ export function BookingOfferToolbarButton({
           예약 링크
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent
+        mobileSheet
+        className="flex max-h-[min(90dvh,880px)] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+      >
+        <DialogHeader className="shrink-0 border-b px-5 py-4 text-left">
           <DialogTitle>예약 링크 만들기</DialogTitle>
           <DialogDescription>
             날짜·시간 고른 뒤 선택 완료로 잠그고, 다른 날도 같은 방식으로 추가한 다음
@@ -372,7 +375,7 @@ export function BookingOfferToolbarButton({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5">
+        <div className="min-h-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto px-5 py-4">
           <div>
             <div className="mb-2 flex items-center justify-between">
               <Label>날짜 선택</Label>

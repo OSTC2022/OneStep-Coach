@@ -36,7 +36,10 @@ export function StaffHeaderToolbar({ user }: { user: User }) {
 
   return (
     <div className="flex max-w-full shrink-0 items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <LessonStatusMemoBoard triggerClassName={TRIGGER} />
+      <LessonStatusMemoBoard
+        triggerClassName={TRIGGER}
+        persistOpen={false}
+      />
       {isAdmin ? (
         <>
           <BookingOfferToolbarButton triggerClassName={TRIGGER} />
