@@ -50,6 +50,8 @@ interface LessonStatusMemoBoardProps {
   onNotesChange?: (notes: StaffMemoNote[]) => void
   /** false면 열림 상태 localStorage 복원 안 함 (전역 헤더용) */
   persistOpen?: boolean
+  /** 마운트 시 바로 열기 (헤더 → 수업현황 진입용) */
+  defaultOpen?: boolean
 }
 
 function formatNoteTime(value: string) {
@@ -66,8 +68,9 @@ export function LessonStatusMemoBoard({
   triggerClassName,
   onNotesChange,
   persistOpen = true,
+  defaultOpen = false,
 }: LessonStatusMemoBoardProps) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
   const [notes, setNotes] = useState<StaffMemoNote[]>(initialNotes)
 
   function replaceNotes(next: StaffMemoNote[]) {
@@ -87,6 +90,7 @@ export function LessonStatusMemoBoard({
   const [isPending, startTransition] = useTransition()
 
   useEffect(() => {
+    if (defaultOpen) return
     if (!persistOpen) return
     try {
       if (window.localStorage.getItem(OPEN_STORAGE_KEY) === '1') {
@@ -95,7 +99,7 @@ export function LessonStatusMemoBoard({
     } catch {
       /* ignore */
     }
-  }, [persistOpen])
+  }, [persistOpen, defaultOpen])
 
   useEffect(() => {
     if (!persistOpen) return
@@ -307,7 +311,6 @@ export function LessonStatusMemoBoard({
       <DialogContent
         mobileSheet
         className="flex max-h-[min(90dvh,720px)] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
-        opaqueBackdrop
       >
         <DialogHeader className="shrink-0 border-b border-border/70 bg-muted/25 px-4 py-3 text-left">
           <DialogTitle className="flex items-center gap-2 text-base">

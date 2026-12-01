@@ -172,6 +172,7 @@ interface LessonStatusViewProps {
   memoMigrationWarning?: string
   initialRunningSchedule?: CenterRunningTrainingScheduleBundle | null
   initialYouthRunningSchedule?: CenterRunningTrainingScheduleBundle | null
+  openMemoInitially?: boolean
 }
 
 const VIEW_MODE_OPTIONS: { value: LessonStatusViewMode; label: string }[] = [
@@ -1342,6 +1343,7 @@ export function LessonStatusView({
   memoMigrationWarning,
   initialRunningSchedule = null,
   initialYouthRunningSchedule = null,
+  openMemoInitially = false,
 }: LessonStatusViewProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -2421,6 +2423,7 @@ export function LessonStatusView({
             migrationWarning={memoMigrationWarning}
             triggerClassName="h-8 text-xs"
             onNotesChange={setStaffMemoNotes}
+            defaultOpen={openMemoInitially}
           />
           <RunningScheduleToolbarButton
             initialBundle={initialRunningSchedule}

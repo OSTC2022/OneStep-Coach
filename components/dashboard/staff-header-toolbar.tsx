@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ListChecks, Loader2 } from 'lucide-react'
+import { ListChecks, Loader2, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getInstructors } from '@/lib/actions/instructors'
 import type { Instructor, User } from '@/lib/types'
@@ -24,14 +24,6 @@ function ToolbarFallback({ label }: { label: string }) {
     </Button>
   )
 }
-
-const LessonStatusMemoBoard = dynamic(
-  () =>
-    import('@/components/lesson-status/lesson-status-memo-board').then(
-      (m) => m.LessonStatusMemoBoard,
-    ),
-  { ssr: false, loading: () => <ToolbarFallback label="알림장" /> },
-)
 
 const BookingOfferToolbarButton = dynamic(
   () =>
@@ -82,10 +74,13 @@ export function StaffHeaderToolbar({ user }: { user: User }) {
 
   return (
     <div className="flex max-w-full shrink-0 items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <LessonStatusMemoBoard
-        triggerClassName={TRIGGER}
-        persistOpen={false}
-      />
+      {/* 헤더 다이얼로그가 페이지를 깨뜨려 수업현황에서 알림장을 연다 */}
+      <Link href="/dashboard/lesson-status?memo=1">
+        <Button type="button" variant="outline" size="sm" className={TRIGGER}>
+          <NotebookPen className="mr-1 h-3.5 w-3.5" />
+          알림장
+        </Button>
+      </Link>
       {isAdmin ? (
         <>
           <BookingOfferToolbarButton triggerClassName={TRIGGER} />

@@ -27,7 +27,7 @@ const LessonStatusView = dynamic(
 export default async function LessonStatusPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; view?: string }>
+  searchParams: Promise<{ date?: string; view?: string; memo?: string }>
 }) {
   const profile = await getDashboardProfile()
   if (!profile) redirect('/auth/login')
@@ -39,6 +39,7 @@ export default async function LessonStatusPage({
 
   const params = await searchParams
   const viewParam = params.view
+  const openMemo = params.memo === '1' || params.memo === 'open'
   const viewMode: LessonStatusViewMode =
     viewParam === 'week' ||
     viewParam === 'month' ||
@@ -48,7 +49,8 @@ export default async function LessonStatusPage({
       : 'day'
 
   if (!params.date) {
-    redirect(buildLessonStatusEntryPath(viewMode))
+    const entry = buildLessonStatusEntryPath(viewMode)
+    redirect(openMemo ? `${entry}&memo=1` : entry)
   }
 
   const selectedDate = params.date
@@ -112,6 +114,7 @@ export default async function LessonStatusPage({
         memoMigrationWarning={memoResult.warning}
         initialRunningSchedule={runningSchedule}
         initialYouthRunningSchedule={youthRunningSchedule}
+        openMemoInitially={openMemo}
       />
     </div>
   )
