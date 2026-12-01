@@ -17,13 +17,13 @@ import { LogOut, User as UserIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import type { User } from '@/lib/types'
 import { AdminBookingHeaderAlert } from '@/components/dashboard/admin-booking-header-alert'
+import { StaffHeaderToolbar } from '@/components/dashboard/staff-header-toolbar'
 import { NotificationBell } from '@/components/dashboard/notification-bell'
 import { MemberBackupHeaderMenu } from '@/components/dashboard/member-backup-header-menu'
 import { UserAvatar } from '@/components/dashboard/user-avatar'
 import { InstallAppButton } from '@/components/pwa/install-app-button'
 import { ShareWebsiteButton } from '@/components/pwa/share-website-button'
 import { MemberCenterContactHeaderButton } from '@/components/dashboard/member-center-contact-header-button'
-import { RunningScheduleToolbarButton } from '@/components/dashboard/running-schedule-toolbar-button'
 
 interface DashboardHeaderProps {
   user: User | null
@@ -31,8 +31,6 @@ interface DashboardHeaderProps {
 
 export function DashboardHeader({ user }: DashboardHeaderProps) {
   const router = useRouter()
-  const canOpenRunningSchedule =
-    user?.role === 'admin' || user?.role === 'instructor'
 
   async function handleSignOut() {
     const supabase = createClient()
@@ -51,9 +49,7 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
           {user?.role === 'admin' ? <AdminBookingHeaderAlert /> : null}
         </div>
 
-        {canOpenRunningSchedule ? (
-          <RunningScheduleToolbarButton triggerClassName="h-8 shrink-0 text-xs" />
-        ) : null}
+        {user ? <StaffHeaderToolbar user={user} /> : null}
 
         {user ? <NotificationBell userId={user.id} /> : null}
 

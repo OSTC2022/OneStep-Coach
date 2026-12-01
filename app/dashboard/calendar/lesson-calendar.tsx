@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, ListChecks, Loader2, Redo2, RefreshCw, Undo2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Loader2, Redo2, RefreshCw, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -53,12 +53,6 @@ import type { Instructor, Lesson } from '@/lib/types'
 import { InstructorColorLabel } from '@/components/instructors/instructor-color-label'
 import { CalendarSearch } from './calendar-search'
 import { CalendarInstructorList } from './calendar-instructor-list'
-import { LessonStatusMemoBoard } from '@/components/lesson-status/lesson-status-memo-board'
-import { BookingOfferToolbarButton } from '@/components/dashboard/booking-offer-dialog'
-import { CoachDayShareToolbarButton } from '@/components/dashboard/coach-day-share-dialog'
-import { RunningScheduleToolbarButton } from '@/components/dashboard/running-schedule-toolbar-button'
-import type { StaffMemoNote } from '@/lib/actions/staff-memo-notes'
-import type { CenterRunningTrainingScheduleBundle } from '@/lib/actions/center-running-training-schedule'
 import { addWeeks, isSameMonth } from 'date-fns'
 import {
   isEditableTarget,
@@ -179,12 +173,6 @@ interface LessonCalendarProps {
   instructors: Instructor[]
   members: CalendarMemberOption[]
   defaultInstructorId?: string | null
-  initialMemoNotes?: StaffMemoNote[]
-  memoMigrationWarning?: string
-  initialRunningSchedule?: CenterRunningTrainingScheduleBundle | null
-  initialYouthRunningSchedule?: CenterRunningTrainingScheduleBundle | null
-  /** 예약 링크·오늘 수업 공유 — 관리자만 */
-  canManagePublicLinks?: boolean
 }
 
 export function LessonCalendar({
@@ -192,11 +180,6 @@ export function LessonCalendar({
   instructors,
   members,
   defaultInstructorId = null,
-  initialMemoNotes = [],
-  memoMigrationWarning,
-  initialRunningSchedule = null,
-  initialYouthRunningSchedule = null,
-  canManagePublicLinks = false,
 }: LessonCalendarProps) {
   const [view, setView] = useState<CalendarView>('month')
   const [currentDate, setCurrentDate] = useState(new Date())
@@ -1744,36 +1727,6 @@ export function LessonCalendar({
           </div>
 
           <div className="flex flex-wrap items-center gap-1 sm:justify-end md:gap-1.5">
-          <LessonStatusMemoBoard
-            initialNotes={initialMemoNotes}
-            migrationWarning={memoMigrationWarning}
-            triggerClassName="h-7 text-[11px] md:h-8 md:text-xs"
-          />
-          {canManagePublicLinks ? (
-            <BookingOfferToolbarButton
-              triggerClassName="h-7 text-[11px] md:h-8 md:text-xs"
-              lessons={lessons}
-              instructors={instructors}
-            />
-          ) : null}
-          {canManagePublicLinks ? (
-            <CoachDayShareToolbarButton
-              triggerClassName="h-7 text-[11px] md:h-8 md:text-xs"
-              instructors={instructors}
-              currentInstructorId={defaultInstructorId}
-            />
-          ) : null}
-          <RunningScheduleToolbarButton
-            initialBundle={initialRunningSchedule}
-            initialYouthBundle={initialYouthRunningSchedule}
-            triggerClassName="h-7 text-[11px] md:h-8 md:text-xs"
-          />
-          <Link href="/dashboard/lesson-status">
-            <Button type="button" variant="outline" size="sm" className="h-7 text-[11px] md:h-8 md:text-xs">
-              <ListChecks className="mr-1 h-3 w-3 md:h-3.5 md:w-3.5" />
-              수업현황
-            </Button>
-          </Link>
           <Select value={instructorFilter} onValueChange={setInstructorFilter}>
             <SelectTrigger className="h-7 w-[108px] text-[11px] md:h-9 md:w-[130px] md:text-sm">
               {instructorFilter !== 'all' ? (

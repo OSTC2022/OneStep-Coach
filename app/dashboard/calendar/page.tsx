@@ -1,9 +1,6 @@
-import { getCurrentUser } from '@/lib/actions/auth'
 import { getLessonsForRange } from '@/lib/actions/lessons'
 import { getInstructorForCurrentUser, getInstructors } from '@/lib/actions/instructors'
 import { listMembersForCalendarPicker } from '@/lib/actions/members'
-import { listStaffMemoNotes } from '@/lib/actions/staff-memo-notes'
-import { getCenterRunningTrainingScheduleForStaff } from '@/lib/actions/center-running-training-schedule'
 import { getRangeForView } from '@/lib/calendar-utils'
 import { CalendarView } from './calendar-view'
 
@@ -50,25 +47,13 @@ export default async function CalendarPage() {
     })
   }
 
-  const [
-    lessons,
-    instructors,
-    currentInstructor,
-    pickerMembers,
-    memoResult,
-    runningSchedule,
-    youthRunningSchedule,
-    currentUser,
-  ] = await Promise.all([
-    getLessonsForRange(dateFrom, dateTo),
-    getInstructors({ isActive: true, calendar: true, limit: 80 }),
-    getInstructorForCurrentUser(),
-    listMembersForCalendarPicker(),
-    listStaffMemoNotes(),
-    getCenterRunningTrainingScheduleForStaff('adult_running'),
-    getCenterRunningTrainingScheduleForStaff('youth_athletics'),
-    getCurrentUser(),
-  ])
+  const [lessons, instructors, currentInstructor, pickerMembers] =
+    await Promise.all([
+      getLessonsForRange(dateFrom, dateTo),
+      getInstructors({ isActive: true, calendar: true, limit: 80 }),
+      getInstructorForCurrentUser(),
+      listMembersForCalendarPicker(),
+    ])
 
   if (process.env.NODE_ENV === 'development') {
     console.log('[calendar] fetch success', lessons.length)
@@ -84,11 +69,6 @@ export default async function CalendarPage() {
         instructors={instructors}
         members={members}
         defaultInstructorId={currentInstructor?.id ?? null}
-        initialMemoNotes={memoResult.data}
-        memoMigrationWarning={memoResult.warning}
-        initialRunningSchedule={runningSchedule}
-        initialYouthRunningSchedule={youthRunningSchedule}
-        canManagePublicLinks={currentUser?.role === 'admin'}
       />
     </div>
   )
