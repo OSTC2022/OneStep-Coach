@@ -1,17 +1,61 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ListChecks } from 'lucide-react'
+import { ListChecks, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { LessonStatusMemoBoard } from '@/components/lesson-status/lesson-status-memo-board'
-import { BookingOfferToolbarButton } from '@/components/dashboard/booking-offer-dialog'
-import { CoachDayShareToolbarButton } from '@/components/dashboard/coach-day-share-dialog'
-import { RunningScheduleToolbarButton } from '@/components/dashboard/running-schedule-toolbar-button'
 import { getInstructors } from '@/lib/actions/instructors'
 import type { Instructor, User } from '@/lib/types'
 
 const TRIGGER = 'h-8 shrink-0 text-xs'
+
+function ToolbarFallback({ label }: { label: string }) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className={TRIGGER}
+      disabled
+    >
+      <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+      {label}
+    </Button>
+  )
+}
+
+const LessonStatusMemoBoard = dynamic(
+  () =>
+    import('@/components/lesson-status/lesson-status-memo-board').then(
+      (m) => m.LessonStatusMemoBoard,
+    ),
+  { ssr: false, loading: () => <ToolbarFallback label="알림장" /> },
+)
+
+const BookingOfferToolbarButton = dynamic(
+  () =>
+    import('@/components/dashboard/booking-offer-dialog').then(
+      (m) => m.BookingOfferToolbarButton,
+    ),
+  { ssr: false, loading: () => <ToolbarFallback label="예약 링크" /> },
+)
+
+const CoachDayShareToolbarButton = dynamic(
+  () =>
+    import('@/components/dashboard/coach-day-share-dialog').then(
+      (m) => m.CoachDayShareToolbarButton,
+    ),
+  { ssr: false, loading: () => <ToolbarFallback label="오늘 수업 공유" /> },
+)
+
+const RunningScheduleToolbarButton = dynamic(
+  () =>
+    import('@/components/dashboard/running-schedule-toolbar-button').then(
+      (m) => m.RunningScheduleToolbarButton,
+    ),
+  { ssr: false, loading: () => <ToolbarFallback label="러닝 스케줄" /> },
+)
 
 /** 관리자·강사 전역 상단 — 알림장 / 예약·공유(관리자) / 러닝 / 수업현황 */
 export function StaffHeaderToolbar({ user }: { user: User }) {
@@ -22,11 +66,13 @@ export function StaffHeaderToolbar({ user }: { user: User }) {
   useEffect(() => {
     if (!isAdmin) return
     let cancelled = false
-    void getInstructors({ isActive: true, calendar: true, limit: 80 }).then(
-      (list) => {
+    void getInstructors({ isActive: true, calendar: true, limit: 80 })
+      .then((list) => {
         if (!cancelled) setInstructors(list)
-      },
-    )
+      })
+      .catch(() => {
+        if (!cancelled) setInstructors([])
+      })
     return () => {
       cancelled = true
     }
