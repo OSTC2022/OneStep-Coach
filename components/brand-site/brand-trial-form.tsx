@@ -213,11 +213,18 @@ export function BrandTrialForm() {
         } catch {
           /* 클립보드 실패해도 카톡은 열기 */
         }
-        window.open(result.chatUrl, '_blank', 'noopener,noreferrer')
-        toast.success('카카오톡으로 이어집니다.', {
-          description:
-            '신청 내용이 복사되었습니다. 카톡 채팅창에 붙여넣기(길게 누르기 → 붙여넣기) 해주세요.',
-          duration: 8000,
+        // PC 웹의 /chat 은 '페이지 없음'이 자주 나서, 모바일만 채팅 URL 사용
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+        window.open(
+          isMobile ? result.chatUrl : result.homeUrl,
+          '_blank',
+          'noopener,noreferrer',
+        )
+        toast.success('신청 내용이 복사되었습니다.', {
+          description: isMobile
+            ? '카톡 채팅창에 붙여넣기 해주세요.'
+            : '카톡 앱에서 @onesteptc 채널 채팅을 연 뒤 붙여넣기 해주세요. (PC 웹 채팅은 지원이 불안정합니다)',
+          duration: 10000,
         })
         form.reset()
         setProgramId('')

@@ -3,6 +3,7 @@
 import { PROGRAMS } from '@/lib/brand-site/content'
 import {
   buildTrialKakaoMessage,
+  getBrandKakaoChannelHomeUrl,
   getBrandKakaoChatUrl,
 } from '@/lib/brand-site/kakao-inquiry'
 import { normalizeKrPhone } from '@/lib/brand-site/solapi-sms'
@@ -23,6 +24,9 @@ export type BrandTrialInquiryResult =
   | {
       ok: true
       channel: 'kakao'
+      /** PC 웹에서도 열리는 채널 홈 */
+      homeUrl: string
+      /** 모바일 카톡에서 채팅 진입용 */
       chatUrl: string
       draftMessage: string
     }
@@ -75,8 +79,9 @@ export async function submitBrandTrialInquiry(
     return { ok: false, error: '상담 내용은 500자 이내로 작성해 주세요.' }
   }
 
+  const homeUrl = getBrandKakaoChannelHomeUrl()
   const chatUrl = getBrandKakaoChatUrl()
-  if (!chatUrl) {
+  if (!homeUrl || !chatUrl) {
     return {
       ok: false,
       error: '카카오톡 채널이 설정되지 않았습니다. 잠시 후 다시 시도해 주세요.',
@@ -100,6 +105,7 @@ export async function submitBrandTrialInquiry(
   return {
     ok: true,
     channel: 'kakao',
+    homeUrl,
     chatUrl,
     draftMessage,
   }

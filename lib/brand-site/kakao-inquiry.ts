@@ -1,5 +1,7 @@
 import {
   buildKakaoChannelChatUrl,
+  buildKakaoChannelFriendUrl,
+  extractChannelPublicId,
   resolveKakaoLink,
   toKakaoChannelChatUrl,
 } from '@/lib/sns-links'
@@ -13,14 +15,39 @@ export function getBrandKakaoChannelValue(): string {
   )
 }
 
+function resolveChannelPublicId(value: string): string | null {
+  const fromUrl = extractChannelPublicId(value)
+  if (fromUrl) return fromUrl
+  if (/^_[A-Za-z0-9_-]+$/.test(value.trim())) return value.trim()
+  return null
+}
+
+/** 채널 홈 URL — PC 브라우저에서도 열림 */
+export function getBrandKakaoChannelHomeUrl(): string | null {
+  const value = getBrandKakaoChannelValue()
+  if (!value) return null
+  const id = resolveChannelPublicId(value)
+  if (id) return `https://pf.kakao.com/${id}`
+  const link = resolveKakaoLink(value)
+  if (link.kind === 'channel_friend') {
+    return link.href.replace(/\/friend\/?$/i, '')
+  }
+  if (link.kind === 'external' && /pf\.kakao\.com/i.test(link.href)) {
+    return link.href.replace(/\/(chat|friend)\/?$/i, '')
+  }
+  return null
+}
+
 /**
  * 채널 1:1 채팅 URL.
- * - pf.kakao.com / _xxxxx → 표준 채널
- * - onesteptc 같은 검색 슬러그 → pf.kakao.com/{slug}/chat 시도
+ * 모바일 카톡 앱에서는 잘 열리지만, PC 웹에서는 '페이지 없음'이 자주 납니다.
  */
 export function getBrandKakaoChatUrl(): string | null {
   const value = getBrandKakaoChannelValue()
   if (!value) return null
+
+  const id = resolveChannelPublicId(value)
+  if (id) return buildKakaoChannelChatUrl(id)
 
   const link = resolveKakaoLink(value)
   if (link.kind === 'channel_friend') {
@@ -33,11 +60,19 @@ export function getBrandKakaoChatUrl(): string | null {
     return link.href
   }
 
-  // 개인 ID로 분류돼도 브랜드 기본값·명시 env는 채널 채팅으로 연다
   if (/^[A-Za-z0-9_-]+$/.test(value)) {
     return buildKakaoChannelChatUrl(value)
   }
   return null
+}
+
+/** 친구 추가 URL */
+export function getBrandKakaoFriendUrl(): string | null {
+  const value = getBrandKakaoChannelValue()
+  if (!value) return null
+  const id = resolveChannelPublicId(value)
+  if (id) return buildKakaoChannelFriendUrl(id)
+  return getBrandKakaoChannelHomeUrl()
 }
 
 export type TrialInquiryDraft = {

@@ -36,7 +36,7 @@ export function toKakaoChannelChatUrl(href: string): string {
   return trimmed
 }
 
-function extractChannelPublicId(value: string): string | null {
+export function extractChannelPublicId(value: string): string | null {
   const trimmed = value.trim()
 
   if (/^https?:\/\//i.test(trimmed)) {
