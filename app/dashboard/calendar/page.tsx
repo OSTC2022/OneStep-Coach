@@ -12,6 +12,26 @@ type CalendarMemberOption = {
   birth_date?: string | null
 }
 
+async function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  fallback: T,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('calendar-page-timeout')), ms)
+      }),
+    ])
+  } catch {
+    return fallback
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 function mergeCalendarMemberOptions(
   pickerMembers: CalendarMemberOption[],
   lessons: Awaited<ReturnType<typeof getLessonsForRange>>,
@@ -47,12 +67,17 @@ export default async function CalendarPage() {
     })
   }
 
+  // soft nav가 DB 대기로 무한 스켈레톤에 갇히지 않도록 타임아웃 + 클라이언트 재조회에 맡김
   const [lessons, instructors, currentInstructor, pickerMembers] =
     await Promise.all([
-      getLessonsForRange(dateFrom, dateTo),
-      getInstructors({ isActive: true, calendar: true, limit: 80 }),
-      getInstructorForCurrentUser(),
-      listMembersForCalendarPicker(),
+      withTimeout(getLessonsForRange(dateFrom, dateTo), 7000, []),
+      withTimeout(
+        getInstructors({ isActive: true, calendar: true, limit: 80 }),
+        4000,
+        [],
+      ),
+      withTimeout(getInstructorForCurrentUser(), 3000, null),
+      withTimeout(listMembersForCalendarPicker(200), 4000, []),
     ])
 
   if (process.env.NODE_ENV === 'development') {

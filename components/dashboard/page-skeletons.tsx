@@ -59,15 +59,18 @@ export function TimeSlotsSkeleton() {
 
 export function CalendarSkeleton() {
   return (
-    <div className="flex min-h-[calc(100dvh-3.5rem)] flex-col gap-3">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <Skeleton className="h-9 w-48" />
+    <div className="flex min-h-[calc(100dvh-3.5rem)] flex-col gap-3 p-1">
+      <div className="flex items-center justify-between gap-2">
+        <Skeleton className="h-9 w-48 bg-muted/70" />
         <div className="flex gap-2">
-          <Skeleton className="h-9 w-20" />
-          <Skeleton className="h-9 w-20" />
+          <Skeleton className="h-9 w-20 bg-muted/70" />
+          <Skeleton className="h-9 w-20 bg-muted/70" />
         </div>
       </div>
-      <Skeleton className="min-h-[480px] flex-1 rounded-lg" />
+      <Skeleton className="min-h-[480px] flex-1 rounded-lg bg-muted/55" />
+      <p className="px-1 text-center text-xs text-muted-foreground">
+        캘린더 불러오는 중…
+      </p>
     </div>
   )
 }
