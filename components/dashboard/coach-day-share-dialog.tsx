@@ -458,7 +458,16 @@ export function CoachDayShareToolbarButton({
                 >
                   <div className="min-w-0 text-xs">
                     <p className="font-medium">
-                      {share.status === 'open' ? '진행 중' : '마감'} ·{' '}
+                      <span
+                        className={
+                          share.status === 'open'
+                            ? 'text-emerald-600'
+                            : 'text-red-600'
+                        }
+                      >
+                        {share.status === 'open' ? '진행 중' : '마감'}
+                      </span>
+                      {' · '}
                       {share.instructorName} ·{' '}
                       {formatShareDatesLabel(share.shareDates)}
                     </p>
