@@ -17,6 +17,7 @@ import { LogOut, User as UserIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import type { User } from '@/lib/types'
 import { StaffHeaderToolbar } from '@/components/dashboard/staff-header-toolbar'
+import { StaffToolbarErrorBoundary } from '@/components/dashboard/staff-toolbar-error-boundary'
 import { NotificationBell } from '@/components/dashboard/notification-bell'
 import { MemberBackupHeaderMenu } from '@/components/dashboard/member-backup-header-menu'
 import { UserAvatar } from '@/components/dashboard/user-avatar'
@@ -46,7 +47,11 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
 
         <div className="min-w-0 flex-1" />
 
-        {user ? <StaffHeaderToolbar user={user} /> : null}
+        {user ? (
+          <StaffToolbarErrorBoundary fallbackLabel="메뉴 도구">
+            <StaffHeaderToolbar user={user} />
+          </StaffToolbarErrorBoundary>
+        ) : null}
 
         {user ? <NotificationBell userId={user.id} /> : null}
 

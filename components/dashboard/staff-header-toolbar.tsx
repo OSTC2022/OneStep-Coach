@@ -4,22 +4,18 @@ import dynamic from 'next/dynamic'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { ListChecks, Loader2 } from 'lucide-react'
+import { ListChecks, Loader2, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { StaffToolbarErrorBoundary } from '@/components/dashboard/staff-toolbar-error-boundary'
 import { getInstructors } from '@/lib/actions/instructors'
 import type { Instructor, User } from '@/lib/types'
+import { cn } from '@/lib/utils'
 
 const TRIGGER = 'h-8 shrink-0 text-xs'
 
 function ToolbarFallback({ label }: { label: string }) {
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      className={TRIGGER}
-      disabled
-    >
+    <Button type="button" variant="outline" size="sm" className={TRIGGER} disabled>
       <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
       {label}
     </Button>
@@ -58,17 +54,47 @@ const RunningScheduleToolbarButton = dynamic(
   { ssr: false, loading: () => <ToolbarFallback label="러닝 스케줄" /> },
 )
 
-/** 관리자·강사 전역 상단 — 알림장 / 예약·공유(관리자) / 러닝 / 수업현황 */
+/** 클릭 전까지 알림장 청크를 로드하지 않음 — 초기 메뉴 이동을 막지 않음 */
+function LazyMemoBoardButton({ className }: { className?: string }) {
+  const [active, setActive] = useState(false)
+
+  if (!active) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className={cn(TRIGGER, className)}
+        onClick={() => setActive(true)}
+      >
+        <NotebookPen className="mr-1 h-3.5 w-3.5" />
+        알림장
+      </Button>
+    )
+  }
+
+  return (
+    <StaffToolbarErrorBoundary fallbackLabel="알림장">
+      <LessonStatusMemoBoard
+        triggerClassName={cn(TRIGGER, className)}
+        persistOpen={false}
+        defaultOpen
+      />
+    </StaffToolbarErrorBoundary>
+  )
+}
+
+/** 관리자·강사 전역 상단 */
 export function StaffHeaderToolbar({ user }: { user: User }) {
   const pathname = usePathname()
   const isAdmin = user.role === 'admin'
   const isStaff = isAdmin || user.role === 'instructor'
   const [instructors, setInstructors] = useState<Instructor[]>([])
-  // 수업현황 페이지에는 자체 알림장이 있어 헤더 중복을 피함
+  const [coachReady, setCoachReady] = useState(false)
   const hideHeaderMemo = pathname?.startsWith('/dashboard/lesson-status')
 
   useEffect(() => {
-    if (!isAdmin) return
+    if (!isAdmin || !coachReady) return
     let cancelled = false
     void getInstructors({ isActive: true, calendar: true, limit: 80 })
       .then((list) => {
@@ -80,29 +106,46 @@ export function StaffHeaderToolbar({ user }: { user: User }) {
     return () => {
       cancelled = true
     }
-  }, [isAdmin])
+  }, [isAdmin, coachReady])
 
   if (!isStaff) return null
 
   return (
     <div className="flex max-w-full shrink-0 items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {!hideHeaderMemo ? (
-        <LessonStatusMemoBoard
-          triggerClassName={TRIGGER}
-          persistOpen={false}
-        />
-      ) : null}
+      {!hideHeaderMemo ? <LazyMemoBoardButton /> : null}
+
       {isAdmin ? (
-        <>
+        <StaffToolbarErrorBoundary fallbackLabel="예약 링크">
           <BookingOfferToolbarButton triggerClassName={TRIGGER} />
-          <CoachDayShareToolbarButton
-            triggerClassName={TRIGGER}
-            instructors={instructors}
-          />
-        </>
+        </StaffToolbarErrorBoundary>
       ) : null}
-      <RunningScheduleToolbarButton triggerClassName={TRIGGER} />
-      <Link href="/dashboard/lesson-status">
+
+      {isAdmin ? (
+        coachReady ? (
+          <StaffToolbarErrorBoundary fallbackLabel="오늘 수업 공유">
+            <CoachDayShareToolbarButton
+              triggerClassName={TRIGGER}
+              instructors={instructors}
+            />
+          </StaffToolbarErrorBoundary>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={TRIGGER}
+            onClick={() => setCoachReady(true)}
+          >
+            오늘 수업 공유
+          </Button>
+        )
+      ) : null}
+
+      <StaffToolbarErrorBoundary fallbackLabel="러닝 스케줄">
+        <RunningScheduleToolbarButton triggerClassName={TRIGGER} />
+      </StaffToolbarErrorBoundary>
+
+      <Link href="/dashboard/lesson-status" prefetch={false}>
         <Button type="button" variant="outline" size="sm" className={TRIGGER}>
           <ListChecks className="mr-1 h-3.5 w-3.5" />
           수업현황
