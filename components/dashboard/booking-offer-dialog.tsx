@@ -411,7 +411,7 @@ export function BookingOfferToolbarButton({
               </SelectContent>
             </Select>
             <p className="mt-1.5 text-[11px] text-muted-foreground">
-              장지용으로 만들면 회원이 예약할 때 장지용에게 카톡이 갑니다.
+              이교직·장지용을 고르면 회원이 예약할 때 해당 강사에게도 카톡이 갑니다.
             </p>
           </div>
           <div>

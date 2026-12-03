@@ -22,6 +22,7 @@ import {
   sendSolapiKakaoBookingNotify,
 } from '@/lib/brand-site/solapi-kakao'
 import { normalizeKrPhone } from '@/lib/brand-site/solapi-sms'
+import { isKakaoNotifyInstructorName } from '@/lib/lesson-instructor-kakao'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 
@@ -610,8 +611,6 @@ function formatStaffNotifyDate(date: string): string {
   return `${d.getMonth() + 1}/${d.getDate()}(${week})`
 }
 
-const JANG_INSTRUCTOR_NAME = '장지용'
-
 async function notifyStaffPublicBooking(input: {
   date: string
   time: string
@@ -650,11 +649,11 @@ async function notifyStaffPublicBooking(input: {
     .eq('id', input.instructorId)
     .maybeSingle()
 
-  if (!instructor || instructor.name?.trim() !== JANG_INSTRUCTOR_NAME) return
+  if (!instructor || !isKakaoNotifyInstructorName(instructor.name)) return
 
   const coachPhone = normalizeKrPhone(instructor.phone ?? '')
   if (coachPhone.length < 10) {
-    console.warn('notifyStaffPublicBooking: 장지용 강사 연락처가 없습니다.')
+    console.warn(`notifyStaffPublicBooking: ${instructor.name} 강사 연락처가 없습니다.`)
     return
   }
 
@@ -666,6 +665,6 @@ async function notifyStaffPublicBooking(input: {
     toPhone: coachPhone,
   })
   if (!coachKakao.ok) {
-    console.error('notifyStaffPublicBooking 장지용 kakao:', coachKakao.error)
+    console.error(`notifyStaffPublicBooking ${instructor.name} kakao:`, coachKakao.error)
   }
 }

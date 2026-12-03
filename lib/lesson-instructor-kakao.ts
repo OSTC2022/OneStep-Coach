@@ -8,8 +8,12 @@ import { normalizeKrPhone } from '@/lib/brand-site/solapi-sms'
 import { extractMemberNameFromCalendarLabel } from '@/lib/member-utils'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 
-/** 웹앱에서 강사를 이 이름으로 저장하면 카톡으로 알린다. */
-const NOTIFY_INSTRUCTOR_NAME = '장지용'
+/** 웹앱에서 강사를 이 이름들로 저장하면 해당 강사에게 카톡으로 알린다. */
+const NOTIFY_INSTRUCTOR_NAMES = new Set(['이교직', '장지용'])
+
+export function isKakaoNotifyInstructorName(name: string | null | undefined): boolean {
+  return NOTIFY_INSTRUCTOR_NAMES.has(name?.trim() ?? '')
+}
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const
 
@@ -54,14 +58,14 @@ export async function notifyLessonAssignedToInstructor(input: {
       .eq('id', input.instructorId)
       .maybeSingle()
 
-    if (!instructor || instructor.name?.trim() !== NOTIFY_INSTRUCTOR_NAME) return
+    if (!instructor || !isKakaoNotifyInstructorName(instructor.name)) return
     if (input.actorUserId && instructor.user_id && instructor.user_id === input.actorUserId) {
       return
     }
 
     const coachPhone = normalizeKrPhone(instructor.phone ?? '')
     if (coachPhone.length < 10) {
-      console.warn('notifyLessonAssignedToInstructor: 장지용 강사 연락처가 없습니다.')
+      console.warn(`notifyLessonAssignedToInstructor: ${instructor.name} 강사 연락처가 없습니다.`)
       return
     }
 
