@@ -45,7 +45,6 @@ export function isSolapiKakaoConfigured(): boolean {
 function resolveBookingTemplateId(override?: string): string | null {
   return (
     override?.trim() ||
-    process.env.SOLAPI_KAKAO_COACH_DAY_TEMPLATE_ID?.trim() ||
     process.env.SOLAPI_KAKAO_BOOKING_TEMPLATE_ID?.trim() ||
     null
   )
@@ -254,43 +253,53 @@ export type CoachDayKakaoNotifyPayload = {
   dateLabel: string
   instructorName: string
   /** 수업 목록 한 줄 요약 */
+  /** 타임별로 줄바꿈 정리된 수업 목록 */
   lessonSummary: string
+  lessonCount?: number
   shareUrl?: string
 }
 
 /**
  * 강사 일일 수업 목록 → 강사 휴대폰으로 알림톡
+ *
+ * SOLAPI_KAKAO_COACH_DAY_TEMPLATE_ID 가 있으면 전용 템플릿
+ * (#{강사} #{일시} #{건수} #{일정}) 으로, 없으면 예약 템플릿 변수에 끼워 보낸다.
  */
 export async function sendSolapiKakaoCoachDayNotify(
   payload: CoachDayKakaoNotifyPayload,
 ): Promise<SolapiSendResult> {
-  const summary = payload.lessonSummary.slice(0, 180)
-  const variables: Record<string, string> = {
-    '#{일시}': payload.dateLabel,
-    '#{신청자}': payload.instructorName,
-    '#{이름}': payload.instructorName,
-    '#{나이}': '-',
-    '#{연락처}': summary,
-  }
+  const summary = payload.lessonSummary
+  const count = `${payload.lessonCount ?? 0}건`
+  const dedicatedId = process.env.SOLAPI_KAKAO_COACH_DAY_TEMPLATE_ID?.trim()
+
+  const variables: Record<string, string> = dedicatedId
+    ? {
+        '#{강사}': payload.instructorName,
+        '#{일시}': payload.dateLabel,
+        '#{건수}': count,
+        '#{일정}': summary,
+      }
+    : {
+        '#{일시}': payload.dateLabel,
+        '#{신청자}': payload.instructorName,
+        '#{이름}': payload.instructorName,
+        '#{나이}': '-',
+        '#{연락처}': `\n${summary}`,
+      }
 
   const friendText = [
-    '[ONE STEP] 오늘 수업 안내',
-    `강사: ${payload.instructorName}`,
-    `날짜: ${payload.dateLabel}`,
-    `수업: ${summary}`,
+    '[ONE STEP] 당일 수업 일정 안내',
+    `${payload.instructorName} 강사님 · ${payload.dateLabel} (${count})`,
+    summary,
     payload.shareUrl ? `링크: ${payload.shareUrl}` : '',
   ]
     .filter(Boolean)
     .join('\n')
 
-  const templateId =
-    process.env.SOLAPI_KAKAO_COACH_DAY_TEMPLATE_ID?.trim() ||
-    process.env.SOLAPI_KAKAO_BOOKING_TEMPLATE_ID?.trim()
-
   return sendSolapiKakaoMessage({
     to: payload.toPhone,
     variables,
     friendText,
-    templateId: templateId || undefined,
+    templateId: dedicatedId || undefined,
   })
 }

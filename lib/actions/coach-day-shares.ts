@@ -221,23 +221,39 @@ async function buildDayLessonsPublic(
   return mapToPublicLessons(merged, instructorId, new Set(dates))
 }
 
+/** 타임별 정리: 같은 시간대는 한 줄로 묶고, 여러 날짜면 날짜별로 구분 */
 function summarizeLessons(lessons: PublicCoachDayLesson[]): string {
-  const lines = lessons.map(
-    (l) => `${formatKoreanDate(l.date)} ${l.time} ${l.label}`,
-  )
-  let summary = lines.join(', ')
-  if (summary.length <= 160) return summary
-  const kept: string[] = []
-  let len = 0
-  for (const line of lines) {
-    if (len + line.length + 2 > 140) break
-    kept.push(line)
-    len += line.length + 2
+  const MAX = 700
+  const byDate = new Map<string, Map<string, string[]>>()
+  for (const l of lessons) {
+    const times = byDate.get(l.date) ?? new Map<string, string[]>()
+    const names = times.get(l.time) ?? []
+    names.push(l.label)
+    times.set(l.time, names)
+    byDate.set(l.date, times)
   }
-  const rest = lines.length - kept.length
-  return `${kept.join(', ')}${rest > 0 ? ` 외 ${rest}건` : ''}`
+  const multiDate = byDate.size > 1
+  const blocks: string[] = []
+  let len = 0
+  let shown = 0
+  for (const [date, times] of byDate) {
+    const lines: string[] = multiDate ? [`[${formatKoreanDate(date)}]`] : []
+    for (const [time, names] of times) {
+      lines.push(`${time}  ${names.join(' / ')}`)
+      shown += names.length
+    }
+    const block = lines.join('\n')
+    if (len + block.length > MAX) {
+      shown -= Array.from(times.values()).reduce((n, a) => n + a.length, 0)
+      break
+    }
+    blocks.push(block)
+    len += block.length + 2
+  }
+  const rest = lessons.length - shown
+  const text = blocks.join('\n\n')
+  return rest > 0 ? `${text}\n외 ${rest}건` : text
 }
-
 export async function createCoachDayShare(input: {
   instructorId: string
   dates: string[]
@@ -509,6 +525,7 @@ export async function sendCoachDayKakao(input: {
     dateLabel,
     instructorName: instructor.name,
     lessonSummary: summary,
+    lessonCount: lessons.length,
     shareUrl: input.shareUrl,
   })
 
@@ -643,6 +660,7 @@ export async function sendCoachDayKakaoAll(input: {
       dateLabel,
       instructorName: instructor.name,
       lessonSummary: summarizeLessons(lessons),
+      lessonCount: lessons.length,
     })
     if (result.ok) sent.push(`${instructor.name} ${lessons.length}건`)
     else failed.push(`${instructor.name}: ${result.error}`)
