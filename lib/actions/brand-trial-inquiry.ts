@@ -2,10 +2,9 @@
 
 import { PROGRAMS } from '@/lib/brand-site/content'
 import {
-  buildTrialKakaoMessage,
-  getBrandKakaoChannelHomeUrl,
-  getBrandKakaoChatUrl,
-} from '@/lib/brand-site/kakao-inquiry'
+  isSolapiKakaoConfigured,
+  sendSolapiKakaoBookingNotify,
+} from '@/lib/brand-site/solapi-kakao'
 import { normalizeKrPhone } from '@/lib/brand-site/solapi-sms'
 
 export type BrandTrialInquiryInput = {
@@ -21,22 +20,12 @@ export type BrandTrialInquiryInput = {
 }
 
 export type BrandTrialInquiryResult =
-  | {
-      ok: true
-      channel: 'kakao'
-      /** PC 웹에서도 열리는 채널 홈 */
-      homeUrl: string
-      /** 모바일 카톡에서 채팅 진입용 */
-      chatUrl: string
-      draftMessage: string
-    }
-  | {
-      ok: false
-      error: string
-    }
+  | { ok: true; channel: 'kakao' }
+  | { ok: false; error: string }
 
 const PROGRAM_IDS = new Set(PROGRAMS.map((p) => p.id))
 
+/** 체험 신청 → 관리자에게 예약 알림 카톡(ATA) 1통. 채널 이동 없음. */
 export async function submitBrandTrialInquiry(
   input: BrandTrialInquiryInput,
 ): Promise<BrandTrialInquiryResult> {
@@ -51,7 +40,6 @@ export async function submitBrandTrialInquiry(
       ?.map((value) => value.trim())
       .filter(Boolean)
       .slice(0, 5) ?? []
-  const preferredTime = input.preferredTime?.trim() || undefined
   const message = input.message?.trim() || undefined
 
   if (!name || name.length > 40) {
@@ -72,41 +60,39 @@ export async function submitBrandTrialInquiry(
   if (!input.consent) {
     return { ok: false, error: '개인정보 수집 및 이용에 동의해 주세요.' }
   }
-  if (preferredTime && preferredTime.length > 80) {
-    return { ok: false, error: '희망 수업 시간이 너무 깁니다.' }
-  }
   if (message && message.length > 500) {
     return { ok: false, error: '상담 내용은 500자 이내로 작성해 주세요.' }
   }
 
-  const homeUrl = getBrandKakaoChannelHomeUrl()
-  const chatUrl = getBrandKakaoChatUrl()
-  if (!homeUrl || !chatUrl) {
+  if (!isSolapiKakaoConfigured()) {
     return {
       ok: false,
-      error: '카카오톡 채널이 설정되지 않았습니다. 잠시 후 다시 시도해 주세요.',
+      error: '신청 알림 설정이 없습니다. 잠시 후 다시 시도하거나 전화로 문의해 주세요.',
     }
   }
 
   const programLabel =
     PROGRAMS.find((p) => p.id === programId)?.nameKo ?? programId
 
-  const draftMessage = buildTrialKakaoMessage({
+  // 관리자에게 예약 알림 카톡 1통 (수신 번호는 BRAND_INQUIRY_SMS_TO)
+  const when =
+    preferredDates.length > 0 ? preferredDates.join(', ') : '희망 일시 미정'
+  const result = await sendSolapiKakaoBookingNotify({
+    when: `${when} / ${programLabel}`,
     name,
+    ageLabel: [age, sport ? `종목 ${sport}` : null, message ? `문의: ${message}` : null]
+      .filter(Boolean)
+      .join(' · ') || '-',
     phone: phoneRaw,
-    age,
-    sport,
-    programLabel,
-    preferredDates,
-    preferredTime,
-    message,
   })
 
-  return {
-    ok: true,
-    channel: 'kakao',
-    homeUrl,
-    chatUrl,
-    draftMessage,
+  if (!result.ok) {
+    console.error('[brand-trial] notify failed:', result.error)
+    return {
+      ok: false,
+      error: '신청 접수 중 알림 전송에 실패했습니다. 잠시 후 다시 시도하거나 전화로 문의해 주세요.',
+    }
   }
+
+  return { ok: true, channel: 'kakao' }
 }

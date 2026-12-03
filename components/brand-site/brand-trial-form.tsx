@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -84,7 +84,7 @@ function readProgramFromUrl(): string {
   return PROGRAM_IDS.has(value as (typeof PROGRAMS)[number]['id']) ? value : ''
 }
 
-/** 체험 신청 → Solapi SMS 전용 */
+/** 체험 신청 → 관리자 예약 알림 카톡 */
 export function BrandTrialForm() {
   const [pending, setPending] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -208,23 +208,9 @@ export function BrandTrialForm() {
       })
 
       if (result.ok) {
-        try {
-          await navigator.clipboard.writeText(result.draftMessage)
-        } catch {
-          /* 클립보드 실패해도 카톡은 열기 */
-        }
-        // PC 웹의 /chat 은 '페이지 없음'이 자주 나서, 모바일만 채팅 URL 사용
-        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
-        window.open(
-          isMobile ? result.chatUrl : result.homeUrl,
-          '_blank',
-          'noopener,noreferrer',
-        )
-        toast.success('신청 내용이 복사되었습니다.', {
-          description: isMobile
-            ? '카톡 채팅창에 붙여넣기 해주세요.'
-            : '카톡 앱에서 @onesteptc 채널 채팅을 연 뒤 붙여넣기 해주세요. (PC 웹 채팅은 지원이 불안정합니다)',
-          duration: 10000,
+        toast.success('체험 수업 신청이 접수되었습니다.', {
+          description: '확인 후 카톡 또는 전화로 연락드리겠습니다.',
+          duration: 8000,
         })
         form.reset()
         setProgramId('')
@@ -232,7 +218,6 @@ export function BrandTrialForm() {
         setPreferredSlots([])
         return
       }
-
       toast.error(result.error)
     } catch {
       toast.error('신청 처리 중 오류가 발생했습니다.', {
@@ -382,7 +367,7 @@ export function BrandTrialForm() {
         disabled={pending}
         className="bs-btn bs-btn-dark mt-6 w-full disabled:opacity-60"
       >
-        {pending ? '카카오톡 연결 중…' : '카카오톡으로 신청하기'}
+        {pending ? '접수 중…' : '체험 수업 신청하기'}
       </button>
 
       {pickerOpen ? (

@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 
 import { useState } from 'react'
 import Link from 'next/link'
@@ -560,7 +560,7 @@ export function BrandHomePage() {
               신청하세요.
             </h2>
             <p className="bs-reveal mt-4 text-sm leading-relaxed text-[color:var(--bs-black)]/70">
-              신청서를 작성하신 뒤 카카오톡으로 보내 주세요.
+              신청서를 작성해 보내 주시면 바로 접수됩니다.
               <br />
               남겨주신 내용을 확인한 뒤 순차 안내드리며,
               <br />
