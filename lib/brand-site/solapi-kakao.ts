@@ -3,9 +3,7 @@ import {
   normalizeKrPhone,
   type SolapiSendResult,
 } from '@/lib/brand-site/solapi-sms'
-
-const SOLAPI_SEND_URL = 'https://api.solapi.com/messages/v4/send'
-const SOLAPI_TEMPLATE_URL = 'https://api.solapi.com/kakao/v2/templates'
+import { resolveSolapiUrl } from '@/lib/brand-site/solapi-endpoint'
 
 function buildAuthorizationHeader(apiKey: string, apiSecret: string): string {
   const date = new Date().toISOString()
@@ -62,8 +60,11 @@ async function assertAlimtalkTemplateReady(
   }
 
   try {
-    const response = await fetch(`${SOLAPI_TEMPLATE_URL}/${encodeURIComponent(templateId)}`, {
-      headers: { Authorization: auth.header },
+    const endpoint = resolveSolapiUrl(
+      `/kakao/v2/templates/${encodeURIComponent(templateId)}`,
+    )
+    const response = await fetch(endpoint.url, {
+      headers: { Authorization: auth.header, ...endpoint.headers },
     })
     const raw = await response.text()
     let parsed: { status?: string; name?: string; errorMessage?: string } = {}
@@ -166,11 +167,13 @@ async function sendSolapiKakaoMessage(input: {
   }
 
   try {
-    const response = await fetch(SOLAPI_SEND_URL, {
+    const endpoint = resolveSolapiUrl('/messages/v4/send')
+    const response = await fetch(endpoint.url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: auth.header,
+        ...endpoint.headers,
       },
       body: JSON.stringify({ message }),
     })

@@ -1,6 +1,5 @@
 import { createHmac, randomBytes } from 'crypto'
-
-const SOLAPI_SEND_URL = 'https://api.solapi.com/messages/v4/send'
+import { resolveSolapiUrl } from '@/lib/brand-site/solapi-endpoint'
 
 export function normalizeKrPhone(value: string): string {
   return value.replace(/\D/g, '')
@@ -49,11 +48,13 @@ export async function sendSolapiSms(text: string): Promise<SolapiSendResult> {
   const bodyText = text.slice(0, 1000)
 
   try {
-    const response = await fetch(SOLAPI_SEND_URL, {
+    const endpoint = resolveSolapiUrl('/messages/v4/send')
+    const response = await fetch(endpoint.url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: buildAuthorizationHeader(apiKey, apiSecret),
+        ...endpoint.headers,
       },
       body: JSON.stringify({
         message: {
