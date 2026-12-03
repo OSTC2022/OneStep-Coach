@@ -190,12 +190,10 @@ export function BookingOfferToolbarButton({
   useEffect(() => {
     if (!open) return
     void refreshOffers()
+    // 열 때마다 '선택 안 함'으로 시작 — 강사는 직접 골랐을 때만 담당으로 저장된다.
+    setInstructorId('')
     void getInstructors({ isActive: true, calendar: true, limit: 80 }).then((list) => {
       setCoachOptions(list)
-      // 기본값은 '선택 안 함' — 센터 관리자 번호만 받고, 강사는 직접 골랐을 때만 알림
-      setInstructorId((prev) =>
-        prev && list.some((item) => item.id === prev) ? prev : '',
-      )
     })
   }, [open])
 
