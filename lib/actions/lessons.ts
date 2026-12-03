@@ -6,6 +6,7 @@ import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
+import { notifyLessonAssignedToInstructor } from '@/lib/lesson-instructor-kakao'
 import type { Lesson, LessonFormData, AttendanceStatus } from '@/lib/types'
 import { getCurrentUser, requireRole } from './auth'
 import { checkInLesson, syncLessonSessionRow } from './lesson-sessions'
@@ -1041,6 +1042,17 @@ export async function createLesson(formData: LessonFormData): Promise<LessonMuta
   )
   const createdMemberId = memberId
 
+  after(() =>
+    notifyLessonAssignedToInstructor({
+      instructorId: lesson.instructor_id,
+      lessonDate: lesson.lesson_date,
+      startTime: lesson.start_time,
+      memberId: lesson.member_id,
+      title: lesson.title,
+      actorUserId: user.id,
+    }),
+  )
+
   after(() => {
     void (async () => {
       try {
@@ -1194,6 +1206,18 @@ async function createRecurringMasterLesson(
     normalizeLessonRecord(data as Lesson),
   )
   await syncTrialPayForLesson(supabase, lesson, user?.id ?? null)
+
+  after(() =>
+    notifyLessonAssignedToInstructor({
+      instructorId: lesson.instructor_id,
+      lessonDate: lesson.lesson_date,
+      startTime: lesson.start_time,
+      memberId: lesson.member_id,
+      title: lesson.title,
+      actorUserId: user?.id ?? null,
+      recurring: true,
+    }),
+  )
 
   scheduleGoogleLessonPush(lesson.id)
 
@@ -1444,6 +1468,22 @@ export async function createRecurringLessons(
     await syncTrialPayForLesson(supabase, lesson, user?.id ?? null)
   }
 
+  // 반복 등록은 첫 수업 기준으로 한 번만 알린다.
+  const firstNewLesson = savedLessons.find((lesson) => insertDates.includes(lesson.lesson_date))
+  if (firstNewLesson) {
+    after(() =>
+      notifyLessonAssignedToInstructor({
+        instructorId: firstNewLesson.instructor_id,
+        lessonDate: firstNewLesson.lesson_date,
+        startTime: firstNewLesson.start_time,
+        memberId: firstNewLesson.member_id,
+        title: firstNewLesson.title,
+        actorUserId: user?.id ?? null,
+        recurring: insertDates.length > 1,
+      }),
+    )
+  }
+
   scheduleGoogleLessonPush(savedLessons.map((lesson) => lesson.id))
 
   if (!options.silent) {
@@ -1641,6 +1681,25 @@ export async function updateLesson(id: string, updates: Partial<LessonFormData>)
     supabase,
     normalizeLessonRecord(data as Lesson),
   )
+
+  // 웹앱에서 강사를 새로 지정(변경)해 저장한 경우에만 알린다.
+  if (
+    'instructor_id' in updates &&
+    lesson.instructor_id &&
+    existing.instructor_id !== lesson.instructor_id
+  ) {
+    after(() =>
+      notifyLessonAssignedToInstructor({
+        instructorId: lesson.instructor_id,
+        lessonDate: lesson.lesson_date,
+        startTime: lesson.start_time,
+        memberId: lesson.member_id,
+        title: lesson.title,
+        actorUserId: user.id,
+      }),
+    )
+  }
+
   after(() => {
     void (async () => {
       try {
@@ -2107,6 +2166,27 @@ export async function updateLessonSeries(
     const normalized = normalizeLessonRecord(data as Lesson)
     updatedLessons.push(normalized)
     await syncTrialPayForLesson(supabase, normalized, user.id)
+  }
+
+  // 시리즈 강사 변경은 앵커 수업 기준으로 한 번만 알린다.
+  if ('instructor_id' in updates) {
+    const anchor = updatedLessons.find((item) => item.id === lessonId) ?? updatedLessons[0]
+    const previousById = new Map(
+      targets.map((target) => [target.id as string, target.instructor_id as string | null]),
+    )
+    if (anchor?.instructor_id && previousById.get(anchor.id) !== anchor.instructor_id) {
+      after(() =>
+        notifyLessonAssignedToInstructor({
+          instructorId: anchor.instructor_id,
+          lessonDate: anchor.lesson_date,
+          startTime: anchor.start_time,
+          memberId: anchor.member_id,
+          title: anchor.title,
+          actorUserId: user.id,
+          recurring: updatedLessons.length > 1,
+        }),
+      )
+    }
   }
 
   revalidateLessonDashboardPaths()

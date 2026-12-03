@@ -2,6 +2,10 @@ import 'server-only'
 
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
+import { getCurrentUser } from '@/lib/actions/auth'
+import { notifyLessonAssignedToInstructor } from '@/lib/lesson-instructor-kakao'
+import { normalizePrimaryInstructorId } from '@/lib/member-utils'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import {
   addExdateToRecurrence,
@@ -317,7 +321,61 @@ function buildSlotTargetFromMaster(
   }
 }
 
+/** 반복 일정 수정. 강사를 새로 지정하면 해당 강사에게 카톡 알림. */
 export async function updateRecurringMasterSeries(
+  masterId: string,
+  scope: LessonSeriesScope,
+  occurrenceDate: string,
+  updates: Partial<LessonFormData>,
+): Promise<{ data?: Lesson[]; deletedIds?: string[]; error?: string }> {
+  const watchInstructor = 'instructor_id' in updates
+  let previous: {
+    instructor_id: string | null
+    member_id: string | null
+    title: string | null
+    start_time: string | null
+  } | null = null
+
+  if (watchInstructor) {
+    const { data } = await createServiceRoleClient()
+      .from('lessons')
+      .select('instructor_id, member_id, title, start_time')
+      .eq('id', masterId)
+      .maybeSingle()
+    previous = data
+  }
+
+  const result = await updateRecurringMasterSeriesCore(
+    masterId,
+    scope,
+    occurrenceDate,
+    updates,
+  )
+
+  if (result.error || !watchInstructor || !previous) return result
+
+  const nextInstructorId = normalizePrimaryInstructorId(updates.instructor_id)
+  if (nextInstructorId && previous.instructor_id !== nextInstructorId) {
+    const actor = await getCurrentUser()
+    const lessonDate = result.data?.[0]?.lesson_date ?? updates.lesson_date ?? occurrenceDate
+    const previousSnapshot = previous
+    after(() =>
+      notifyLessonAssignedToInstructor({
+        instructorId: nextInstructorId,
+        lessonDate,
+        startTime: updates.start_time ?? previousSnapshot.start_time,
+        memberId: previousSnapshot.member_id,
+        title: previousSnapshot.title,
+        actorUserId: actor?.id ?? null,
+        recurring: scope !== 'single',
+      }),
+    )
+  }
+
+  return result
+}
+
+async function updateRecurringMasterSeriesCore(
   masterId: string,
   scope: LessonSeriesScope,
   occurrenceDate: string,

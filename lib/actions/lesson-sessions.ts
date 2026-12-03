@@ -1,6 +1,9 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { requireMemberViewer } from '@/lib/auth/member-access'
+import { notifyLessonAssignedToInstructor } from '@/lib/lesson-instructor-kakao'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
@@ -1118,7 +1121,7 @@ export async function updateLessonRecord(
   }
   error?: string
 }> {
-  await requireRole(['admin', 'instructor'])
+  const actor = await requireRole(['admin', 'instructor'])
 
   const admin = attendanceWriteClient()
   const supabase = admin ?? (await createClient())
@@ -1126,7 +1129,7 @@ export async function updateLessonRecord(
   const { data: lesson, error: lessonError } = await supabase
     .from('lessons')
     .select(
-      'id, member_id, instructor_id, session_package_id, lesson_type, session_deducted',
+      'id, member_id, instructor_id, session_package_id, lesson_type, session_deducted, lesson_date, start_time, title',
     )
     .eq('id', lessonId)
     .single()
@@ -1196,6 +1199,20 @@ export async function updateLessonRecord(
   }
 
   await syncLessonSessionRow(supabase, lessonId, syncPatch)
+
+  const nextInstructorId = (data as { instructor_id: string | null }).instructor_id
+  if ('instructor_id' in updates && nextInstructorId && nextInstructorId !== lesson.instructor_id) {
+    after(() =>
+      notifyLessonAssignedToInstructor({
+        instructorId: nextInstructorId,
+        lessonDate: lesson.lesson_date as string | null,
+        startTime: lesson.start_time as string | null,
+        memberId: lesson.member_id as string | null,
+        title: lesson.title as string | null,
+        actorUserId: actor.id,
+      }),
+    )
+  }
 
   revalidateLessonAttendanceWithCalendar()
   revalidateSessionDeductionPaths()
