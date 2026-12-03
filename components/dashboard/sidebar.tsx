@@ -17,6 +17,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import {
+  Activity,
   LayoutDashboard,
   Users,
   CalendarCheck,
@@ -85,6 +86,7 @@ const MENU_ICONS: Record<string, LucideIcon> = {
   '/dashboard/speed-league': Gauge,
   '/dashboard/instructors': UserCog,
   '/dashboard/reports': BarChart3,
+  '/dashboard/adaptive-coaching': Activity,
   '/dashboard/settings/center-contact': MessageCircle,
   '/dashboard/settings/adult-running-portal': Eye,
   '/dashboard/settings/running-schedule': CalendarDays,

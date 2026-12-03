@@ -77,6 +77,12 @@ export const SIDEBAR_MENU_ITEMS: SidebarMenuItemDef[] = [
     roles: ['admin'],
   },
   {
+    id: '/dashboard/adaptive-coaching',
+    title: '적응형 코칭',
+    url: '/dashboard/adaptive-coaching',
+    roles: ['admin'],
+  },
+  {
     id: '/dashboard/settings/center-contact',
     title: '센터 연락',
     url: '/dashboard/settings/center-contact',
