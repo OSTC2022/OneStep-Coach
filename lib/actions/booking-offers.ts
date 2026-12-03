@@ -1,6 +1,7 @@
 'use server'
 
 import { randomBytes } from 'node:crypto'
+import { after } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { requireRole } from '@/lib/actions/auth'
 import {
@@ -573,14 +574,20 @@ export async function submitPublicBooking(input: {
     // 정원·레슨은 이미 반영됨 — 예약자 목록만 실패해도 캘린더는 유지
   }
 
-  // 센터 알림 문자 (실패해도 예약은 유지)
-  void notifyStaffPublicBooking({
-    date: slot.slot_date,
-    time: startTime,
-    name,
-    phone: phoneRaw,
-    age,
-    instructorId: offer.instructor_id,
+  // 카톡 알림 (실패해도 예약은 유지). void 로 두면 응답 후 함수가 멈춰 발송이 끊기므로 after 로 보낸다.
+  after(async () => {
+    try {
+      await notifyStaffPublicBooking({
+        date: slot.slot_date,
+        time: startTime,
+        name,
+        phone: phoneRaw,
+        age,
+        instructorId: offer.instructor_id,
+      })
+    } catch (error) {
+      console.error('notifyStaffPublicBooking:', error)
+    }
   })
 
   revalidatePath('/dashboard/calendar')
