@@ -18,6 +18,7 @@ import {
 import { LIST_PAGE_SIZE } from '@/lib/list-pagination'
 import {
   fetchLastLessonDateByMember,
+  fetchLastPaymentAtByMember,
   sortFieldUsesMemorySort,
   sortMembersForList,
   type MemberListOrderBy,
@@ -179,7 +180,10 @@ function buildMembersQuery(
     return null
   }
 
-  query = query.order(options.orderBy, { ascending: options.orderAsc })
+  query = query.order(options.orderBy, {
+    ascending: options.orderAsc,
+    ...(options.orderBy === 'registered_at' ? { nullsFirst: false } : {}),
+  })
 
   if (options.search) {
     const q = options.search.trim()
@@ -235,6 +239,8 @@ function buildMembersQuery(
 
 export type MemberListStatusFilter =
   | 'all'
+  | 'recent_registered'
+  | 'recent_paid'
   | 'membership_active'
   | 'membership_none'
   | 'membership_expired'
@@ -267,7 +273,11 @@ async function fetchMembersRows(
   const useMemorySort = sortFieldUsesMemorySort(orderBy)
 
   const dbOrderBy: string =
-    orderBy === 'recent_lesson' || orderBy === 'instructor' || orderBy === 'age'
+    orderBy === 'recent_lesson' ||
+    orderBy === 'recent_payment' ||
+    orderBy === 'registered_at' ||
+    orderBy === 'instructor' ||
+    orderBy === 'age'
       ? 'name'
       : orderBy
 
@@ -455,14 +465,22 @@ export async function getMembers(options?: {
 
   const needsMemorySort = sortFieldUsesMemorySort(orderBy)
   if (needsMemorySort) {
+    const memberIds = data.map((member) => member.id)
     const lastLessonByMember =
       orderBy === 'recent_lesson'
-        ? await fetchLastLessonDateByMember(
-            supabase,
-            data.map((member) => member.id),
-          )
+        ? await fetchLastLessonDateByMember(supabase, memberIds)
         : new Map<string, string>()
-    data = await sortMembersForList(data, orderBy, orderAsc, lastLessonByMember)
+    const lastPaymentByMember =
+      orderBy === 'recent_payment'
+        ? await fetchLastPaymentAtByMember(supabase, memberIds)
+        : new Map<string, string>()
+    data = await sortMembersForList(
+      data,
+      orderBy,
+      orderAsc,
+      lastLessonByMember,
+      lastPaymentByMember,
+    )
     const offset = options?.offset ?? 0
     const limit = options?.limit
     if (limit != null) {

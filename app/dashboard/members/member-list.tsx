@@ -199,9 +199,15 @@ export function MemberList({
   const loadMembers = useCallback(async () => {
     setPageLoading(true)
     try {
+      const listByRecentRegistered = accountStatusFilter === 'recent_registered'
+      const listByRecentPaid = accountStatusFilter === 'recent_paid'
       const { data, count } = await getMembers({
-        orderBy: memberListOrderByFromField(sortField),
-        orderAsc: sortAsc,
+        orderBy: listByRecentRegistered
+          ? 'registered_at'
+          : listByRecentPaid
+            ? 'recent_payment'
+            : memberListOrderByFromField(sortField),
+        orderAsc: listByRecentRegistered || listByRecentPaid ? false : sortAsc,
         limit: pageSize,
         offset: (currentPage - 1) * pageSize,
         search: debouncedSearch || undefined,
@@ -210,7 +216,11 @@ export function MemberList({
             ? undefined
             : statusFilter === 'active',
         statusFilter:
-          accountStatusFilter === 'all' ? undefined : accountStatusFilter,
+          accountStatusFilter === 'all' ||
+          listByRecentRegistered ||
+          listByRecentPaid
+            ? undefined
+            : accountStatusFilter,
       })
       setMembers(data)
       setListTotalCount(count)
@@ -228,6 +238,12 @@ export function MemberList({
   }, [loadMembers])
 
   function handleSortClick(field: MemberListSortField) {
+    if (
+      accountStatusFilter === 'recent_registered' ||
+      accountStatusFilter === 'recent_paid'
+    ) {
+      setAccountStatusFilter('all')
+    }
     if (sortField === field) {
       setSortAsc((prev) => !prev)
     } else {
@@ -447,15 +463,25 @@ export function MemberList({
           <Select
             value={accountStatusFilter}
             onValueChange={(v) => {
-              setAccountStatusFilter(v as MemberListStatusFilter)
+              const next = v as MemberListStatusFilter
+              setAccountStatusFilter(next)
+              if (next === 'recent_registered') {
+                setSortField('registered_at')
+                setSortAsc(false)
+              } else if (next === 'recent_paid') {
+                setSortField('recent_payment')
+                setSortAsc(false)
+              }
               setCurrentPage(1)
             }}
           >
-            <SelectTrigger className="w-full sm:w-44">
+            <SelectTrigger className="w-full sm:w-48">
               <SelectValue placeholder="회원 구분" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">구분 전체</SelectItem>
+              <SelectItem value="recent_registered">최근 등록된 사람</SelectItem>
+              <SelectItem value="recent_paid">최근 결제한 사람</SelectItem>
               <SelectItem value="membership_active">회원권 있음</SelectItem>
               <SelectItem value="membership_none">회원권 없음</SelectItem>
               <SelectItem value="membership_expired">만료됨</SelectItem>

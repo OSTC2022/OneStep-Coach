@@ -7,14 +7,22 @@ import {
 
 export type MemberListOrderBy =
   | 'recent_lesson'
+  | 'recent_payment'
   | 'age'
   | 'sport'
   | 'instructor'
   | 'name'
   | 'created_at'
+  | 'registered_at'
   | 'deleted_at'
 
-export type MemberListSortField = 'recent_lesson' | 'age' | 'sport' | 'instructor'
+export type MemberListSortField =
+  | 'recent_lesson'
+  | 'recent_payment'
+  | 'registered_at'
+  | 'age'
+  | 'sport'
+  | 'instructor'
 
 export const DEFAULT_MEMBER_LIST_SORT: {
   field: MemberListSortField
@@ -31,7 +39,13 @@ export function memberListOrderByFromField(
 }
 
 export function sortFieldUsesMemorySort(field: MemberListOrderBy): boolean {
-  return field === 'recent_lesson' || field === 'instructor' || field === 'age'
+  return (
+    field === 'recent_lesson' ||
+    field === 'recent_payment' ||
+    field === 'registered_at' ||
+    field === 'instructor' ||
+    field === 'age'
+  )
 }
 
 export function lessonOccurredSortKey(lesson: {
@@ -127,6 +141,66 @@ export async function fetchLastLessonDateByMember(
   return map
 }
 
+type PaymentRow = {
+  member_id: string | null
+  paid_at: string | null
+  created_at?: string | null
+  note?: string | null
+}
+
+function rememberLatestDate(map: Map<string, string>, memberId: string, value: string | null | undefined) {
+  const date = value?.slice(0, 10)
+  if (!memberId || !date) return
+  const prev = map.get(memberId)
+  if (!prev || date > prev) map.set(memberId, date)
+}
+
+/** 회원별 가장 최근 결제일. 수업권 결제일과 월정액 연장일을 함께 본다. */
+export async function fetchLastPaymentAtByMember(
+  supabase: Awaited<ReturnType<typeof import('@/lib/supabase/server').createClient>>,
+  memberIds: string[],
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  const uniqueIds = [...new Set(memberIds.filter(Boolean))]
+  if (uniqueIds.length === 0) return map
+
+  const { listPackageExtensionPayments } = await import('@/lib/session-package-utils')
+
+  for (let i = 0; i < uniqueIds.length; i += MEMBER_LESSON_LOOKUP_BATCH) {
+    const batch = uniqueIds.slice(i, i + MEMBER_LESSON_LOOKUP_BATCH)
+    let query = supabase
+      .from('session_packages')
+      .select('member_id, paid_at, created_at, note')
+      .in('member_id', batch)
+      .limit(4000)
+
+    let { data, error } = await query.is('deleted_at', null)
+    if (error?.code === '42703' || error?.message?.includes('deleted_at')) {
+      const retry = await supabase
+        .from('session_packages')
+        .select('member_id, paid_at, created_at, note')
+        .in('member_id', batch)
+        .limit(4000)
+      data = retry.data
+      error = retry.error
+    }
+    if (error) {
+      console.error('fetchLastPaymentAtByMember:', error)
+      continue
+    }
+
+    for (const row of (data ?? []) as PaymentRow[]) {
+      if (!row.member_id) continue
+      rememberLatestDate(map, row.member_id, row.paid_at ?? row.created_at)
+      for (const payment of listPackageExtensionPayments(row.note)) {
+        rememberLatestDate(map, row.member_id, payment.date)
+      }
+    }
+  }
+
+  return map
+}
+
 function instructorSortLabel(
   member: Member & { primary_instructor?: { id: string; name: string } | null },
 ): string {
@@ -135,6 +209,10 @@ function instructorSortLabel(
 
 function memberCreatedSortKey(member: Member): string {
   return member.created_at ?? member.registered_at ?? ''
+}
+
+function memberRegisteredSortKey(member: Member): string {
+  return member.registered_at ?? member.created_at ?? ''
 }
 
 function parseRegisteredAtMs(member: Member): number {
@@ -167,6 +245,7 @@ export async function sortMembersForList<
   orderBy: MemberListOrderBy,
   orderAsc: boolean,
   lastLessonByMember: Map<string, string>,
+  lastPaymentByMember: Map<string, string> = new Map(),
 ): Promise<T[]> {
   const dir = orderAsc ? 1 : -1
 
@@ -176,6 +255,18 @@ export async function sortMembersForList<
         const actA = memberLastActivityMs(a, lastLessonByMember.get(a.id))
         const actB = memberLastActivityMs(b, lastLessonByMember.get(b.id))
         if (actA !== actB) return (actA - actB) * dir
+        return a.name.localeCompare(b.name, 'ko')
+      }
+      case 'recent_payment': {
+        const payA = lastPaymentByMember.get(a.id) ?? ''
+        const payB = lastPaymentByMember.get(b.id) ?? ''
+        if (payA !== payB) return payA.localeCompare(payB) * dir
+        return a.name.localeCompare(b.name, 'ko')
+      }
+      case 'registered_at': {
+        const regA = memberRegisteredSortKey(a)
+        const regB = memberRegisteredSortKey(b)
+        if (regA !== regB) return regA.localeCompare(regB) * dir
         return a.name.localeCompare(b.name, 'ko')
       }
       case 'age': {
