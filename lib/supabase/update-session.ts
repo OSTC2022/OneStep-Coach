@@ -251,6 +251,15 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.next({ request })
   }
 
+  // 회원용 공개 링크는 로그인 쿠키를 읽거나 갱신하지 않는다.
+  // 같은 브라우저에 켜 둔 센터 앱 세션이 같이 끊기는 것을 막는다.
+  if (
+    isPublicBookingPath(request.nextUrl.pathname) ||
+    isPublicCoachDayPath(request.nextUrl.pathname)
+  ) {
+    return NextResponse.next({ request })
+  }
+
   if (!hasPublicSupabaseEnv()) {
     console.error('[proxy] Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY', {
       vercel_env: process.env.VERCEL_ENV ?? null,
