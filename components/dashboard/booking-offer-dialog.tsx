@@ -16,6 +16,13 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   closeBookingOffer,
   createBookingOffer,
   getCalendarDayRoster,
@@ -24,6 +31,7 @@ import {
   type BookingOfferListItem,
   type CalendarDayRosterItem,
 } from '@/lib/actions/booking-offers'
+import { getInstructors } from '@/lib/actions/instructors'
 import { getLessonCalendarDisplayLine } from '@/lib/calendar-utils'
 import {
   resolveLessonDisplayColor,
@@ -107,6 +115,8 @@ export function BookingOfferToolbarButton({
   const [customTime, setCustomTime] = useState('')
   const [lockedDays, setLockedDays] = useState<LockedDay[]>([])
   const [note, setNote] = useState('')
+  const [coachOptions, setCoachOptions] = useState<Instructor[]>([])
+  const [instructorId, setInstructorId] = useState('')
   const [createdUrl, setCreatedUrl] = useState<string | null>(null)
   const [offers, setOffers] = useState<BookingOfferListItem[]>([])
   const [remoteRoster, setRemoteRoster] = useState<CalendarDayRosterItem[]>([])
@@ -180,6 +190,14 @@ export function BookingOfferToolbarButton({
   useEffect(() => {
     if (!open) return
     void refreshOffers()
+    void getInstructors({ isActive: true, calendar: true, limit: 80 }).then((list) => {
+      setCoachOptions(list)
+      setInstructorId((prev) => {
+        if (prev && list.some((item) => item.id === prev)) return prev
+        const jang = list.find((item) => item.name.trim() === '장지용')
+        return jang?.id ?? ''
+      })
+    })
   }, [open])
 
   useEffect(() => {
@@ -303,6 +321,7 @@ export function BookingOfferToolbarButton({
       const result = await createBookingOffer({
         slots,
         note: note || undefined,
+        instructorId: instructorId || null,
       })
       if (result.error || !result.url) {
         toast.error(result.error ?? '생성에 실패했습니다.')
@@ -376,6 +395,28 @@ export function BookingOfferToolbarButton({
         </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto px-5 py-4">
+          <div>
+            <Label className="mb-2 block">담당 강사</Label>
+            <Select
+              value={instructorId || '__unset__'}
+              onValueChange={(value) => setInstructorId(value === '__unset__' ? '' : value)}
+            >
+              <SelectTrigger className="h-9">
+                <SelectValue placeholder="강사 선택" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__unset__">선택 안 함</SelectItem>
+                {coachOptions.map((coach) => (
+                  <SelectItem key={coach.id} value={coach.id}>
+                    {coach.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              장지용으로 만들면 회원이 예약할 때 장지용에게 카톡이 갑니다.
+            </p>
+          </div>
           <div>
             <div className="mb-2 flex items-center justify-between">
               <Label>날짜 선택</Label>

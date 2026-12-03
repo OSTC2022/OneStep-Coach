@@ -16,9 +16,11 @@ import {
   resolveLessonInstructorName,
 } from '@/lib/instructor-colors'
 import {
+  isSolapiKakaoChannelReady,
   isSolapiKakaoConfigured,
   sendSolapiKakaoBookingNotify,
 } from '@/lib/brand-site/solapi-kakao'
+import { normalizeKrPhone } from '@/lib/brand-site/solapi-sms'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 
@@ -161,6 +163,7 @@ export async function createBookingOffer(input: {
   slots: BookingOfferSlotInput[]
   note?: string
   capacity?: number
+  instructorId?: string | null
 }): Promise<{ url?: string; token?: string; error?: string }> {
   const user = await requireRole(['admin', 'instructor'])
   const capacity = Math.min(
@@ -188,8 +191,21 @@ export async function createBookingOffer(input: {
     return { error: '슬롯이 너무 많습니다. 날짜·시간을 줄여 주세요. (최대 120개)' }
   }
 
-  const instructor = await getInstructorForCurrentUser()
   const supabase = await createClient()
+  const requestedInstructorId = input.instructorId?.trim() || ''
+  let instructorId: string | null = null
+  if (requestedInstructorId) {
+    const { data: picked } = await supabase
+      .from('instructors')
+      .select('id')
+      .eq('id', requestedInstructorId)
+      .maybeSingle()
+    if (!picked) return { error: '담당 강사를 찾을 수 없습니다.' }
+    instructorId = picked.id
+  } else {
+    const instructor = await getInstructorForCurrentUser()
+    instructorId = instructor?.id ?? null
+  }
   const token = makeToken()
 
   const { data: offer, error: offerError } = await supabase
@@ -197,7 +213,7 @@ export async function createBookingOffer(input: {
     .insert({
       token,
       created_by: user.id,
-      instructor_id: instructor?.id ?? null,
+      instructor_id: instructorId,
       note: input.note?.trim() || null,
       status: 'open',
     })
@@ -564,6 +580,7 @@ export async function submitPublicBooking(input: {
     name,
     phone: phoneRaw,
     age,
+    instructorId: offer.instructor_id,
   })
 
   revalidatePath('/dashboard/calendar')
@@ -586,31 +603,62 @@ function formatStaffNotifyDate(date: string): string {
   return `${d.getMonth() + 1}/${d.getDate()}(${week})`
 }
 
+const JANG_INSTRUCTOR_NAME = '장지용'
+
 async function notifyStaffPublicBooking(input: {
   date: string
   time: string
   name: string
   phone: string
   age: number | null
+  instructorId: string | null
 }) {
   const when = `${formatStaffNotifyDate(input.date)} ${input.time}`
   const ageLabel = input.age != null ? `만${input.age}세` : '-'
-
-  // 카카오톡만 (문자 대체 없음)
-  if (!isSolapiKakaoConfigured()) {
-    console.warn(
-      'notifyStaffPublicBooking: 카카오 미설정 — SOLAPI_KAKAO_PF_ID 를 Solapi 카카오 채널 연동 후 넣어 주세요.',
-    )
-    return
-  }
-
-  const kakao = await sendSolapiKakaoBookingNotify({
+  const payload = {
     when,
     name: input.name,
     ageLabel,
     phone: input.phone,
+  }
+
+  // 카카오톡만 (문자 대체 없음)
+  if (isSolapiKakaoConfigured()) {
+    const kakao = await sendSolapiKakaoBookingNotify(payload)
+    if (!kakao.ok) {
+      console.error('notifyStaffPublicBooking kakao:', kakao.error)
+    }
+  } else {
+    console.warn(
+      'notifyStaffPublicBooking: 카카오 미설정 — SOLAPI_KAKAO_PF_ID 를 Solapi 카카오 채널 연동 후 넣어 주세요.',
+    )
+  }
+
+  if (!input.instructorId || !isSolapiKakaoChannelReady()) return
+
+  const admin = createServiceRoleClient()
+  const { data: instructor } = await admin
+    .from('instructors')
+    .select('name, phone')
+    .eq('id', input.instructorId)
+    .maybeSingle()
+
+  if (!instructor || instructor.name?.trim() !== JANG_INSTRUCTOR_NAME) return
+
+  const coachPhone = normalizeKrPhone(instructor.phone ?? '')
+  if (coachPhone.length < 10) {
+    console.warn('notifyStaffPublicBooking: 장지용 강사 연락처가 없습니다.')
+    return
+  }
+
+  const centerPhone = normalizeKrPhone(process.env.BRAND_INQUIRY_SMS_TO ?? '')
+  if (coachPhone === centerPhone) return
+
+  const coachKakao = await sendSolapiKakaoBookingNotify({
+    ...payload,
+    toPhone: coachPhone,
   })
-  if (!kakao.ok) {
-    console.error('notifyStaffPublicBooking kakao:', kakao.error)
+  if (!coachKakao.ok) {
+    console.error('notifyStaffPublicBooking 장지용 kakao:', coachKakao.error)
   }
 }

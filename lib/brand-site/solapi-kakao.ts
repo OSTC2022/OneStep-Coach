@@ -115,6 +115,8 @@ export type BookingKakaoNotifyPayload = {
   name: string
   ageLabel: string
   phone: string
+  /** 없으면 센터 수신 번호(BRAND_INQUIRY_SMS_TO) */
+  toPhone?: string
 }
 
 async function sendSolapiKakaoMessage(input: {
@@ -217,7 +219,7 @@ async function sendSolapiKakaoMessage(input: {
 export async function sendSolapiKakaoBookingNotify(
   payload: BookingKakaoNotifyPayload,
 ): Promise<SolapiSendResult> {
-  const to = process.env.BRAND_INQUIRY_SMS_TO?.trim()
+  const to = payload.toPhone?.trim() || process.env.BRAND_INQUIRY_SMS_TO?.trim()
   if (!to) {
     return { ok: false, error: '수신 번호(BRAND_INQUIRY_SMS_TO)가 없습니다.' }
   }
