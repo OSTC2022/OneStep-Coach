@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 
 import { Suspense, useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
@@ -271,20 +271,33 @@ function LoginPageInner() {
   }, [resetState])
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center p-4 bg-background">
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/10 via-background to-background" />
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[#090909] p-4">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_70%_20%,rgba(181,255,0,0.12),transparent_55%),repeating-linear-gradient(-12deg,transparent,transparent_18px,rgba(181,255,0,0.035)_18px,rgba(181,255,0,0.035)_19px)]" />
 
-      <Card className="relative z-10 w-full max-w-md border-border/50 bg-card/80 backdrop-blur-sm">
-        <CardHeader className="space-y-4 text-center">
-          <BrandPulseAppIcon className="mx-auto h-20 w-20 translate-y-2" />
-          <div>
-            <CardTitle className="text-2xl font-bold tracking-tight">원스텝</CardTitle>
-            <CardDescription className="text-muted-foreground">
-              One-Step Training Center
+      <Card className="relative z-10 w-full max-w-md gap-0 rounded-none border-0 bg-transparent py-0 shadow-none">
+        <CardHeader className="space-y-5 px-0 pb-8 text-left">
+          <BrandPulseAppIcon className="h-12 w-12" />
+          <div className="space-y-3">
+            <p
+              className="text-[11px] tracking-[0.28em] text-[#b5ff00]"
+              style={{ fontFamily: 'var(--font-orbitron), sans-serif' }}
+            >
+              ONE STEP
+            </p>
+            <CardTitle
+              className="text-[clamp(1.6rem,7vw,2.2rem)] font-extrabold uppercase leading-[0.98] tracking-tight text-[#f5f5f0]"
+              style={{ fontFamily: 'var(--font-orbitron), sans-serif' }}
+            >
+              Built to run.
+              <br />
+              Trained to grow.
+            </CardTitle>
+            <CardDescription className="text-sm text-white/55">
+              원스텝 트레이닝 센터
             </CardDescription>
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-0">
           <Tabs
             value={tab}
             onValueChange={(value) => {
@@ -300,9 +313,16 @@ function LoginPageInner() {
             }}
             className="w-full"
           >
-            <TabsList className="mb-4 grid w-full grid-cols-2">
-              <TabsTrigger value="login">로그인</TabsTrigger>
-              <TabsTrigger value="signup">회원가입</TabsTrigger>
+            <TabsList className="mb-6 grid h-auto w-full grid-cols-2 rounded-none border-b border-white/15 bg-transparent p-0">
+              {['login', 'signup'].map((value) => (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  className="rounded-none border-0 border-b-2 border-transparent bg-transparent py-2.5 text-white/50 shadow-none data-[state=active]:border-[#b5ff00] data-[state=active]:bg-transparent data-[state=active]:text-[#b5ff00] data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:border-b-[#b5ff00] dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-[#b5ff00]"
+                >
+                  {value === 'login' ? '로그인' : '회원가입'}
+                </TabsTrigger>
+              ))}
             </TabsList>
 
             <TabsContent value="login">
@@ -329,7 +349,7 @@ function LoginPageInner() {
                       onChange={(event) => setResetEmail(event.target.value)}
                       required
                       disabled={resetPending}
-                      className="bg-input border-border"
+                      className="h-11 rounded-none border-white/15 bg-white/[0.04] focus-visible:border-primary"
                       autoComplete="email"
                     />
                   </div>
@@ -381,7 +401,7 @@ function LoginPageInner() {
                       onChange={(event) => setLoginEmail(event.target.value)}
                       required
                       disabled={loginPending}
-                      className="bg-input border-border"
+                      className="h-11 rounded-none border-white/15 bg-white/[0.04] focus-visible:border-primary"
                       autoComplete="username"
                     />
                   </div>
@@ -406,7 +426,7 @@ function LoginPageInner() {
                       placeholder="••••••••"
                       required
                       disabled={loginPending}
-                      className="bg-input border-border"
+                      className="h-11 rounded-none border-white/15 bg-white/[0.04] focus-visible:border-primary"
                       autoComplete="current-password"
                     />
                   </div>
@@ -424,7 +444,7 @@ function LoginPageInner() {
                   </label>
                   <Button
                     type="submit"
-                    className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
+                    className="h-11 w-full rounded-none bg-[#b5ff00] font-bold tracking-wide text-black hover:bg-[#b5ff00]/90"
                     disabled={loginPending}
                   >
                     {loginPending ? (
@@ -453,7 +473,7 @@ function LoginPageInner() {
                     required
                     minLength={2}
                     disabled={signUpPending}
-                    className="bg-input border-border"
+                    className="h-11 rounded-none border-white/15 bg-white/[0.04] focus-visible:border-primary"
                   />
                 </div>
                 <BirthDateInput
@@ -513,7 +533,7 @@ function LoginPageInner() {
                     placeholder="010-1234-5678"
                     required
                     disabled={signUpPending}
-                    className="bg-input border-border"
+                    className="h-11 rounded-none border-white/15 bg-white/[0.04] focus-visible:border-primary"
                   />
                 </div>
                 <div className="space-y-2">
@@ -532,7 +552,7 @@ function LoginPageInner() {
                     placeholder="010-9876-5432"
                     required={signUpMemberType === 'student'}
                     disabled={signUpPending}
-                    className="bg-input border-border"
+                    className="h-11 rounded-none border-white/15 bg-white/[0.04] focus-visible:border-primary"
                   />
                 </div>
                 <div className="space-y-2">
@@ -546,7 +566,7 @@ function LoginPageInner() {
                     placeholder="example@email.com"
                     required
                     disabled={signUpPending}
-                    className="bg-input border-border"
+                    className="h-11 rounded-none border-white/15 bg-white/[0.04] focus-visible:border-primary"
                     autoComplete="email"
                   />
                 </div>
@@ -563,7 +583,7 @@ function LoginPageInner() {
                     required
                     minLength={8}
                     disabled={signUpPending}
-                    className="bg-input border-border"
+                    className="h-11 rounded-none border-white/15 bg-white/[0.04] focus-visible:border-primary"
                     autoComplete="new-password"
                   />
                 </div>
@@ -579,7 +599,7 @@ function LoginPageInner() {
                     required
                     minLength={8}
                     disabled={signUpPending}
-                    className="bg-input border-border"
+                    className="h-11 rounded-none border-white/15 bg-white/[0.04] focus-visible:border-primary"
                     autoComplete="new-password"
                   />
                 </div>
@@ -588,8 +608,7 @@ function LoginPageInner() {
                 </p>
                 <Button
                   type="submit"
-                  className="w-full"
-                  variant="secondary"
+                  className="h-11 w-full rounded-none bg-[#b5ff00] font-bold tracking-wide text-black hover:bg-[#b5ff00]/90"
                   disabled={signUpPending}
                 >
                   {signUpPending ? (
