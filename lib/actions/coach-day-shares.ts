@@ -542,3 +542,111 @@ export async function previewCoachDayLessons(input: {
     return { error: '수업 목록을 불러오지 못했습니다.' }
   }
 }
+
+export type CoachDayAllPreviewItem = {
+  instructorId: string
+  instructorName: string
+  count: number
+  hasPhone: boolean
+}
+
+async function loadLessonsByInstructor(dates: string[]) {
+  const [instructorsResult, lessons] = await Promise.all([
+    createServiceRoleClient()
+      .from('instructors')
+      .select('id, name, phone')
+      .order('name', { ascending: true }),
+    getLessonsForRange(dates[0], dates[dates.length - 1]),
+  ])
+  const instructors = (instructorsResult.data ?? []) as Array<{
+    id: string
+    name: string
+    phone: string | null
+  }>
+  const dateSet = new Set(dates)
+  return instructors
+    .map((instructor) => ({
+      instructor,
+      lessons: mapToPublicLessons(lessons, instructor.id, dateSet),
+    }))
+    .filter((row) => row.lessons.length > 0)
+}
+
+/** 선택한 날짜에 수업이 있는 강사별 건수 (전체 발송 미리보기) */
+export async function previewCoachDayAll(input: {
+  dates: string[]
+}): Promise<{ items?: CoachDayAllPreviewItem[]; error?: string }> {
+  await requireRole(['admin'])
+  const dates = normalizeDates(input.dates ?? [])
+  if (dates.length === 0) return { error: '날짜를 선택해 주세요.' }
+  try {
+    const rows = await loadLessonsByInstructor(dates)
+    return {
+      items: rows.map(({ instructor, lessons }) => ({
+        instructorId: instructor.id,
+        instructorName: instructor.name,
+        count: lessons.length,
+        hasPhone: normalizeKrPhone(instructor.phone ?? '').length >= 10,
+      })),
+    }
+  } catch (error) {
+    console.error('previewCoachDayAll:', error)
+    return { error: '수업 목록을 불러오지 못했습니다.' }
+  }
+}
+
+/**
+ * 선택한 날짜의 수업을 강사별로 정리해, 수업이 있는 강사 모두에게
+ * 카톡 1통씩(그날 수업 전체 요약) 한 번에 보낸다.
+ */
+export async function sendCoachDayKakaoAll(input: {
+  dates: string[]
+}): Promise<{
+  sent?: string[]
+  skipped?: string[]
+  failed?: string[]
+  error?: string
+}> {
+  await requireRole(['admin'])
+
+  if (!isSolapiKakaoChannelReady()) {
+    return {
+      error:
+        '카카오톡 설정이 없습니다. SOLAPI_KAKAO_PF_ID · 템플릿을 확인해 주세요.',
+    }
+  }
+
+  const dates = normalizeDates(input.dates ?? [])
+  if (dates.length === 0) return { error: '날짜를 하나 이상 선택해 주세요.' }
+  if (dates.length > 31) return { error: '날짜는 최대 31개까지 선택할 수 있습니다.' }
+
+  const rows = await loadLessonsByInstructor(dates)
+  if (rows.length === 0) return { error: '선택한 날짜에 보낼 수업이 없습니다.' }
+
+  const dateLabel =
+    dates.length === 1
+      ? formatKoreanDate(dates[0])
+      : `${formatKoreanDate(dates[0])} 외 ${dates.length - 1}일`
+
+  const sent: string[] = []
+  const skipped: string[] = []
+  const failed: string[] = []
+
+  for (const { instructor, lessons } of rows) {
+    const phone = normalizeKrPhone(instructor.phone ?? '')
+    if (phone.length < 10) {
+      skipped.push(`${instructor.name}(연락처 없음)`)
+      continue
+    }
+    const result = await sendSolapiKakaoCoachDayNotify({
+      toPhone: phone,
+      dateLabel,
+      instructorName: instructor.name,
+      lessonSummary: summarizeLessons(lessons),
+    })
+    if (result.ok) sent.push(`${instructor.name} ${lessons.length}건`)
+    else failed.push(`${instructor.name}: ${result.error}`)
+  }
+
+  return { sent, skipped, failed }
+}

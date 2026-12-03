@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, Loader2, MessageCircle, Share2 } from 'lucide-react'
@@ -27,7 +27,10 @@ import {
   listMyCoachDayShares,
   previewCoachDayLessons,
   reopenCoachDayShare,
+  previewCoachDayAll,
   sendCoachDayKakao,
+  sendCoachDayKakaoAll,
+  type CoachDayAllPreviewItem,
   type CoachDayShareListItem,
 } from '@/lib/actions/coach-day-shares'
 import type { Instructor } from '@/lib/types'
@@ -107,6 +110,9 @@ export function CoachDayShareToolbarButton({
   const [shares, setShares] = useState<CoachDayShareListItem[]>([])
   const [previewLabels, setPreviewLabels] = useState<string[]>([])
   const [previewLoading, setPreviewLoading] = useState(false)
+  const [allItems, setAllItems] = useState<CoachDayAllPreviewItem[]>([])
+  const [allLoading, setAllLoading] = useState(false)
+  const [allPending, setAllPending] = useState(false)
 
   const selectedInstructor = instructors.find((i) => i.id === instructorId)
   const monthCells = useMemo(
@@ -166,6 +172,57 @@ export function CoachDayShareToolbarButton({
       cancelled = true
     }
   }, [open, instructorId, selectedDates])
+
+  useEffect(() => {
+    if (!open || selectedDates.length === 0) {
+      setAllItems([])
+      return
+    }
+    let cancelled = false
+    setAllLoading(true)
+    void previewCoachDayAll({ dates: selectedDates }).then((result) => {
+      if (cancelled) return
+      setAllLoading(false)
+      setAllItems(result.error ? [] : (result.items ?? []))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [open, selectedDates])
+
+  async function handleKakaoAll() {
+    if (selectedDates.length === 0) {
+      toast.error('날짜를 하나 이상 선택해 주세요.')
+      return
+    }
+    const names = allItems.map((i) => i.instructorName).join(', ')
+    if (
+      !window.confirm(
+        `${formatShareDatesLabel(selectedDates)} 수업을 강사별로 정리해 ${names}에게 카톡을 1통씩 보낼까요?`,
+      )
+    ) {
+      return
+    }
+    setAllPending(true)
+    try {
+      const result = await sendCoachDayKakaoAll({ dates: selectedDates })
+      if (result.error) {
+        toast.error(result.error)
+        return
+      }
+      if (result.sent && result.sent.length > 0) {
+        toast.success(`카톡 발송 완료: ${result.sent.join(', ')}`)
+      }
+      if (result.skipped && result.skipped.length > 0) {
+        toast.warning(`보내지 못함: ${result.skipped.join(', ')}`)
+      }
+      if (result.failed && result.failed.length > 0) {
+        toast.error(result.failed.join(' / '))
+      }
+    } finally {
+      setAllPending(false)
+    }
+  }
 
   function toggleDate(value: string) {
     setSelectedDates((prev) =>
@@ -456,6 +513,54 @@ export function CoachDayShareToolbarButton({
                 <>
                   <MessageCircle className="mr-1.5 h-4 w-4" />
                   카카오로 보내기
+                </>
+              )}
+            </Button>
+          </div>
+
+          <div className="rounded-md border border-primary/30 bg-primary/5 p-3">
+            <p className="text-sm font-semibold">그날 수업 한번에 보내기</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              선택한 날짜에 수업이 있는 강사 모두에게, 각자 수업을 정리한 카톡 1통씩 보냅니다.
+            </p>
+            {allLoading ? (
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                불러오는 중…
+              </p>
+            ) : allItems.length === 0 ? (
+              <p className="mt-2 text-xs text-muted-foreground">보낼 수업 없음</p>
+            ) : (
+              <ul className="mt-2 space-y-0.5 text-xs">
+                {allItems.map((item) => (
+                  <li key={item.instructorId}>
+                    <span className="font-medium">{item.instructorName}</span> · {item.count}건
+                    {item.hasPhone ? null : (
+                      <span className="text-red-600"> (연락처 없음)</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Button
+              type="button"
+              className="mt-3 w-full"
+              disabled={
+                allPending ||
+                allLoading ||
+                allItems.filter((i) => i.hasPhone).length === 0
+              }
+              onClick={() => void handleKakaoAll()}
+            >
+              {allPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  보내는 중…
+                </>
+              ) : (
+                <>
+                  <MessageCircle className="mr-1.5 h-4 w-4" />
+                  전체 강사에게 한번에 보내기
                 </>
               )}
             </Button>
