@@ -8,8 +8,11 @@ import { normalizeKrPhone } from '@/lib/brand-site/solapi-sms'
 import { extractMemberNameFromCalendarLabel } from '@/lib/member-utils'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 
-/** 웹앱에서 강사를 이 이름들로 저장하면 해당 강사에게 카톡으로 알린다. */
-const NOTIFY_INSTRUCTOR_NAMES = new Set(['이교직', '장지용'])
+/**
+ * 웹앱에서 강사를 이 이름들로 저장하면 해당 강사에게 카톡으로 알린다.
+ * 솔라피 포인트 절약을 위해 이교직은 자동 카톡 알림에서 제외했다. (필요하면 여기에 다시 추가)
+ */
+const NOTIFY_INSTRUCTOR_NAMES = new Set(['장지용'])
 
 export function isKakaoNotifyInstructorName(name: string | null | undefined): boolean {
   return NOTIFY_INSTRUCTOR_NAMES.has(name?.trim() ?? '')
