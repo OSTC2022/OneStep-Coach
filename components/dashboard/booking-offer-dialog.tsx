@@ -192,11 +192,10 @@ export function BookingOfferToolbarButton({
     void refreshOffers()
     void getInstructors({ isActive: true, calendar: true, limit: 80 }).then((list) => {
       setCoachOptions(list)
-      setInstructorId((prev) => {
-        if (prev && list.some((item) => item.id === prev)) return prev
-        const jang = list.find((item) => item.name.trim() === '장지용')
-        return jang?.id ?? ''
-      })
+      // 기본값은 '선택 안 함' — 센터 관리자 번호만 받고, 강사는 직접 골랐을 때만 알림
+      setInstructorId((prev) =>
+        prev && list.some((item) => item.id === prev) ? prev : '',
+      )
     })
   }, [open])
 
