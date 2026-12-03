@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/sidebar'
 import {
   Activity,
+  BookOpenCheck,
+  ClipboardCheck,
   LayoutDashboard,
   Users,
   CalendarCheck,
@@ -87,6 +89,8 @@ const MENU_ICONS: Record<string, LucideIcon> = {
   '/dashboard/instructors': UserCog,
   '/dashboard/reports': BarChart3,
   '/dashboard/adaptive-coaching': Activity,
+  '/dashboard/lesson-reviews': ClipboardCheck,
+  '/dashboard/my/lessons': BookOpenCheck,
   '/dashboard/settings/center-contact': MessageCircle,
   '/dashboard/settings/adult-running-portal': Eye,
   '/dashboard/settings/running-schedule': CalendarDays,
@@ -96,6 +100,12 @@ const MENU_ICONS: Record<string, LucideIcon> = {
 }
 
 function isMenuItemActive(pathname: string, url: string) {
+  if (url === '/dashboard/my/lessons') {
+    return pathname.startsWith('/dashboard/my/lessons')
+  }
+  if (url === '/dashboard/my') {
+    return pathname.startsWith('/dashboard/my') && !pathname.startsWith('/dashboard/my/lessons')
+  }
   if (url === '/dashboard/settings') {
     return pathname === '/dashboard/settings'
   }

@@ -247,6 +247,52 @@ export async function sendSolapiKakaoBookingNotify(
   return sendSolapiKakaoMessage({ to, variables, friendText })
 }
 
+/** 템플릿 ID 를 직접 지정해 알림톡 1건 발송 (레슨 리포트 등 신규 기능용) */
+export async function sendSolapiKakaoTemplateMessage(input: {
+  to: string
+  templateId: string
+  variables: Record<string, string>
+  /** 템플릿 본문과 같은 대체 텍스트(로그용) */
+  text: string
+}): Promise<SolapiSendResult> {
+  return sendSolapiKakaoMessage({
+    to: input.to,
+    variables: input.variables,
+    friendText: input.text,
+    templateId: input.templateId,
+  })
+}
+
+/** 알림톡 템플릿 상태 조회 (읽기 전용) */
+export async function getSolapiKakaoTemplateStatus(templateId: string): Promise<{
+  ok: boolean
+  status?: string
+  name?: string
+  error?: string
+}> {
+  const auth = getSolapiAuth()
+  if (!auth) return { ok: false, error: 'Solapi API Key가 없습니다.' }
+  try {
+    const endpoint = resolveSolapiUrl(
+      `/kakao/v2/templates/${encodeURIComponent(templateId)}`,
+    )
+    const response = await fetch(endpoint.url, {
+      headers: { Authorization: auth.header, ...endpoint.headers },
+    })
+    const parsed = (await response.json().catch(() => ({}))) as {
+      status?: string
+      name?: string
+      errorMessage?: string
+    }
+    if (!response.ok) {
+      return { ok: false, error: parsed.errorMessage || `HTTP ${response.status}` }
+    }
+    return { ok: true, status: (parsed.status || '').toUpperCase(), name: parsed.name }
+  } catch {
+    return { ok: false, error: '템플릿 상태 확인 중 네트워크 오류가 발생했습니다.' }
+  }
+}
+
 export type CoachDayKakaoNotifyPayload = {
   toPhone: string
   /** 예: 12/5(토) */

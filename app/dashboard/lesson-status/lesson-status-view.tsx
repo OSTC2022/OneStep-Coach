@@ -131,6 +131,7 @@ import { RunningScheduleToolbarButton } from '@/components/dashboard/running-sch
 import { MemberDrinkPreferenceButton } from '@/components/members/member-drink-preference-button'
 import { MemberStaffMemoButton } from '@/components/members/member-staff-memo-button'
 import { MemberTrainingJournalButton } from '@/components/members/member-training-journal-button'
+import { LessonCloseButton } from '@/components/lesson-review/lesson-close-button'
 import type { StaffMemoNote } from '@/lib/actions/staff-memo-notes'
 import type { CenterRunningTrainingScheduleBundle } from '@/lib/actions/center-running-training-schedule'
 
@@ -1058,6 +1059,22 @@ interface TimeSlotsPanelProps {
   ) => void
   emptyMessage?: string
   autoScrollToNow?: boolean
+  /** 레슨 종료(복습 리포트) 버튼 표시 */
+  showLessonClose?: boolean
+}
+
+/** 같은 시간대 안에서 강사별로 수업을 묶는다 (레슨 종료 단위) */
+function groupLessonsByInstructor<
+  T extends { id: string; lesson_date: string; instructor_id: string | null },
+>(lessons: T[]): T[][] {
+  const groups = new Map<string, T[]>()
+  for (const lesson of lessons) {
+    const key = lesson.instructor_id ?? 'auto'
+    const list = groups.get(key) ?? []
+    list.push(lesson)
+    groups.set(key, list)
+  }
+  return Array.from(groups.values())
 }
 
 function getMobileAthleteFlexClass(
@@ -1099,6 +1116,7 @@ const TimeSlotsPanel = memo(function TimeSlotsPanel({
   onMemberStaffMemoNotesChange,
   emptyMessage = '등록된 수업이 없습니다.',
   autoScrollToNow = false,
+  showLessonClose = false,
 }: TimeSlotsPanelProps) {
   const [expandedAthleteId, setExpandedAthleteId] = useState<string | null>(null)
   const { state: sidebarState, isMobile: isSidebarMobile } = useSidebar()
@@ -1171,6 +1189,19 @@ const TimeSlotsPanel = memo(function TimeSlotsPanel({
                   {formatStartTimeLabel(slot.start)}
                 </p>
                 <p className="text-xs text-muted-foreground">{slot.total}명</p>
+                {showLessonClose && (
+                  <div className="ml-auto flex flex-wrap justify-end gap-1">
+                    {groupLessonsByInstructor(slotLessons).map((group) => (
+                      <LessonCloseButton
+                        key={group[0].instructor_id ?? 'auto'}
+                        lessonDate={group[0].lesson_date}
+                        startTime={slot.start || null}
+                        instructorId={group[0].instructor_id}
+                        lessonIds={group.map((lesson) => lesson.id)}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div
@@ -1316,6 +1347,17 @@ const TimeSlotsPanel = memo(function TimeSlotsPanel({
                         onMemberStaffMemoNotesChange={onMemberStaffMemoNotesChange}
                       />
                     ))}
+                    {showLessonClose && (
+                      <div className="col-span-full flex justify-end px-0.5 pb-0.5">
+                        <LessonCloseButton
+                          compact
+                          lessonDate={chunk.lessons[0].lesson_date}
+                          startTime={slot.start || null}
+                          instructorId={chunk.lessons[0].instructor_id}
+                          lessonIds={chunk.lessons.map((lesson) => lesson.id)}
+                        />
+                      </div>
+                    )}
                   </div>
                 )
               })}
@@ -2138,6 +2180,7 @@ export function LessonStatusView({
     staffMemoNotesByMemberId,
     onMemberStaffMemoNotesChange: handleMemberStaffMemoNotesChange,
     autoScrollToNow: viewMode === 'day' && currentDate === today && !isLoadingDate,
+    showLessonClose: true,
   }
 
   const weekDates = getWeekDates(dateObj).map((d) => toDateKey(d))

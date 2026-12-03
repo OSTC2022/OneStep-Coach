@@ -17,6 +17,12 @@ export const SIDEBAR_MENU_ITEMS: SidebarMenuItemDef[] = [
     roles: ['member', 'guardian', 'adult_member'],
   },
   {
+    id: '/dashboard/my/lessons',
+    title: '나의 레슨 기록',
+    url: '/dashboard/my/lessons',
+    roles: ['member', 'guardian', 'adult_member'],
+  },
+  {
     id: '/dashboard',
     title: '대시보드',
     url: '/dashboard',
@@ -80,6 +86,12 @@ export const SIDEBAR_MENU_ITEMS: SidebarMenuItemDef[] = [
     id: '/dashboard/adaptive-coaching',
     title: '적응형 코칭',
     url: '/dashboard/adaptive-coaching',
+    roles: ['admin'],
+  },
+  {
+    id: '/dashboard/lesson-reviews',
+    title: '레슨 리포트',
+    url: '/dashboard/lesson-reviews',
     roles: ['admin'],
   },
   {
