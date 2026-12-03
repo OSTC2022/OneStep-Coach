@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Bar,
@@ -27,10 +28,19 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@/components/ui/chart'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import type {
   InstructorPayrollRow,
+  MonthlyRevenueDetail,
   MonthlyRevenueTrendPoint,
 } from '@/lib/actions/reports'
+import { getMonthlyRevenueDetail } from '@/lib/actions/reports'
 import {
   TrendingUp,
   TrendingDown,
@@ -41,6 +51,7 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  Loader2,
 } from 'lucide-react'
 
 interface ReportDashboardProps {
@@ -103,6 +114,7 @@ export function ReportDashboard({
   monthlyRevenueTrend,
 }: ReportDashboardProps) {
   const router = useRouter()
+  const [detailMonth, setDetailMonth] = useState<string | null>(null)
   const monthTitle = formatMonthTitle(selectedMonth)
   const previousMonthTitle = formatMonthTitle(previousMonth)
   const periodLabel = isCurrentMonth ? '이번 달' : monthTitle
@@ -276,7 +288,7 @@ export function ReportDashboard({
           </CardTitle>
           <p className="text-sm text-muted-foreground">
             {formatMonthTitle(monthlyRevenueTrend[0]?.month ?? selectedMonth)} ~{' '}
-            {monthTitle} (만원)
+            {monthTitle} (만원) · 막대를 누르면 결제 상세
           </p>
         </CardHeader>
         <CardContent>
@@ -329,12 +341,28 @@ export function ReportDashboard({
                   dataKey="revenueManwon"
                   fill="var(--color-revenue)"
                   radius={[4, 4, 0, 0]}
+                  cursor="pointer"
+                  onClick={(bar) => {
+                    const row = bar as {
+                      month?: string
+                      payload?: { month?: string }
+                    }
+                    const month = row.payload?.month ?? row.month
+                    if (month) setDetailMonth(month)
+                  }}
                 />
               </BarChart>
             </ChartContainer>
           )}
         </CardContent>
       </Card>
+
+      <MonthlyRevenueDetailDialog
+        month={detailMonth}
+        onOpenChange={(open) => {
+          if (!open) setDetailMonth(null)
+        }}
+      />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -564,6 +592,174 @@ export function ReportDashboard({
           </div>
         </CardContent>
       </Card>
+    </div>
+  )
+}
+
+function won(amount: number) {
+  return `${amount.toLocaleString('ko-KR')}원`
+}
+
+function MonthlyRevenueDetailDialog({
+  month,
+  onOpenChange,
+}: {
+  month: string | null
+  onOpenChange: (open: boolean) => void
+}) {
+  const [detail, setDetail] = useState<MonthlyRevenueDetail | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (!month) {
+      setDetail(null)
+      setError(null)
+      return
+    }
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    void getMonthlyRevenueDetail(month)
+      .then((result) => {
+        if (cancelled) return
+        if (result.error || !result.data) {
+          setDetail(null)
+          setError(result.error ?? '매출 상세를 불러오지 못했습니다.')
+          return
+        }
+        setDetail(result.data)
+      })
+      .catch(() => {
+        if (!cancelled) setError('매출 상세를 불러오지 못했습니다.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [month])
+
+  return (
+    <Dialog open={Boolean(month)} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[min(88dvh,760px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogHeader className="shrink-0 border-b px-5 py-4 text-left">
+          <DialogTitle>{detail?.label ?? formatMonthTitle(month ?? '')} 매출</DialogTitle>
+          <DialogDescription>
+            누가 결제했는지, 수업권·연장·결제수단별로 어디서 올랐는지 봅니다.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              불러오는 중…
+            </div>
+          ) : error ? (
+            <p className="py-12 text-center text-sm text-destructive">{error}</p>
+          ) : detail ? (
+            <>
+              <div>
+                <p className="text-2xl font-bold">{won(detail.total)}</p>
+                <p className="text-xs text-muted-foreground">
+                  결제 {detail.lines.length}건
+                </p>
+              </div>
+
+              <BucketRow title="매출 출처" buckets={detail.bySource} />
+              <BucketRow title="결제 수단" buckets={detail.byMethod} />
+              <BucketRow title="종목" buckets={detail.bySport} />
+
+              {detail.lines.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  이 달에 잡힌 결제가 없습니다.
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>날짜</TableHead>
+                      <TableHead>회원</TableHead>
+                      <TableHead>출처</TableHead>
+                      <TableHead>수단</TableHead>
+                      <TableHead className="text-right">금액</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {detail.lines.map((line) => (
+                      <TableRow key={line.id}>
+                        <TableCell className="whitespace-nowrap text-xs">
+                          {line.paidAt.slice(5).replace('-', '/')}
+                        </TableCell>
+                        <TableCell>
+                          <div className="min-w-0">
+                            {line.memberId ? (
+                              <Link
+                                href={`/dashboard/members/${line.memberId}`}
+                                className="font-medium hover:underline"
+                              >
+                                {line.memberName}
+                              </Link>
+                            ) : (
+                              <span className="font-medium">{line.memberName}</span>
+                            )}
+                            <p className="text-[11px] text-muted-foreground">
+                              {[
+                                line.sport,
+                                line.sessions != null ? `${line.sessions}회` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ') || '—'}
+                            </p>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="secondary">{line.source}</Badge>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {line.paymentMethod}
+                        </TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">
+                          {won(line.amount)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function BucketRow({
+  title,
+  buckets,
+}: {
+  title: string
+  buckets: MonthlyRevenueDetail['bySource']
+}) {
+  if (buckets.length === 0) return null
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-medium text-muted-foreground">{title}</p>
+      <div className="flex flex-wrap gap-2">
+        {buckets.map((bucket) => (
+          <div
+            key={bucket.label}
+            className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-xs"
+          >
+            <span className="font-medium">{bucket.label}</span>
+            <span className="ml-1.5 tabular-nums">{won(bucket.amount)}</span>
+            <span className="ml-1 text-muted-foreground">{bucket.count}건</span>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

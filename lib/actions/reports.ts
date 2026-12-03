@@ -1,9 +1,14 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
 import { buildInstructorPayroll } from '@/lib/instructor-pay'
 import { INSTRUCTOR_LIST_SELECT } from '@/lib/supabase-selects'
-import { sumSessionPackageRevenue } from '@/lib/actions/sessions'
+import {
+  isSessionPackageTrashEnabled,
+  sumSessionPackageRevenue,
+} from '@/lib/actions/sessions'
+import { listPackageExtensionPayments } from '@/lib/session-package-utils'
 
 export type InstructorPayrollRow = {
   id: string
@@ -20,6 +25,34 @@ export type MonthlyRevenueTrendPoint = {
   month: string
   label: string
   revenue: number
+}
+
+export type MonthlyRevenueLine = {
+  id: string
+  memberId: string | null
+  memberName: string
+  sport: string | null
+  paidAt: string
+  amount: number
+  source: '수업권' | '월정액 연장'
+  paymentMethod: string | null
+  sessions: number | null
+}
+
+export type MonthlyRevenueBucket = {
+  label: string
+  amount: number
+  count: number
+}
+
+export type MonthlyRevenueDetail = {
+  month: string
+  label: string
+  total: number
+  lines: MonthlyRevenueLine[]
+  bySource: MonthlyRevenueBucket[]
+  byMethod: MonthlyRevenueBucket[]
+  bySport: MonthlyRevenueBucket[]
 }
 
 export type ReportDashboardData = {
@@ -262,5 +295,178 @@ export async function getReportDashboardData(
     instructorPayroll,
     sportStats,
     monthlyRevenueTrend,
+  }
+}
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  card: '카드',
+  cash: '현금',
+  transfer: '계좌이체',
+  mixed: '복합결제',
+}
+
+function paymentMethodLabel(value: string | null | undefined): string {
+  if (!value) return '미지정'
+  return PAYMENT_METHOD_LABELS[value] ?? value
+}
+
+function memberFields(member: unknown): {
+  id: string | null
+  name: string
+  sport: string | null
+} {
+  const row = Array.isArray(member) ? member[0] : member
+  if (!row || typeof row !== 'object') {
+    return { id: null, name: '이름 없음', sport: null }
+  }
+  const record = row as { id?: string; name?: string; sport?: string | null }
+  return {
+    id: record.id ?? null,
+    name: record.name?.trim() || '이름 없음',
+    sport: record.sport?.trim() || null,
+  }
+}
+
+function bucketBy(
+  lines: MonthlyRevenueLine[],
+  key: (line: MonthlyRevenueLine) => string,
+): MonthlyRevenueBucket[] {
+  const map = new Map<string, MonthlyRevenueBucket>()
+  for (const line of lines) {
+    const label = key(line)
+    const current = map.get(label) ?? { label, amount: 0, count: 0 }
+    current.amount += line.amount
+    current.count += 1
+    map.set(label, current)
+  }
+  return Array.from(map.values()).sort((a, b) => b.amount - a.amount)
+}
+
+type RevenuePackageRow = {
+  id: string
+  member_id: string | null
+  total_sessions: number | null
+  price: number | null
+  paid_at: string | null
+  payment_method: string | null
+  note: string | null
+  member: { id?: string; name?: string; sport?: string | null } | { id?: string; name?: string; sport?: string | null }[] | null
+}
+
+/** 월 그래프 막대 — 그달 결제자·매출 출처 */
+export async function getMonthlyRevenueDetail(
+  monthKey: string,
+): Promise<{ data?: MonthlyRevenueDetail; error?: string }> {
+  const parsed = parseMonthKey(monthKey)
+  const range = getMonthRange(parsed.year, parsed.month)
+  const paidFrom = range.startKey
+  const paidTo = `${range.endKey}T23:59:59.999`
+
+  const supabase = await createStaffDataClient()
+  const trashEnabled = await isSessionPackageTrashEnabled()
+  const select =
+    'id, member_id, total_sessions, price, paid_at, payment_method, note, member:members(id, name, sport)'
+
+  let purchaseQuery = supabase
+    .from('session_packages')
+    .select(select)
+    .not('price', 'is', null)
+    .gte('paid_at', paidFrom)
+    .lte('paid_at', paidTo)
+    .order('paid_at', { ascending: false })
+    .limit(1000)
+
+  let extensionQuery = supabase
+    .from('session_packages')
+    .select(select)
+    .like('note', '%[[ext:%')
+    .limit(2000)
+
+  if (trashEnabled) {
+    purchaseQuery = purchaseQuery.is('deleted_at', null)
+    extensionQuery = extensionQuery.is('deleted_at', null)
+  }
+
+  let [purchases, extensions] = await Promise.all([purchaseQuery, extensionQuery])
+
+  if (
+    purchases.error?.code === '42703' ||
+    purchases.error?.message?.includes('deleted_at') ||
+    extensions.error?.code === '42703' ||
+    extensions.error?.message?.includes('deleted_at')
+  ) {
+    ;[purchases, extensions] = await Promise.all([
+      supabase
+        .from('session_packages')
+        .select(select)
+        .not('price', 'is', null)
+        .gte('paid_at', paidFrom)
+        .lte('paid_at', paidTo)
+        .order('paid_at', { ascending: false })
+        .limit(1000),
+      supabase
+        .from('session_packages')
+        .select(select)
+        .like('note', '%[[ext:%')
+        .limit(2000),
+    ])
+  }
+
+  if (purchases.error || extensions.error) {
+    console.error('getMonthlyRevenueDetail:', purchases.error ?? extensions.error)
+    return { error: '매출 상세를 불러오지 못했습니다.' }
+  }
+
+  const lines: MonthlyRevenueLine[] = []
+
+  for (const row of (purchases.data ?? []) as RevenuePackageRow[]) {
+    const amount = Number(row.price) || 0
+    if (amount <= 0) continue
+    const member = memberFields(row.member)
+    lines.push({
+      id: `pkg:${row.id}`,
+      memberId: row.member_id ?? member.id,
+      memberName: member.name,
+      sport: member.sport,
+      paidAt: (row.paid_at ?? paidFrom).slice(0, 10),
+      amount,
+      source: '수업권',
+      paymentMethod: paymentMethodLabel(row.payment_method),
+      sessions: row.total_sessions,
+    })
+  }
+
+  for (const row of (extensions.data ?? []) as RevenuePackageRow[]) {
+    const member = memberFields(row.member)
+    listPackageExtensionPayments(row.note).forEach((payment, index) => {
+      if (payment.date < paidFrom || payment.date > range.endKey) return
+      lines.push({
+        id: `ext:${row.id}:${payment.date}:${payment.amount}:${index}`,
+        memberId: row.member_id ?? member.id,
+        memberName: member.name,
+        sport: member.sport,
+        paidAt: payment.date,
+        amount: payment.amount,
+        source: '월정액 연장',
+        paymentMethod: paymentMethodLabel(row.payment_method),
+        sessions: null,
+      })
+    })
+  }
+
+  lines.sort((a, b) => b.paidAt.localeCompare(a.paidAt) || b.amount - a.amount)
+
+  const total = lines.reduce((sum, line) => sum + line.amount, 0)
+
+  return {
+    data: {
+      month: range.monthKey,
+      label: range.label,
+      total,
+      lines,
+      bySource: bucketBy(lines, (line) => line.source),
+      byMethod: bucketBy(lines, (line) => line.paymentMethod ?? '미지정'),
+      bySport: bucketBy(lines, (line) => line.sport || '종목 없음'),
+    },
   }
 }
