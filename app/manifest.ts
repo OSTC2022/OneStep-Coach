@@ -34,12 +34,6 @@ export default function manifest(): MetadataRoute.Manifest {
         type: 'image/png',
         purpose: 'any',
       },
-      {
-        src: `/icons/icon-512-maskable.png?${iconQuery}`,
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'maskable',
-      },
     ],
   }
 }
