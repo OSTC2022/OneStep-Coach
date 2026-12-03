@@ -15,6 +15,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Table,
   TableBody,
   TableCell,
@@ -40,7 +47,12 @@ import type {
   MonthlyRevenueDetail,
   MonthlyRevenueTrendPoint,
 } from '@/lib/actions/reports'
-import { getMonthlyRevenueDetail } from '@/lib/actions/reports'
+import {
+  deleteMonthlyRevenueLine,
+  getMonthlyRevenueDetail,
+  updateMonthlyRevenueLine,
+  type MonthlyRevenueLine,
+} from '@/lib/actions/reports'
 import {
   TrendingUp,
   TrendingDown,
@@ -52,7 +64,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
+  Pencil,
+  Trash2,
 } from 'lucide-react'
+import { toast } from 'sonner'
 
 interface ReportDashboardProps {
   selectedMonth: string
@@ -600,6 +615,14 @@ function won(amount: number) {
   return `${amount.toLocaleString('ko-KR')}원`
 }
 
+const REVENUE_METHOD_OPTIONS = [
+  { value: 'none', label: '미지정' },
+  { value: 'card', label: '카드' },
+  { value: 'cash', label: '현금' },
+  { value: 'transfer', label: '계좌이체' },
+  { value: 'mixed', label: '복합결제' },
+] as const
+
 function MonthlyRevenueDetailDialog({
   month,
   onOpenChange,
@@ -607,9 +630,11 @@ function MonthlyRevenueDetailDialog({
   month: string | null
   onOpenChange: (open: boolean) => void
 }) {
+  const router = useRouter()
   const [detail, setDetail] = useState<MonthlyRevenueDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!month) {
@@ -641,13 +666,69 @@ function MonthlyRevenueDetailDialog({
     }
   }, [month])
 
+  async function reloadDetail() {
+    if (!month) return
+    const result = await getMonthlyRevenueDetail(month)
+    if (result.error || !result.data) {
+      setError(result.error ?? '매출 상세를 불러오지 못했습니다.')
+      return
+    }
+    setDetail(result.data)
+    router.refresh()
+  }
+
+  async function handleSave(line: MonthlyRevenueLine, draft: RevenueLineDraft) {
+    const amount = Math.round(Number(draft.amount))
+    if (!draft.paidAt || !Number.isFinite(amount) || amount <= 0) {
+      toast.error('날짜와 금액을 확인해 주세요.')
+      return
+    }
+    setBusyId(line.id)
+    try {
+      const result = await updateMonthlyRevenueLine({
+        lineId: line.id,
+        amount,
+        paidAt: draft.paidAt,
+        paymentMethod: draft.method === 'none' ? null : draft.method,
+      })
+      if (result.error) {
+        toast.error(result.error)
+        return
+      }
+      toast.success('매출을 수정했습니다.')
+      await reloadDetail()
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleDelete(line: MonthlyRevenueLine) {
+    const message =
+      line.source === '수업권'
+        ? `${line.memberName} ${won(line.amount)} 결제를 매출에서 빼면 수업권도 휴지통으로 이동합니다. 계속할까요?`
+        : `${line.memberName} ${won(line.amount)} 연장 결제만 매출에서 지웁니다. 수업권은 그대로 둡니다. 계속할까요?`
+    if (!window.confirm(message)) return
+    setBusyId(line.id)
+    try {
+      const result = await deleteMonthlyRevenueLine(line.id)
+      if (result.error) {
+        toast.error(result.error)
+        return
+      }
+      toast.success('매출에서 뺐습니다.')
+      await reloadDetail()
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <Dialog open={Boolean(month)} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(88dvh,760px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+      <DialogContent className="flex max-h-[min(88dvh,760px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="shrink-0 border-b px-5 py-4 text-left">
           <DialogTitle>{detail?.label ?? formatMonthTitle(month ?? '')} 매출</DialogTitle>
           <DialogDescription>
-            누가 결제했는지, 수업권·연장·결제수단별로 어디서 올랐는지 봅니다.
+            잘못 올라간 결제는 금액을 고치거나 매출에서 뺄 수 있습니다. 수업권을 빼면 그 수업권은 휴지통으로 갑니다.
           </DialogDescription>
         </DialogHeader>
 
@@ -685,46 +766,19 @@ function MonthlyRevenueDetailDialog({
                       <TableHead>출처</TableHead>
                       <TableHead>수단</TableHead>
                       <TableHead className="text-right">금액</TableHead>
+                      <TableHead className="w-24 text-right">관리</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {detail.lines.map((line) => (
-                      <TableRow key={line.id}>
-                        <TableCell className="whitespace-nowrap text-xs">
-                          {line.paidAt.slice(5).replace('-', '/')}
-                        </TableCell>
-                        <TableCell>
-                          <div className="min-w-0">
-                            {line.memberId ? (
-                              <Link
-                                href={`/dashboard/members/${line.memberId}`}
-                                className="font-medium hover:underline"
-                              >
-                                {line.memberName}
-                              </Link>
-                            ) : (
-                              <span className="font-medium">{line.memberName}</span>
-                            )}
-                            <p className="text-[11px] text-muted-foreground">
-                              {[
-                                line.sport,
-                                line.sessions != null ? `${line.sessions}회` : null,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ') || '—'}
-                            </p>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="secondary">{line.source}</Badge>
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          {line.paymentMethod}
-                        </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">
-                          {won(line.amount)}
-                        </TableCell>
-                      </TableRow>
+                      <RevenueLineEditor
+                        key={line.id}
+                        line={line}
+                        busy={busyId === line.id}
+                        disabled={busyId != null}
+                        onSave={(draft) => handleSave(line, draft)}
+                        onDelete={() => handleDelete(line)}
+                      />
                     ))}
                   </TableBody>
                 </Table>
@@ -734,6 +788,190 @@ function MonthlyRevenueDetailDialog({
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+type RevenueLineDraft = {
+  paidAt: string
+  amount: string
+  method: string
+}
+
+function RevenueLineEditor({
+  line,
+  busy,
+  disabled,
+  onSave,
+  onDelete,
+}: {
+  line: MonthlyRevenueLine
+  busy: boolean
+  disabled: boolean
+  onSave: (draft: RevenueLineDraft) => void
+  onDelete: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    setEditing(false)
+  }, [line.id, line.amount, line.paidAt, line.paymentMethodCode])
+  const [draft, setDraft] = useState<RevenueLineDraft>({
+    paidAt: line.paidAt,
+    amount: String(line.amount),
+    method: line.paymentMethodCode || 'none',
+  })
+
+  function startEdit() {
+    setDraft({
+      paidAt: line.paidAt,
+      amount: String(line.amount),
+      method: line.paymentMethodCode || 'none',
+    })
+    setEditing(true)
+  }
+
+  if (editing) {
+    return (
+      <TableRow>
+        <TableCell colSpan={6} className="bg-muted/30">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="space-y-1 text-[11px] text-muted-foreground">
+              날짜
+              <Input
+                type="date"
+                value={draft.paidAt}
+                onChange={(event) =>
+                  setDraft((prev) => ({ ...prev, paidAt: event.target.value }))
+                }
+                className="h-8 w-[9.5rem] text-xs"
+              />
+            </label>
+            <label className="space-y-1 text-[11px] text-muted-foreground">
+              금액
+              <Input
+                inputMode="numeric"
+                value={draft.amount}
+                onChange={(event) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    amount: event.target.value.replace(/[^\d]/g, ''),
+                  }))
+                }
+                className="h-8 w-28 text-xs"
+              />
+            </label>
+            <label className="space-y-1 text-[11px] text-muted-foreground">
+              수단
+              <Select
+                value={draft.method}
+                onValueChange={(value) =>
+                  setDraft((prev) => ({ ...prev, method: value }))
+                }
+              >
+                <SelectTrigger className="h-8 w-28 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REVENUE_METHOD_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+            <Button
+              type="button"
+              size="sm"
+              className="h-8"
+              disabled={busy}
+              onClick={() => onSave(draft)}
+            >
+              저장
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8"
+              disabled={busy}
+              onClick={() => setEditing(false)}
+            >
+              취소
+            </Button>
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {line.memberName} · {line.source}
+            {line.source === '월정액 연장'
+              ? ' · 수단은 이 수업권의 결제 수단도 함께 바뀝니다.'
+              : ''}
+          </p>
+        </TableCell>
+      </TableRow>
+    )
+  }
+
+  return (
+    <TableRow>
+      <TableCell className="whitespace-nowrap text-xs">
+        {line.paidAt.slice(5).replace('-', '/')}
+      </TableCell>
+      <TableCell>
+        <div className="min-w-0">
+          {line.memberId ? (
+            <Link
+              href={`/dashboard/members/${line.memberId}`}
+              className="font-medium hover:underline"
+            >
+              {line.memberName}
+            </Link>
+          ) : (
+            <span className="font-medium">{line.memberName}</span>
+          )}
+          <p className="text-[11px] text-muted-foreground">
+            {[line.sport, line.sessions != null ? `${line.sessions}회` : null]
+              .filter(Boolean)
+              .join(' · ') || '—'}
+          </p>
+        </div>
+      </TableCell>
+      <TableCell>
+        <Badge variant="secondary">{line.source}</Badge>
+      </TableCell>
+      <TableCell className="text-xs">{line.paymentMethod}</TableCell>
+      <TableCell className="text-right font-medium tabular-nums">
+        {won(line.amount)}
+      </TableCell>
+      <TableCell className="text-right">
+        <div className="flex justify-end gap-1">
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="h-7 w-7"
+            disabled={disabled}
+            onClick={startEdit}
+            aria-label="수정"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="h-7 w-7 text-destructive"
+            disabled={disabled}
+            onClick={onDelete}
+            aria-label="삭제"
+          >
+            {busy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="h-3.5 w-3.5" />
+            )}
+          </Button>
+        </div>
+      </TableCell>
+    </TableRow>
   )
 }
 

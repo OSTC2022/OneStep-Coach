@@ -1,6 +1,13 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
+import { requireRole } from '@/lib/actions/auth'
+import {
+  deleteSessionPackage,
+  updateSessionPackage,
+} from '@/lib/actions/sessions'
 import { createClient } from '@/lib/supabase/server'
+import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
 import { buildInstructorPayroll } from '@/lib/instructor-pay'
 import { INSTRUCTOR_LIST_SELECT } from '@/lib/supabase-selects'
@@ -8,7 +15,10 @@ import {
   isSessionPackageTrashEnabled,
   sumSessionPackageRevenue,
 } from '@/lib/actions/sessions'
-import { listPackageExtensionPayments } from '@/lib/session-package-utils'
+import {
+  listPackageExtensionPayments,
+  rewritePackageExtensionPayments,
+} from '@/lib/session-package-utils'
 
 export type InstructorPayrollRow = {
   id: string
@@ -36,6 +46,7 @@ export type MonthlyRevenueLine = {
   amount: number
   source: '수업권' | '월정액 연장'
   paymentMethod: string | null
+  paymentMethodCode: string | null
   sessions: number | null
 }
 
@@ -432,6 +443,7 @@ export async function getMonthlyRevenueDetail(
       amount,
       source: '수업권',
       paymentMethod: paymentMethodLabel(row.payment_method),
+      paymentMethodCode: row.payment_method,
       sessions: row.total_sessions,
     })
   }
@@ -449,6 +461,7 @@ export async function getMonthlyRevenueDetail(
         amount: payment.amount,
         source: '월정액 연장',
         paymentMethod: paymentMethodLabel(row.payment_method),
+        paymentMethodCode: row.payment_method,
         sessions: null,
       })
     })
@@ -469,4 +482,167 @@ export async function getMonthlyRevenueDetail(
       bySport: bucketBy(lines, (line) => line.sport || '종목 없음'),
     },
   }
+}
+
+const REVENUE_PAYMENT_METHODS = ['card', 'cash', 'transfer', 'mixed'] as const
+
+export type RevenueLineCorrection = {
+  lineId: string
+  amount: number
+  paidAt: string
+  paymentMethod: string | null
+}
+
+type ParsedRevenueLine =
+  | { kind: 'pkg'; packageId: string }
+  | { kind: 'ext'; packageId: string; date: string; amount: number; index: number }
+
+function parseRevenueLineId(lineId: string): ParsedRevenueLine | null {
+  if (lineId.startsWith('pkg:')) {
+    const packageId = lineId.slice(4)
+    return packageId ? { kind: 'pkg', packageId } : null
+  }
+  if (!lineId.startsWith('ext:')) return null
+  const parts = lineId.slice(4).split(':')
+  if (parts.length !== 4) return null
+  const [packageId, date, amountRaw, indexRaw] = parts
+  const amount = Number(amountRaw)
+  const index = Number(indexRaw)
+  if (!packageId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null
+  if (!Number.isInteger(amount) || amount <= 0) return null
+  if (!Number.isInteger(index) || index < 0) return null
+  return { kind: 'ext', packageId, date, amount, index }
+}
+
+function normalizeRevenueCorrection(input: RevenueLineCorrection): {
+  amount: number
+  paidAt: string
+  paymentMethod: string | null
+} | { error: string } {
+  const paidAt = input.paidAt?.trim().slice(0, 10) ?? ''
+  const amount = Math.round(Number(input.amount))
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidAt)) {
+    return { error: '결제일을 올바르게 입력해 주세요.' }
+  }
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 50_000_000) {
+    return { error: '금액을 올바르게 입력해 주세요.' }
+  }
+  const method = input.paymentMethod?.trim() || null
+  if (method && !REVENUE_PAYMENT_METHODS.includes(method as (typeof REVENUE_PAYMENT_METHODS)[number])) {
+    return { error: '결제 수단을 다시 선택해 주세요.' }
+  }
+  return { amount, paidAt, paymentMethod: method }
+}
+
+async function revenueWriteClient() {
+  try {
+    return createServiceRoleClient()
+  } catch {
+    return await createClient()
+  }
+}
+
+function revalidateRevenue(memberId: string | null) {
+  revalidatePath('/dashboard/reports')
+  revalidatePath('/dashboard/sessions')
+  revalidatePath('/dashboard/members')
+  if (memberId) revalidatePath(`/dashboard/members/${memberId}`)
+}
+
+/** 월 매출 상세의 한 줄을 고친다. 수업권은 금액·결제일·수단, 연장은 그 결제 기록만. */
+export async function updateMonthlyRevenueLine(
+  input: RevenueLineCorrection,
+): Promise<{ error?: string }> {
+  await requireRole(['admin'])
+  const parsed = parseRevenueLineId(input.lineId)
+  if (!parsed) return { error: '수정할 매출을 찾지 못했습니다.' }
+  const next = normalizeRevenueCorrection(input)
+  if ('error' in next) return { error: next.error }
+
+  if (parsed.kind === 'pkg') {
+    const result = await updateSessionPackage(parsed.packageId, {
+      price: next.amount,
+      paid_at: next.paidAt,
+      ...(next.paymentMethod ? { payment_method: next.paymentMethod } : {}),
+    })
+    if (result.error) return { error: result.error }
+    if (!next.paymentMethod) {
+      const supabase = await revenueWriteClient()
+      const { error: methodError } = await supabase
+        .from('session_packages')
+        .update({ payment_method: null })
+        .eq('id', parsed.packageId)
+      if (methodError) return { error: '결제 수단을 비우지 못했습니다.' }
+    }
+    revalidateRevenue(result.data?.member_id ?? null)
+    return {}
+  }
+
+  const supabase = await revenueWriteClient()
+  const { data: row, error } = await supabase
+    .from('session_packages')
+    .select('id, member_id, note, payment_method')
+    .eq('id', parsed.packageId)
+    .maybeSingle()
+  if (error || !row) return { error: '연장 결제 기록을 찾지 못했습니다.' }
+
+  const payments = listPackageExtensionPayments(row.note)
+  const current = payments[parsed.index]
+  if (!current || current.date !== parsed.date || current.amount !== parsed.amount) {
+    return { error: '이미 바뀐 기록입니다. 목록을 다시 열어 주세요.' }
+  }
+  payments[parsed.index] = { date: next.paidAt, amount: next.amount }
+  const note = rewritePackageExtensionPayments(row.note, payments)
+
+  const { error: updateError } = await supabase
+    .from('session_packages')
+    .update({
+      note,
+      payment_method: next.paymentMethod,
+    })
+    .eq('id', parsed.packageId)
+  if (updateError) return { error: '연장 결제를 수정하지 못했습니다.' }
+
+  revalidateRevenue(row.member_id)
+  return {}
+}
+
+/** 월 매출 상세의 한 줄을 뺀다. 수업권은 휴지통으로, 연장은 그 기록만 삭제. */
+export async function deleteMonthlyRevenueLine(
+  lineId: string,
+): Promise<{ error?: string }> {
+  await requireRole(['admin'])
+  const parsed = parseRevenueLineId(lineId)
+  if (!parsed) return { error: '삭제할 매출을 찾지 못했습니다.' }
+
+  if (parsed.kind === 'pkg') {
+    const result = await deleteSessionPackage(parsed.packageId)
+    if (result.error) return result
+    revalidatePath('/dashboard/reports')
+    return {}
+  }
+
+  const supabase = await revenueWriteClient()
+  const { data: row, error } = await supabase
+    .from('session_packages')
+    .select('id, member_id, note')
+    .eq('id', parsed.packageId)
+    .maybeSingle()
+  if (error || !row) return { error: '연장 결제 기록을 찾지 못했습니다.' }
+
+  const payments = listPackageExtensionPayments(row.note)
+  const current = payments[parsed.index]
+  if (!current || current.date !== parsed.date || current.amount !== parsed.amount) {
+    return { error: '이미 바뀐 기록입니다. 목록을 다시 열어 주세요.' }
+  }
+  payments.splice(parsed.index, 1)
+  const note = rewritePackageExtensionPayments(row.note, payments)
+  const { error: updateError } = await supabase
+    .from('session_packages')
+    .update({ note })
+    .eq('id', parsed.packageId)
+  if (updateError) return { error: '연장 결제를 지우지 못했습니다.' }
+
+  revalidateRevenue(row.member_id)
+  return {}
 }

@@ -143,6 +143,25 @@ export function appendPackageExtensionMarker(
   return base ? `${base} · ${marker}` : marker
 }
 
+/** 연장 매출 마커를 주어진 목록으로 다시 쓴다. 메모의 다른 내용은 유지한다. */
+export function rewritePackageExtensionPayments(
+  note: string | null | undefined,
+  payments: PackageExtensionPayment[],
+): string | null {
+  const cleaned = stripPackageExtensionMarkers(note)
+  const valid = payments.filter(
+    (payment) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(payment.date) &&
+      Number.isFinite(payment.amount) &&
+      payment.amount > 0,
+  )
+  if (valid.length === 0) return cleaned || null
+  return valid.reduce(
+    (next, payment) => appendPackageExtensionMarker(next, payment.date, payment.amount),
+    cleaned,
+  )
+}
+
 /** 수업권 메모를 고쳐도 이미 기록된 연장 매출은 유지한다. */
 export function preservePackageExtensionMarkers(
   existingNote: string | null | undefined,
