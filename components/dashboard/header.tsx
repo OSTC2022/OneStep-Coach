@@ -43,15 +43,15 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
   return (
     <>
       <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b border-border bg-background px-4 sm:gap-3 md:bg-background/95 md:backdrop-blur md:supports-[backdrop-filter]:bg-background/60 md:gap-4">
-        <SidebarTrigger className="-ml-1" />
-
-        <div className="min-w-0 flex-1" />
+        <SidebarTrigger className="-ml-1 shrink-0" />
 
         {user ? (
           <StaffToolbarErrorBoundary fallbackLabel="메뉴 도구">
             <StaffHeaderToolbar user={user} />
           </StaffToolbarErrorBoundary>
-        ) : null}
+        ) : (
+          <div className="min-w-0 flex-1" />
+        )}
 
         {user ? <NotificationBell userId={user.id} /> : null}
 
