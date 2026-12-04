@@ -154,7 +154,7 @@ export function StaffHeaderToolbar({ user }: { user: User }) {
   if (!isStaff) return null
 
   return (
-    <div className="flex min-w-0 flex-1 touch-pan-x items-center gap-1 overflow-x-auto overscroll-x-contain [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="flex shrink-0 items-center gap-1">
       {!hideHeaderMemo ? <LazyMemoBoardButton /> : null}
 
       {isAdmin ? (

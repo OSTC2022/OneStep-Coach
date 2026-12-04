@@ -45,21 +45,24 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
       <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b border-border bg-background px-4 sm:gap-3 md:bg-background/95 md:backdrop-blur md:supports-[backdrop-filter]:bg-background/60 md:gap-4">
         <SidebarTrigger className="-ml-1 shrink-0" />
 
-        {user ? (
-          <StaffToolbarErrorBoundary fallbackLabel="메뉴 도구">
-            <StaffHeaderToolbar user={user} />
-          </StaffToolbarErrorBoundary>
-        ) : (
-          <div className="min-w-0 flex-1" />
-        )}
+        {/* 메뉴 도구 + 알림·공유·엑셀 보내기·설치·문의를 한 줄로 묶어 모바일에서 함께 좌우 스크롤 */}
+        <div className="flex min-w-0 flex-1 touch-pan-x items-center gap-2 overflow-x-auto overscroll-x-contain py-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {user ? (
+            <StaffToolbarErrorBoundary fallbackLabel="메뉴 도구">
+              <StaffHeaderToolbar user={user} />
+            </StaffToolbarErrorBoundary>
+          ) : null}
 
-        {user ? <NotificationBell userId={user.id} /> : null}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {user ? <NotificationBell userId={user.id} /> : null}
 
-        <ShareWebsiteButton />
+            <ShareWebsiteButton />
 
-        {user?.role === 'admin' ? <MemberBackupHeaderMenu /> : null}
-        <InstallAppButton showLabel className="shrink-0" />
-        <MemberCenterContactHeaderButton />
+            {user?.role === 'admin' ? <MemberBackupHeaderMenu /> : null}
+            <InstallAppButton showLabel className="shrink-0" />
+            <MemberCenterContactHeaderButton />
+          </div>
+        </div>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
