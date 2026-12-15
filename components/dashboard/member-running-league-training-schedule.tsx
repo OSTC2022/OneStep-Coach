@@ -47,6 +47,7 @@ import {
 import {
   isTrainingScheduleSignupClosed,
   trainingScheduleSignupClosedMessage,
+  trainingScheduleSignupDeadlineNotice,
 } from '@/lib/running-league/training-schedule-signup-deadline'
 import {
   parseTrainingScheduleDayId,
@@ -616,6 +617,9 @@ export function MemberRunningLeagueTrainingSchedule({
 
   const scheduleBody = (
     <div className={cn(contentOnly ? 'space-y-2' : 'space-y-2 p-2.5 sm:p-3')}>
+      <p className="rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-100/90">
+        {trainingScheduleSignupDeadlineNotice()}
+      </p>
       <div className="flex items-center gap-0.5 rounded-lg border border-zinc-700/70 bg-zinc-950/50 p-0.5">
         {hasPastWeekSchedule ? weekTabButton('past', '지난 주') : null}
         {weekTabButton('current', '이번 주')}
@@ -1158,6 +1162,11 @@ function ScheduleDayRow({
                 내 참여
               </span>
             ) : null}
+            {signupClosed && !isSignedUp ? (
+              <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+                신청 마감
+              </span>
+            ) : null}
           </span>
         </span>
       </button>
@@ -1474,6 +1483,11 @@ function ParticipantsDialog({
             ) : null}
 
             <div className="space-y-2">
+              {signupClosed && !isSignedUp ? (
+                <p className="rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-100/90">
+                  {trainingScheduleSignupClosedMessage(day.weekday)}
+                </p>
+              ) : null}
               {(day.signups?.length ?? 0) === 0 ? (
                 <p className="py-4 text-center text-sm text-zinc-500">
                   아직 참여 신청한 회원이 없습니다.
