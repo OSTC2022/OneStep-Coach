@@ -37,7 +37,7 @@ export function RunningPortalSegmentTabs({
     <div
       role="tablist"
       aria-label="러닝 포털 메뉴"
-      className="grid grid-cols-4 gap-1 rounded-2xl border border-lime-400/25 bg-zinc-950/80 p-1"
+      className="grid grid-cols-5 gap-1 rounded-2xl border border-lime-400/25 bg-zinc-950/80 p-1"
     >
       {RUNNING_PORTAL_TABS.map((item) => {
         const active = item.id === tab
@@ -49,7 +49,7 @@ export function RunningPortalSegmentTabs({
             aria-selected={active}
             onClick={() => onTabChange(item.id)}
             className={cn(
-              'min-h-11 rounded-xl px-1 text-[11px] font-semibold leading-tight sm:text-xs',
+              'min-h-11 rounded-xl px-0.5 text-[10px] font-semibold leading-tight sm:px-1 sm:text-xs',
               active
                 ? 'bg-primary text-primary-foreground'
                 : 'text-muted-foreground hover:bg-primary/10 hover:text-foreground',

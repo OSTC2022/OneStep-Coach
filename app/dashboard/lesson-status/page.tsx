@@ -8,7 +8,7 @@ import { listStaffMemoNotes } from '@/lib/actions/staff-memo-notes'
 import { getCenterRunningTrainingScheduleForStaff } from '@/lib/actions/center-running-training-schedule'
 import { getDashboardProfile } from '@/lib/auth/dashboard-user'
 import { getRangeForView, type CalendarView } from '@/lib/calendar-utils'
-import { buildLessonStatusEntryPath } from '@/lib/lesson-status-date'
+import { resolveLessonStatusEntryDate } from '@/lib/lesson-status-date'
 import { profileRoleToAppRole } from '@/lib/roles'
 import { TimeSlotsSkeleton } from '@/components/dashboard/page-skeletons'
 import type { LessonStatusViewMode } from './lesson-status-view'
@@ -48,12 +48,8 @@ export default async function LessonStatusPage({
       ? viewParam
       : 'day'
 
-  if (!params.date) {
-    const entry = buildLessonStatusEntryPath(viewMode)
-    redirect(openMemo ? `${entry}&memo=1` : entry)
-  }
-
-  const selectedDate = params.date
+  // 메뉴는 /dashboard/lesson-status 로 들어오므로, 날짜가 없으면 오늘(KST)로 연다.
+  const selectedDate = params.date?.trim() || resolveLessonStatusEntryDate()
 
   const rangeView: CalendarView =
     viewMode === 'list' ? 'week' : viewMode === 'day' ? 'day' : viewMode

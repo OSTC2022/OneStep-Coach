@@ -36,8 +36,18 @@ function parseClock(hours: string, minutes: string, seconds: string): number {
   return h * 3600 + m * 60 + s
 }
 
-function resultShareUrl(distance: RaceDistanceKey, seconds: number): string {
-  const url = new URL('/pace', window.location.origin)
+function resultShareUrl(
+  distance: RaceDistanceKey,
+  seconds: number,
+  variant: 'public' | 'portal',
+): string {
+  const url =
+    variant === 'portal'
+      ? new URL(window.location.href)
+      : new URL('/pace', window.location.origin)
+  if (variant === 'portal') {
+    url.searchParams.set('tab', 'vdot')
+  }
   url.searchParams.set('dist', distance)
   url.searchParams.set('sec', String(Math.round(seconds)))
   return url.toString()
@@ -145,14 +155,17 @@ async function downloadResultImage(result: VdotResult, distance: RaceDistanceKey
 export function PaceCalculator({
   initialDist,
   initialSec,
-  consultHref,
-  phone,
+  consultHref = '/#contact',
+  phone = '',
+  variant = 'public',
 }: {
   initialDist?: string
   initialSec?: string
-  consultHref: string
-  phone: string
+  consultHref?: string
+  phone?: string
+  variant?: 'public' | 'portal'
 }) {
+  const isPortal = variant === 'portal'
   const restored = useMemo(() => {
     const distance = parseRaceDistanceParam(initialDist)
     const seconds = Number(initialSec)
@@ -192,7 +205,7 @@ export function PaceCalculator({
       toast.error(validation.message)
       return
     }
-    const href = resultShareUrl(validation.distance, validation.seconds)
+    const href = resultShareUrl(validation.distance, validation.seconds, variant)
     window.history.replaceState(null, '', href)
     const copied = await copyText(href)
     if (copied) toast.success('결과 링크를 복사했습니다.')
@@ -213,14 +226,32 @@ export function PaceCalculator({
     }
   }
 
+  const Shell = isPortal ? 'div' : 'main'
+
   return (
-    <main className="min-h-dvh bg-[#0A0F14] text-white">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-10">
+    <Shell className={cn(isPortal ? 'text-white' : 'min-h-dvh bg-[#0A0F14] text-white')}>
+      <div
+        className={cn(
+          'mx-auto flex w-full max-w-3xl flex-col gap-5',
+          isPortal ? 'py-1' : 'px-4 py-6 sm:px-6 sm:py-10',
+        )}
+      >
         <header className="space-y-3">
-          <Link href="/" className="text-[11px] font-semibold tracking-[0.28em] text-[#A3E635]">
-            ONE STEP TRAINING CENTER
-          </Link>
-          <h1 className="text-3xl font-black tracking-tight sm:text-4xl">원스텝 러닝 페이스 계산기</h1>
+          {isPortal ? (
+            <>
+              <p className="text-[11px] font-semibold tracking-[0.28em] text-[#A3E635]">
+                RUNNING PORTAL
+              </p>
+              <h2 className="text-2xl font-black tracking-tight sm:text-3xl">VDOT 페이스 계산</h2>
+            </>
+          ) : (
+            <>
+              <Link href="/" className="text-[11px] font-semibold tracking-[0.28em] text-[#A3E635]">
+                ONE STEP TRAINING CENTER
+              </Link>
+              <h1 className="text-3xl font-black tracking-tight sm:text-4xl">원스텝 러닝 페이스 계산기</h1>
+            </>
+          )}
           <p className="max-w-xl text-sm leading-relaxed text-white/65">
             전 국가대표 이교직 코치의 VDOT 기반 페이스 계산기입니다. 대회 기록으로 예상 완주 시간과 훈련
             페이스 존을 계산합니다.
@@ -396,44 +427,54 @@ export function PaceCalculator({
               </Button>
             </div>
 
-            <Link
-              href={applyHref}
-              className="flex min-h-14 items-center justify-center rounded-2xl bg-[#A3E635] px-4 py-4 text-center text-base font-black leading-snug text-[#0A0F14] no-underline shadow-[0_0_0_1px_rgba(163,230,53,0.4)]"
-            >
-              이 기록으로 체험 수업 신청하기
-            </Link>
+            {!isPortal ? (
+              <Link
+                href={applyHref}
+                className="flex min-h-14 items-center justify-center rounded-2xl bg-[#A3E635] px-4 py-4 text-center text-base font-black leading-snug text-[#0A0F14] no-underline shadow-[0_0_0_1px_rgba(163,230,53,0.4)]"
+              >
+                이 기록으로 체험 수업 신청하기
+              </Link>
+            ) : null}
           </>
         ) : null}
 
-        <section className="rounded-2xl border border-[#A3E635]/30 bg-[#A3E635] px-4 py-5 text-[#0A0F14]">
-          <p className="text-sm font-semibold leading-relaxed">
-            수치는 시작일 뿐, 개인별 주법·심박·부상 이력에 맞춘 페이스 조절이 진짜 기록을 만듭니다.
+        {!isPortal ? (
+          <section className="rounded-2xl border border-[#A3E635]/30 bg-[#A3E635] px-4 py-5 text-[#0A0F14]">
+            <p className="text-sm font-semibold leading-relaxed">
+              수치는 시작일 뿐, 개인별 주법·심박·부상 이력에 맞춘 페이스 조절이 진짜 기록을 만듭니다.
+            </p>
+            <p className="mt-2 text-sm font-black">전 국가대표 이교직 코치 · 원스텝 트레이닝 센터 상담하기</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link
+                href={applyHref}
+                className="rounded-full bg-[#0A0F14] px-4 py-2 text-sm font-bold text-[#A3E635]"
+              >
+                체험 수업 신청
+              </Link>
+              <a
+                href={consultHref}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-full border border-[#0A0F14]/20 px-4 py-2 text-sm font-bold"
+              >
+                카카오 상담
+              </a>
+              {phone ? (
+                <a
+                  href={`tel:${phone.replace(/-/g, '')}`}
+                  className="rounded-full border border-[#0A0F14]/20 px-4 py-2 text-sm font-bold"
+                >
+                  {phone}
+                </a>
+              ) : null}
+            </div>
+          </section>
+        ) : (
+          <p className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm leading-relaxed text-white/65">
+            수치는 시작일 뿐, 개인별 주법·심박·부상 이력에 맞춘 페이스는 코치와 함께 조절하세요.
           </p>
-          <p className="mt-2 text-sm font-black">전 국가대표 이교직 코치 · 원스텝 트레이닝 센터 상담하기</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Link
-              href={applyHref}
-              className="rounded-full bg-[#0A0F14] px-4 py-2 text-sm font-bold text-[#A3E635]"
-            >
-              체험 수업 신청
-            </Link>
-            <a
-              href={consultHref}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-full border border-[#0A0F14]/20 px-4 py-2 text-sm font-bold"
-            >
-              카카오 상담
-            </a>
-            <a
-              href={`tel:${phone.replace(/-/g, '')}`}
-              className="rounded-full border border-[#0A0F14]/20 px-4 py-2 text-sm font-bold"
-            >
-              {phone}
-            </a>
-          </div>
-        </section>
+        )}
       </div>
-    </main>
+    </Shell>
   )
 }

@@ -11,6 +11,7 @@ import {
 } from 'react'
 import Link from 'next/link'
 import { format, parseISO } from 'date-fns'
+import { useSearchParams } from 'next/navigation'
 import {
   Activity,
   CalendarDays,
@@ -45,6 +46,7 @@ import {
   RunningPortalSegmentTabs,
   useRunningPortalTab,
 } from '@/components/dashboard/running-portal-segment-tabs'
+import { PaceCalculator } from '@/components/pace/pace-calculator'
 import type { MemberRunningLeagueHome } from '@/lib/actions/running-league'
 import type { AdultRunningPortalDisplaySettings } from '@/lib/actions/adult-running-portal-settings'
 import type { CenterRunningTrainingScheduleBundle } from '@/lib/actions/center-running-training-schedule'
@@ -84,7 +86,7 @@ interface MemberMyPageProps {
   garminConnectSlot?: ReactNode
   /** 관리자 — 이겨라 팀전 설정 */
   canManageTeamBattle?: boolean
-  /** home: 회원 홈. portal: 러닝 포털 4탭 */
+  /** home: 회원 홈. portal: 러닝 포털 탭 */
   surface?: 'home' | 'portal'
 }
 
@@ -644,10 +646,20 @@ function AdultRunningPortalTabs({
   canPinMarathonEvents: boolean
 }) {
   const { tab, setTab } = useRunningPortalTab()
+  const searchParams = useSearchParams()
 
   return (
     <>
       <RunningPortalSegmentTabs tab={tab} onTabChange={setTab} />
+      {tab === 'vdot' ? (
+        <div className="overflow-hidden rounded-2xl border border-lime-400/25 bg-[#0A0F14] px-3 py-3 sm:px-4 sm:py-4">
+          <PaceCalculator
+            variant="portal"
+            initialDist={searchParams.get('dist') ?? undefined}
+            initialSec={searchParams.get('sec') ?? undefined}
+          />
+        </div>
+      ) : null}
       {tab === 'ranking' ? (
         <div className="flex flex-col gap-2.5 sm:gap-4">
           {runningLeagueHome ? (
