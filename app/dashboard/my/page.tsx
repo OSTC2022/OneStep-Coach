@@ -13,6 +13,7 @@ import { YouthAthleticsPortal } from '@/components/dashboard/youth-athletics-por
 import { isAdultGeneralSport, isAdultRunningSport } from '@/lib/adult-member-programs'
 import { isYouthAthleticsClassSport } from '@/lib/youth-athletics-class'
 import { isMemberPortalRole } from '@/lib/member-portal-routes'
+import { GarminConnectSection } from '@/components/dashboard/garmin-connect-section'
 import { MemberMyPage } from './member-my-page'
 
 export default async function MyDashboardPage() {
@@ -94,6 +95,7 @@ export default async function MyDashboardPage() {
       centerTrainingSchedule={centerTrainingSchedule}
       marathonSchedule={marathonSchedule}
       portalDisplay={portalDisplay}
+      garminConnectSlot={useAdultRunningPortal ? <GarminConnectSection /> : undefined}
     />
   )
 }

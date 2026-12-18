@@ -37,6 +37,11 @@ function isPublicPrivacyPath(pathname: string) {
   return pathname === '/privacy' || pathname.startsWith('/privacy/')
 }
 
+/** Garmin Push Webhook — 가민 서버가 로그인 없이 POST */
+function isPublicGarminWebhookPath(pathname: string) {
+  return pathname === '/api/garmin/webhook' || pathname.startsWith('/api/garmin/webhook/')
+}
+
 /** 공식 브랜드 홈 — 비로그인 공개 (기존 앱 로그인 게이트와 분리) */
 function isPublicBrandHomePath(pathname: string) {
   return pathname === '/' || pathname === '/home' || pathname.startsWith('/home/')
@@ -256,11 +261,12 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.next({ request })
   }
 
-  // 회원용 공개 링크는 로그인 쿠키를 읽거나 갱신하지 않는다.
+  // 회원용 공개 링크·가민 웹훅은 로그인 쿠키를 읽거나 갱신하지 않는다.
   // 같은 브라우저에 켜 둔 센터 앱 세션이 같이 끊기는 것을 막는다.
   if (
     isPublicBookingPath(request.nextUrl.pathname) ||
-    isPublicCoachDayPath(request.nextUrl.pathname)
+    isPublicCoachDayPath(request.nextUrl.pathname) ||
+    isPublicGarminWebhookPath(request.nextUrl.pathname)
   ) {
     return NextResponse.next({ request })
   }
@@ -310,7 +316,8 @@ export async function updateSession(request: NextRequest) {
       isPublicPrivacyPath(request.nextUrl.pathname) ||
       isPublicBrandHomePath(request.nextUrl.pathname) ||
       isPublicBookingPath(request.nextUrl.pathname) ||
-      isPublicCoachDayPath(request.nextUrl.pathname)
+      isPublicCoachDayPath(request.nextUrl.pathname) ||
+      isPublicGarminWebhookPath(request.nextUrl.pathname)
     ) {
       return finalizeProxyResponse(request, supabaseResponse, staleSession)
     }

@@ -8,7 +8,11 @@ export function getSafeNextPath(
   if (raw.startsWith('//')) return fallback
   if (raw.includes('://')) return fallback
   if (raw.startsWith('/auth/login')) return fallback
-  if (!raw.startsWith('/dashboard') && !raw.startsWith('/carb-calculator')) {
+  if (
+    !raw.startsWith('/dashboard') &&
+    !raw.startsWith('/carb-calculator') &&
+    !raw.startsWith('/api/garmin/connect')
+  ) {
     return fallback
   }
   return raw

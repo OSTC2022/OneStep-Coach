@@ -68,6 +68,8 @@ interface MemberMyPageProps {
   canPinMarathonEvents?: boolean
   /** 관리자만 — 회원 포털에서 월정액 1개월 추가 */
   canExtendMonthlyPlan?: boolean
+  /** 가민 연동 카드 (서버 슬롯) */
+  garminConnectSlot?: ReactNode
 }
 
 function formatSportProfile(member: Member): string | null {
@@ -168,6 +170,7 @@ export function MemberMyPage({
   showMarathonManageLink = false,
   canPinMarathonEvents = false,
   canExtendMonthlyPlan = false,
+  garminConnectSlot,
 }: MemberMyPageProps) {
   const { member, summary, sessionStatus } = data
   const isAdultMember =
@@ -239,6 +242,7 @@ export function MemberMyPage({
               canManageRunningPortal ? <RunningPortalManageLink compact /> : undefined
             }
           />
+          {garminConnectSlot}
           <MemberPortalAccordionMenus
             trainingUpdateIds={trainingUpdateIds}
             hasNotice={Boolean(portalDisplay?.notice?.trim())}

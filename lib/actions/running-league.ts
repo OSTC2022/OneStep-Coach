@@ -2192,6 +2192,111 @@ export async function saveMemberMileageLog(input: {
   }
 }
 
+/**
+ * 서버 시스템(웹훅 등)에서 회원 세션 없이 마일리지 로그를 적재한다.
+ * Service role + ensurePortalParticipantForMember 경로.
+ */
+export async function saveSystemMileageLog(input: {
+  memberId: string
+  distance_km: number
+  logged_at: string
+  notes?: string
+  source?: 'manual' | 'import' | 'lesson' | 'other'
+  duration?: string | null
+  pace?: string | null
+  heart_rate?: number | null
+  calories?: number | null
+  source_app?: string | null
+  image_hash?: string | null
+  verification_status?: 'pending' | 'confirmed' | 'manual' | 'rejected'
+}): Promise<
+  | { ok: true; mileageKm: number }
+  | { ok: false; error: string; duplicate?: boolean }
+> {
+  const memberId = input.memberId?.trim()
+  if (!memberId) return { ok: false, error: 'memberId가 필요합니다.' }
+
+  const ensured = await ensurePortalParticipantForMember(memberId)
+  if (!ensured.ok) return ensured
+
+  const distanceKm = Number(input.distance_km)
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0) {
+    return { ok: false, error: '거리(km)를 입력해주세요.' }
+  }
+
+  const loggedAt = input.logged_at.slice(0, 10)
+  const supabase = await leagueClient()
+  const participant = ensured.participant
+  const roundedDistance = Math.round(distanceKm * 100) / 100
+  const imageHash = input.image_hash?.trim() || null
+
+  if (imageHash) {
+    const { data: duplicateRow } = await supabase
+      .from('running_league_mileage_logs')
+      .select('id')
+      .eq('member_id', participant.member_id)
+      .eq('league_id', participant.league_id)
+      .eq('image_hash', imageHash)
+      .limit(1)
+      .maybeSingle()
+    if (duplicateRow) {
+      return {
+        ok: false,
+        duplicate: true,
+        error: '이미 반영된 기록입니다.',
+      }
+    }
+  }
+
+  const { error } = await supabase.from('running_league_mileage_logs').insert({
+    participant_id: participant.id,
+    league_id: participant.league_id,
+    member_id: participant.member_id,
+    distance_km: roundedDistance,
+    logged_at: loggedAt,
+    source: input.source ?? 'import',
+    notes: input.notes?.trim() ?? '',
+    duration: input.duration?.trim() || null,
+    pace: input.pace?.trim() || null,
+    heart_rate: input.heart_rate ?? null,
+    calories: input.calories ?? null,
+    activity_time: null,
+    source_app: input.source_app?.trim() || null,
+    screenshot_url: null,
+    image_hash: imageHash,
+    extraction_confidence: null,
+    extraction_raw_json: null,
+    verification_status: input.verification_status ?? 'confirmed',
+    updated_at: new Date().toISOString(),
+  })
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return {
+        ok: false,
+        error: '마일리지 테이블이 없습니다. expand-running-league-schema.sql을 실행해주세요.',
+      }
+    }
+    return { ok: false, error: error.message }
+  }
+
+  try {
+    const mileageKm = await addParticipantMileageDelta(
+      supabase,
+      participant.id,
+      Number(participant.mileage_km ?? 0),
+      roundedDistance,
+    )
+    revalidateMemberMileagePaths()
+    return { ok: true, mileageKm }
+  } catch (syncError) {
+    return {
+      ok: false,
+      error: syncError instanceof Error ? syncError.message : '마일리지 합산에 실패했습니다.',
+    }
+  }
+}
+
 export async function saveMemberMileageLogForm(
   formData: FormData,
 ): Promise<

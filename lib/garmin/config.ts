@@ -1,0 +1,51 @@
+import 'server-only'
+
+export const GARMIN_AUTHORIZE_URL = 'https://connect.garmin.com/oauth2Confirm'
+export const GARMIN_TOKEN_URL =
+  'https://diauth.garmin.com/di-oauth2-service/oauth/token'
+export const GARMIN_USER_ID_URL =
+  'https://apis.garmin.com/partner-gateway/rest/user/id'
+export const GARMIN_PERMISSIONS_URL =
+  'https://apis.garmin.com/partner-gateway/rest/user/permissions'
+export const GARMIN_DEREGISTER_URL =
+  'https://apis.garmin.com/partner-gateway/rest/user/registration'
+
+/** Garmin Developer Portal에 등록된 Redirect URL과 동일해야 함 */
+export const GARMIN_REDIRECT_URI =
+  process.env.GARMIN_REDIRECT_URI?.trim() ||
+  'https://onesteptc.com/api/garmin/callback'
+
+export const GARMIN_OAUTH_STATE_COOKIE = 'garmin_oauth_state'
+export const GARMIN_OAUTH_VERIFIER_COOKIE = 'garmin_oauth_verifier'
+export const GARMIN_OAUTH_RETURN_COOKIE = 'garmin_oauth_return'
+export const GARMIN_OAUTH_COOKIE_MAX_AGE = 60 * 10
+
+/** access_token 만료 10분 전에 갱신 */
+export const GARMIN_TOKEN_REFRESH_SKEW_MS = 10 * 60 * 1000
+
+export function getGarminClientCredentials(): {
+  clientId: string
+  clientSecret: string
+} {
+  const clientId = process.env.GARMIN_CLIENT_ID?.trim() ?? ''
+  const clientSecret = process.env.GARMIN_CLIENT_SECRET?.trim() ?? ''
+  if (!clientId || !clientSecret) {
+    throw new Error('GARMIN_CLIENT_ID / GARMIN_CLIENT_SECRET 환경변수가 필요합니다.')
+  }
+  return { clientId, clientSecret }
+}
+
+export function getGarminBasicAuthHeader(): string {
+  const { clientId, clientSecret } = getGarminClientCredentials()
+  return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`
+}
+
+export function isGarminConfigured(): boolean {
+  return Boolean(
+    process.env.GARMIN_CLIENT_ID?.trim() && process.env.GARMIN_CLIENT_SECRET?.trim(),
+  )
+}
+
+export function defaultGarminReturnPath(): string {
+  return '/dashboard/my'
+}

@@ -124,6 +124,16 @@ export function PrivacyPolicyPage() {
               in transit and access-controlled database storage) solely for operating OneStep
               Coach.
             </p>
+            <p>
+              To operate the service we use the following data processors (sub-processors). They
+              process data only under our instructions and applicable contracts:
+            </p>
+            <BulletList
+              items={[
+                'Vercel Inc. — web application hosting and edge delivery for https://onesteptc.com.',
+                'Supabase (Postgres database and authentication) — account credentials, membership records, and stored fitness/activity data.',
+              ]}
+            />
           </PolicySection>
 
           <PolicySection title="4. Data Retention and Deletion (Disconnecting Garmin)">
@@ -136,7 +146,17 @@ export function PrivacyPolicyPage() {
             />
           </PolicySection>
 
-          <PolicySection title="5. Contact Us">
+          <PolicySection title="5. Your Rights (Access, Correction, Deletion, Export, Withdraw Consent)">
+            <p>
+              Subject to applicable law, you may request to access, correct, delete, or export
+              your personal data, and to withdraw consent for optional processing (including
+              Garmin Connect linking), by contacting us using the details below. We will respond
+              within a reasonable period. You may also disconnect Garmin at any time from OneStep
+              Coach or Garmin Connect settings, which stops further data collection from Garmin.
+            </p>
+          </PolicySection>
+
+          <PolicySection title="6. Contact Us">
             <BulletList
               items={[
                 'Organization: One Step Training Center',
@@ -194,6 +214,16 @@ export function PrivacyPolicyPage() {
               제공하지 않습니다. 모든 데이터는 암호화된 통신(HTTPS) 및 접근 제어가 적용된
               보안 환경에서 보관됩니다.
             </p>
+            <p>
+              서비스 운영을 위해 아래 데이터 처리 업체(수탁자)를 이용하며, 이들은 센터의
+              지시와 계약 범위 내에서만 처리합니다.
+            </p>
+            <BulletList
+              items={[
+                'Vercel Inc. — 웹 애플리케이션 호스팅 및 https://onesteptc.com 제공',
+                'Supabase — 데이터베이스·인증 (회원 계정, 수강·출석, 운동 기록 등 저장)',
+              ]}
+            />
           </PolicySection>
 
           <PolicySection title="4. 연동 해제 및 데이터 삭제">
@@ -205,7 +235,17 @@ export function PrivacyPolicyPage() {
             />
           </PolicySection>
 
-          <PolicySection title="5. 개인정보 보호책임자 및 문의처">
+          <PolicySection title="5. 정보주체 권리 (열람·정정·삭제·내보내기·동의 철회)">
+            <p>
+              회원은 관련 법령에 따라 본인 개인정보의 열람, 정정, 삭제, 데이터 내보내기(access,
+              correct, delete, export) 및 선택적 처리(가민 연동 포함)에 대한 동의 철회를
+              아래 문의처로 요청할 수 있습니다. 센터는 합리적인 기간 내에 처리합니다. 가민
+              연동은 원스텝 코치 또는 가민 커넥트 설정에서 언제든지 해제할 수 있으며, 해제 시
+              가민으로부터의 추가 수집이 중단됩니다.
+            </p>
+          </PolicySection>
+
+          <PolicySection title="6. 개인정보 보호책임자 및 문의처">
             <BulletList
               items={[
                 '상호: 원스텝 트레이닝 센터',
