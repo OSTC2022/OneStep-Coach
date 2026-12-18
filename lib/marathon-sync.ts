@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { revalidatePath } from 'next/cache'
 import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
@@ -8,6 +9,10 @@ const PRIMARY_JSON_URL =
   'https://raw.githubusercontent.com/pilyeooong/kr-marathon-schedule/refs/heads/master/marathon_data/latest-marathon-schedule.json'
 const GORUNNING_RACES_URL = 'https://gorunning.kr/races/'
 const GORUNNING_ORIGIN = 'https://gorunning.kr'
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; OneStepCoachMarathonSync/1.0)'
+const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+const UPSERT_CHUNK_SIZE = 250
 
 export type MarathonSyncStatus = 'open' | 'closed' | 'cancelled' | 'unknown'
 
@@ -20,6 +25,7 @@ export type MarathonSyncResult =
       primaryCount: number
       gorunningCount: number
       message: string
+      warning?: string
     }
   | { ok: false; error: string }
 
@@ -205,6 +211,10 @@ function eventDateKey(year: unknown, month: unknown, day: unknown): string | nul
   const d = Number(day)
   if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null
   if (m < 1 || m > 12 || d < 1 || d > 31) return null
+  const utc = new Date(Date.UTC(y, m - 1, d))
+  if (utc.getUTCFullYear() !== y || utc.getUTCMonth() !== m - 1 || utc.getUTCDate() !== d) {
+    return null
+  }
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 }
 
@@ -379,12 +389,16 @@ export function mergeMarathonSources(
   return merged
 }
 
-async function fetchText(url: string, accept: string): Promise<string> {
+async function fetchText(
+  url: string,
+  accept: string,
+  userAgent = DEFAULT_USER_AGENT,
+): Promise<string> {
   const response = await fetch(url, {
     cache: 'no-store',
     redirect: 'follow',
     headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; OneStepCoachMarathonSync/1.0)',
+      'User-Agent': userAgent,
       Accept: accept,
     },
     signal: AbortSignal.timeout(25000),
@@ -393,6 +407,42 @@ async function fetchText(url: string, accept: string): Promise<string> {
     throw new Error(`${url} 응답 오류 (${response.status})`)
   }
   return response.text()
+}
+
+function formatSupabaseError(
+  prefix: string,
+  error: { code?: string; message?: string } | null | undefined,
+): string {
+  const code = error?.code?.trim()
+  const message = error?.message?.trim()
+  if (code === '42P10') {
+    return `${prefix} (${code}: ${message || 'source_key 유니크 인덱스가 없습니다.'}). Supabase SQL Editor에서 supabase/add-marathon-auto-sync.sql 을 실행해주세요.`
+  }
+  if (code && message) return `${prefix} (${code}: ${message})`
+  if (message) return `${prefix} (${message})`
+  if (code) return `${prefix} (${code})`
+  return prefix
+}
+
+function revalidateMarathonSyncPaths() {
+  revalidatePath('/dashboard/my')
+  revalidatePath('/dashboard/running-portal')
+  revalidatePath('/dashboard/settings/marathon-schedule')
+  revalidatePath('/dashboard/settings/adult-running-portal')
+}
+
+function normalizeSourceKey(value: string | null | undefined): string {
+  return value?.trim() ?? ''
+}
+
+function dedupeRowsBySourceKey<T extends { source_key?: string | null }>(rows: T[]): T[] {
+  const unique = new Map<string, T>()
+  for (const row of rows) {
+    const key = normalizeSourceKey(row.source_key)
+    if (!key) continue
+    unique.set(key, { ...row, source_key: key })
+  }
+  return [...unique.values()]
 }
 
 async function syncClient() {
@@ -405,6 +455,7 @@ async function syncClient() {
 
 function isMissingSyncSchema(error: { code?: string; message?: string } | null): boolean {
   if (!error) return false
+  if (error.code === '42P10') return false
   if (error.code === '42703' || error.code === 'PGRST204' || error.code === '42P01' || error.code === 'PGRST205') {
     return true
   }
@@ -470,6 +521,7 @@ export async function collectMarathonSyncEvents(): Promise<{
   events: SyncedMarathonEvent[]
   primaryCount: number
   gorunningCount: number
+  warning?: string
 }> {
   const today = getKstDateKey()
   const year = Number(today.slice(0, 4))
@@ -478,6 +530,7 @@ export async function collectMarathonSyncEvents(): Promise<{
   let primary: SyncedMarathonEvent[] = []
   let gorunning: GorunningRace[] = []
   const errors: string[] = []
+  let warning: string | undefined
 
   try {
     const text = await fetchText(PRIMARY_JSON_URL, 'application/json')
@@ -494,23 +547,27 @@ export async function collectMarathonSyncEvents(): Promise<{
   }
 
   try {
-    const html = await fetchText(GORUNNING_RACES_URL, 'text/html')
+    const html = await fetchText(GORUNNING_RACES_URL, 'text/html', BROWSER_USER_AGENT)
     gorunning = parseGorunningRacesHtml(html)
     if (gorunning.length < 5) {
       throw new Error('고러닝 대회 목록을 읽지 못했습니다.')
     }
   } catch (error) {
-    errors.push(error instanceof Error ? error.message : '고러닝 일정을 가져오지 못했습니다.')
+    const reason = error instanceof Error ? error.message : '고러닝 일정을 가져오지 못했습니다.'
+    warning = `고러닝 일정을 가져오지 못해 로드런 일정만 저장합니다. (${reason})`
+    console.warn('collectMarathonSyncEvents.gorunning', reason)
+    gorunning = []
   }
 
   if (primary.length === 0 && gorunning.length === 0) {
-    throw new Error(errors.join(' ') || '대회 일정을 가져오지 못했습니다.')
+    throw new Error([warning, ...errors].filter(Boolean).join(' ') || '대회 일정을 가져오지 못했습니다.')
   }
 
   return {
-    events: mergeMarathonSources(primary, gorunning),
+    events: dedupeRowsBySourceKey(mergeMarathonSources(primary, gorunning)),
     primaryCount: primary.length,
     gorunningCount: gorunning.length,
+    warning: primary.length > 0 ? warning : undefined,
   }
 }
 
@@ -539,7 +596,10 @@ export async function syncMarathonEvents(): Promise<MarathonSyncResult> {
       }
     }
     console.error('syncMarathonEvents.select', error)
-    return { ok: false, error: '기존 대회 일정을 불러오지 못했습니다.' }
+    return {
+      ok: false,
+      error: formatSupabaseError('기존 대회 일정을 불러오지 못했습니다.', error),
+    }
   }
 
   const rows = (data ?? []) as ExistingEventRow[]
@@ -548,42 +608,45 @@ export async function syncMarathonEvents(): Promise<MarathonSyncResult> {
   let inserted = 0
   let updated = 0
   let skippedManual = 0
-  const pendingUpdates: Array<{ id: string; payload: ReturnType<typeof syncPayload> & { catalog_key: string | null } }> = []
+  const pendingUpdates: Array<ReturnType<typeof syncPayload> & { catalog_key: string | null }> = []
   const pendingInserts: Array<ReturnType<typeof syncPayload> & {
     is_hidden: boolean
     is_featured: boolean
     is_pinned: boolean
     custom_labels: unknown[]
   }> = []
-  const manualKeyUpdates: Array<{ id: string; source_key: string }> = []
+  const sourceKeyUpdates: Array<{ id: string; source_key: string; manual: boolean }> = []
 
   for (const event of collected.events) {
+    const sourceKey = normalizeSourceKey(event.source_key)
+    if (!sourceKey) continue
+
     const existing = findExisting(event, rows, claimed)
     if (existing) {
       claimed.add(existing.id)
       if (existing.is_manual) {
         skippedManual += 1
-        if (!existing.source_key) {
-          manualKeyUpdates.push({ id: existing.id, source_key: event.source_key })
-          existing.source_key = event.source_key
+        if (!normalizeSourceKey(existing.source_key)) {
+          sourceKeyUpdates.push({ id: existing.id, source_key: sourceKey, manual: true })
+          existing.source_key = sourceKey
         }
         continue
       }
 
+      if (normalizeSourceKey(existing.source_key) !== sourceKey) {
+        sourceKeyUpdates.push({ id: existing.id, source_key: sourceKey, manual: false })
+      }
       pendingUpdates.push({
-        id: existing.id,
-        payload: {
-          ...syncPayload(event, syncedAt),
-          catalog_key: event.catalog_key ?? existing.catalog_key,
-        },
+        ...syncPayload({ ...event, source_key: sourceKey }, syncedAt),
+        catalog_key: event.catalog_key ?? existing.catalog_key,
       })
-      existing.source_key = event.source_key
+      existing.source_key = sourceKey
       existing.catalog_key = event.catalog_key ?? existing.catalog_key
       continue
     }
 
     pendingInserts.push({
-      ...syncPayload(event, syncedAt),
+      ...syncPayload({ ...event, source_key: sourceKey }, syncedAt),
       is_hidden: false,
       is_featured: false,
       is_pinned: false,
@@ -591,57 +654,60 @@ export async function syncMarathonEvents(): Promise<MarathonSyncResult> {
     })
   }
 
-  for (const item of manualKeyUpdates) {
-    const { error: keyError } = await supabase
+  for (const item of sourceKeyUpdates) {
+    let keyQuery = supabase
       .from('center_marathon_events')
       .update({ source_key: item.source_key })
       .eq('id', item.id)
-      .is('source_key', null)
+    if (item.manual) keyQuery = keyQuery.is('source_key', null)
+    const { error: keyError } = await keyQuery
     if (keyError && keyError.code !== '23505') {
-      console.error('syncMarathonEvents.manualKey', keyError)
+      console.error('syncMarathonEvents.sourceKey', keyError)
+      return {
+        ok: false,
+        error: formatSupabaseError('대회 일정 저장에 실패했습니다.', keyError),
+      }
     }
   }
 
-  for (let index = 0; index < pendingUpdates.length; index += 20) {
-    const chunk = pendingUpdates.slice(index, index + 20)
-    const results = await Promise.all(
-      chunk.map((item) =>
-        supabase
-          .from('center_marathon_events')
-          .update(item.payload)
-          .eq('id', item.id)
-          .eq('is_manual', false),
-      ),
-    )
-    const failed = results.find((result) => result.error)
-    if (failed?.error) {
-      console.error('syncMarathonEvents.update', failed.error)
-      return { ok: false, error: '대회 일정 갱신에 실패했습니다.' }
+  const updateRows = dedupeRowsBySourceKey(pendingUpdates)
+  const insertRows = dedupeRowsBySourceKey(pendingInserts)
+
+  for (let index = 0; index < updateRows.length; index += UPSERT_CHUNK_SIZE) {
+    const chunk = updateRows.slice(index, index + UPSERT_CHUNK_SIZE)
+    const { error: updateError } = await supabase
+      .from('center_marathon_events')
+      .upsert(chunk, { onConflict: 'source_key' })
+    if (updateError) {
+      console.error('syncMarathonEvents.update', updateError)
+      return {
+        ok: false,
+        error: formatSupabaseError('대회 일정 갱신에 실패했습니다.', updateError),
+      }
     }
     updated += chunk.length
   }
 
-  for (let index = 0; index < pendingInserts.length; index += 80) {
-    const chunk = pendingInserts.slice(index, index + 80)
-    const { error: insertError } = await supabase.from('center_marathon_events').insert(chunk)
+  for (let index = 0; index < insertRows.length; index += UPSERT_CHUNK_SIZE) {
+    const chunk = insertRows.slice(index, index + UPSERT_CHUNK_SIZE)
+    const { error: insertError } = await supabase
+      .from('center_marathon_events')
+      .upsert(chunk, { onConflict: 'source_key' })
     if (insertError) {
-      if (insertError.code === '23505') {
-        for (const item of chunk) {
-          const { error: singleError } = await supabase.from('center_marathon_events').insert(item)
-          if (singleError && singleError.code !== '23505') {
-            console.error('syncMarathonEvents.insert', singleError)
-            return { ok: false, error: '대회 일정 저장에 실패했습니다.' }
-          }
-          if (!singleError) inserted += 1
-          else skippedManual += 1
-        }
-        continue
-      }
       console.error('syncMarathonEvents.insert', insertError)
-      return { ok: false, error: '대회 일정 저장에 실패했습니다.' }
+      return {
+        ok: false,
+        error: formatSupabaseError('대회 일정 저장에 실패했습니다.', insertError),
+      }
     }
     inserted += chunk.length
   }
+
+  revalidateMarathonSyncPaths()
+
+  const message = collected.warning
+    ? `추가 ${inserted}건 · 갱신 ${updated}건 · ${collected.warning}`
+    : `추가 ${inserted}건 · 갱신 ${updated}건`
 
   return {
     ok: true,
@@ -650,6 +716,7 @@ export async function syncMarathonEvents(): Promise<MarathonSyncResult> {
     skippedManual,
     primaryCount: collected.primaryCount,
     gorunningCount: collected.gorunningCount,
-    message: `추가 ${inserted}건 · 갱신 ${updated}건`,
+    warning: collected.warning,
+    message,
   }
 }

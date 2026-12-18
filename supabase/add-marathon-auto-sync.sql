@@ -44,9 +44,20 @@ BEGIN
   END IF;
 END $$;
 
+-- 빈 키는 NULL로 맞춰 일반 유니크 인덱스와 충돌하지 않게 합니다.
+UPDATE public.center_marathon_events
+SET source_key = NULL
+WHERE source_key IS NOT NULL
+  AND length(trim(source_key)) = 0;
+
 CREATE UNIQUE INDEX IF NOT EXISTS center_marathon_events_source_key_uidx
   ON public.center_marathon_events (source_key)
   WHERE source_key IS NOT NULL AND length(trim(source_key)) > 0;
+
+-- PostgREST upsert(onConflict: source_key) 는 WHERE 없는 유니크 인덱스가 필요합니다.
+-- PostgreSQL 유니크 인덱스는 NULL을 여러 개 허용하므로 수동 등록 대회와 함께 둘 수 있습니다.
+CREATE UNIQUE INDEX IF NOT EXISTS center_marathon_events_source_key_uq
+  ON public.center_marathon_events (source_key);
 
 CREATE INDEX IF NOT EXISTS center_marathon_events_status_idx
   ON public.center_marathon_events (status);
