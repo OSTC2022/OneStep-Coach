@@ -1,6 +1,6 @@
 ﻿'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ChevronDown, MapPinned } from 'lucide-react'
 import { BrandNav } from '@/components/brand-site/brand-nav'
@@ -28,6 +28,23 @@ import './brand-site.css'
 export function BrandHomePage() {
   useBrandReveal()
   const [openCoach, setOpenCoach] = useState<string | null>(null)
+
+  useEffect(() => {
+    const scrollToHash = () => {
+      const id = window.location.hash.replace('#', '')
+      if (!id) return
+      document.getElementById(id)?.scrollIntoView({ block: 'start' })
+    }
+    scrollToHash()
+    const first = window.setTimeout(scrollToHash, 250)
+    const second = window.setTimeout(scrollToHash, 800)
+    window.addEventListener('hashchange', scrollToHash)
+    return () => {
+      window.clearTimeout(first)
+      window.clearTimeout(second)
+      window.removeEventListener('hashchange', scrollToHash)
+    }
+  }, [])
 
   return (
     <div className="brand-site min-h-[100dvh]" id="top">
@@ -552,7 +569,7 @@ export function BrandHomePage() {
       </section>
 
       {/* CONTACT / TRIAL */}
-      <section id="contact" className="bs-section bs-section-light">
+      <section id="contact" className="bs-section bs-section-light scroll-mt-28">
         <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-2">
           <div>
             <p className="bs-display bs-reveal text-[11px] tracking-[0.24em] text-[color:var(--bs-black)]/50">

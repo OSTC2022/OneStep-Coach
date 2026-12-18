@@ -23,6 +23,11 @@ export const APPLICATION_PROGRAMS = [
 
 export type ApplicationProgramType = (typeof APPLICATION_PROGRAMS)[number]['id']
 
+/** 공개 신청 화면에 노출하는 프로그램. 마라톤 풀코스 대비반은 잠시 숨긴다. */
+export const PUBLIC_APPLICATION_PROGRAMS = APPLICATION_PROGRAMS.filter(
+  (item) => item.id !== 'marathon_full',
+)
+
 export const APPLICATION_STATUSES = [
   { id: 'new', label: '신규' },
   { id: 'contacted', label: '연락완료' },

@@ -40,6 +40,9 @@ export async function submitPublicApplication(
   const phoneDigits = extractPhoneDigits(input.phone)
 
   if (!program) return { ok: false, error: '신청 프로그램을 선택해 주세요.' }
+  if (program === 'marathon_full') {
+    return { ok: false, error: '마라톤 풀코스 대비반 신청은 잠시 받지 않습니다. 체험 수업 신청서를 이용해 주세요.' }
+  }
   if (!name || name.length > 40) return { ok: false, error: '이름을 확인해 주세요.' }
   if (phoneDigits.length < 10) return { ok: false, error: '연락처를 확인해 주세요.' }
   if (!input.agreedPrivacy || !input.agreedWaiver) {

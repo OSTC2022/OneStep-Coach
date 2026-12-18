@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { submitPublicApplication } from '@/lib/actions/public-applications'
 import {
-  APPLICATION_PROGRAMS,
+  PUBLIC_APPLICATION_PROGRAMS,
   isPaidProgram,
   type ApplicationProgramType,
 } from '@/lib/public-applications'
@@ -39,7 +39,7 @@ export function ApplyPageClient({
   const [doneProgram, setDoneProgram] = useState<ApplicationProgramType | null>(null)
 
   const selected = useMemo(
-    () => APPLICATION_PROGRAMS.find((item) => item.id === program) ?? null,
+    () => PUBLIC_APPLICATION_PROGRAMS.find((item) => item.id === program) ?? null,
     [program],
   )
 
@@ -105,7 +105,7 @@ export function ApplyPageClient({
             <section className="space-y-2">
               <h2 className="text-sm font-bold text-[#A3E635]">신청 프로그램</h2>
               <div className="grid gap-2">
-                {APPLICATION_PROGRAMS.map((item) => {
+                {PUBLIC_APPLICATION_PROGRAMS.map((item) => {
                   const active = program === item.id
                   return (
                     <button

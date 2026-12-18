@@ -177,9 +177,7 @@ export function PaceCalculator({
   const totalSeconds = parseClock(hours, minutes, seconds)
   const validation = validateRaceInput(distance, totalSeconds)
   const result = validation.ok ? buildVdotResult(validation.distance, validation.seconds) : null
-  const applyHref = result
-    ? `/apply?program=marathon&record=${encodeURIComponent(`${RACE_DISTANCES[distance].label} ${formatRaceTime(totalSeconds)}`)}`
-    : '/apply'
+  const applyHref = '/#contact'
 
   const applyPreset = (preset: (typeof PRESETS)[number]) => {
     const parts = splitHms(preset.seconds)
@@ -402,7 +400,7 @@ export function PaceCalculator({
               href={applyHref}
               className="flex min-h-14 items-center justify-center rounded-2xl bg-[#A3E635] px-4 py-4 text-center text-base font-black leading-snug text-[#0A0F14] no-underline shadow-[0_0_0_1px_rgba(163,230,53,0.4)]"
             >
-              이 기록으로 마라톤 대비반 / 체험 신청하기
+              이 기록으로 체험 수업 신청하기
             </Link>
           </>
         ) : null}
@@ -417,7 +415,7 @@ export function PaceCalculator({
               href={applyHref}
               className="rounded-full bg-[#0A0F14] px-4 py-2 text-sm font-bold text-[#A3E635]"
             >
-              수강·체험 신청
+              체험 수업 신청
             </Link>
             <a
               href={consultHref}
