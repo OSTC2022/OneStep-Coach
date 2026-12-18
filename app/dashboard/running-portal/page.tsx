@@ -10,7 +10,6 @@ import { requireDashboardProfile } from '@/lib/auth/dashboard-user'
 import { loadMemberPortalData } from '@/lib/member-portal-data'
 import { canManageAdultRunningPortal } from '@/lib/running-league/portal-manage-access'
 import { MemberMyPage } from '@/app/dashboard/my/member-my-page'
-import { GarminConnectSection } from '@/components/dashboard/garmin-connect-section'
 
 export default async function StaffRunningPortalPage() {
   const profile = await requireDashboardProfile()
@@ -79,7 +78,6 @@ export default async function StaffRunningPortalPage() {
       canStaffManageAttendance
       showMarathonManageLink={profile.role === 'admin'}
       canPinMarathonEvents={profile.role === 'admin' || profile.role === 'instructor'}
-      garminConnectSlot={<GarminConnectSection />}
     />
   )
 }

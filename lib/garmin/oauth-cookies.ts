@@ -62,7 +62,8 @@ function sanitizeReturnPath(raw: string | null | undefined): string {
   if (
     value.startsWith('/dashboard/my') ||
     value.startsWith('/dashboard/running-portal') ||
-    value.startsWith('/dashboard/profile')
+    value.startsWith('/dashboard/profile') ||
+    value.startsWith('/dashboard/my/profile')
   ) {
     return value.split('?')[0] || defaultGarminReturnPath()
   }

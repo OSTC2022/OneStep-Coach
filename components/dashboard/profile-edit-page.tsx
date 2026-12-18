@@ -2,8 +2,10 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { Suspense, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { ProfileSettingsForm } from '@/components/dashboard/profile-settings-form'
+import { GarminConnectCard } from '@/components/dashboard/garmin-connect-button'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { MemberGender } from '@/lib/running-league/ranking-gender'
@@ -17,6 +19,8 @@ interface ProfileEditPageProps {
   showMemberGender?: boolean
   memberRankingStatusMessage?: string
   memberRankingStatusMessageColor?: string
+  /** 서버에서 넘긴 가민 카드 (없으면 클라이언트에서 상태 조회) */
+  garminConnectSlot?: ReactNode
 }
 
 export function ProfileEditPage({
@@ -27,6 +31,7 @@ export function ProfileEditPage({
   showMemberGender = false,
   memberRankingStatusMessage = '',
   memberRankingStatusMessageColor,
+  garminConnectSlot,
 }: ProfileEditPageProps) {
   const router = useRouter()
 
@@ -46,6 +51,12 @@ export function ProfileEditPage({
           </p>
         </div>
       </div>
+
+      {garminConnectSlot ?? (
+        <Suspense fallback={null}>
+          <GarminConnectCard />
+        </Suspense>
+      )}
 
       <Card>
         <CardHeader className="pb-4">

@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { getDashboardProfile } from '@/lib/auth/dashboard-user'
 import { getMyProfileSettings } from '@/lib/actions/profile-settings'
 import { ProfileEditPage } from '@/components/dashboard/profile-edit-page'
+import { GarminConnectSection } from '@/components/dashboard/garmin-connect-section'
 
 export default async function MemberProfilePage() {
   const profile = await getDashboardProfile()
@@ -18,6 +19,7 @@ export default async function MemberProfilePage() {
       showMemberGender={profile.role === 'adult_member'}
       memberRankingStatusMessage={settings?.ranking_status_message ?? ''}
       memberRankingStatusMessageColor={settings?.ranking_status_message_color}
+      garminConnectSlot={<GarminConnectSection />}
     />
   )
 }
