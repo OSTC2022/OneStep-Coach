@@ -1,6 +1,5 @@
 'use client'
 
-import { Suspense } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -21,7 +20,6 @@ import { StaffHeaderToolbar } from '@/components/dashboard/staff-header-toolbar'
 import { StaffToolbarErrorBoundary } from '@/components/dashboard/staff-toolbar-error-boundary'
 import { NotificationBell } from '@/components/dashboard/notification-bell'
 import { MemberBackupHeaderMenu } from '@/components/dashboard/member-backup-header-menu'
-import { GarminHeaderButton } from '@/components/dashboard/garmin-connect-button'
 import { UserAvatar } from '@/components/dashboard/user-avatar'
 import { InstallAppButton } from '@/components/pwa/install-app-button'
 import { ShareWebsiteButton } from '@/components/pwa/share-website-button'
@@ -62,11 +60,6 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
 
             {user?.role === 'admin' ? <MemberBackupHeaderMenu /> : null}
             <InstallAppButton showLabel className="shrink-0" />
-            {user ? (
-              <Suspense fallback={null}>
-                <GarminHeaderButton />
-              </Suspense>
-            ) : null}
             <MemberCenterContactHeaderButton />
           </div>
         </div>

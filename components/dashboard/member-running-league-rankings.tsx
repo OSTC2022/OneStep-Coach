@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Crown, Search } from 'lucide-react'
 import { MemberMileageLogDialog } from '@/components/dashboard/member-mileage-log-dialog'
+import { GarminHeaderButton } from '@/components/dashboard/garmin-connect-button'
 import { MemberLeagueMomentumStrip } from '@/components/dashboard/member-league-momentum-strip'
 import { MemberRunningLeagueRankingsSkeleton } from '@/components/dashboard/member-running-league-rankings-skeleton'
 import { MemberRunningPbDialog } from '@/components/dashboard/member-running-pb-panel'
@@ -1056,6 +1057,7 @@ function RankingPreview({
   rankingCaptionStyle,
   selfActionsDisabled = false,
   canStaffManageAttendance = false,
+  showGarminConnect = false,
   onAddMileage,
   onAddPb,
   onStaffManageRecords,
@@ -1082,6 +1084,7 @@ function RankingPreview({
   rankingCaptionStyle?: PortalTextStyleConfig
   selfActionsDisabled?: boolean
   canStaffManageAttendance?: boolean
+  showGarminConnect?: boolean
   onAddMileage?: () => void
   onAddPb?: () => void
   onStaffManageRecords?: (
@@ -1304,17 +1307,24 @@ function RankingPreview({
           beatRivalGap={showBeatRivalLabel ? beatRivalHeader?.gap : null}
           beatRivalGapLabel={showBeatRivalLabel ? beatRivalHeader?.gapLabel : null}
         />
-        {onOpenList && !rankingsError ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 shrink-0 border-lime-500/30 bg-lime-500/5 px-2.5 text-[11px] text-lime-100 hover:bg-lime-500/10"
-            onClick={onOpenList}
-          >
-            전체 랭킹
-          </Button>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {showGarminConnect ? (
+            <Suspense fallback={null}>
+              <GarminHeaderButton className="h-7 px-2 text-[11px]" />
+            </Suspense>
+          ) : null}
+          {onOpenList && !rankingsError ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 shrink-0 border-lime-500/30 bg-lime-500/5 px-2.5 text-[11px] text-lime-100 hover:bg-lime-500/10"
+              onClick={onOpenList}
+            >
+              전체 랭킹
+            </Button>
+          ) : null}
+        </div>
       </div>
       <RankingPeriodCaptionMobile
         caption={rankingCaption}
@@ -2971,6 +2981,7 @@ export function MemberRunningLeagueRankings({
           rankingCaptionStyle={portalRankingCaptionStyle}
           selfActionsDisabled={readOnly}
           canStaffManageAttendance={canStaffManageAttendance}
+          showGarminConnect={!readOnly}
           onAddMileage={canShowRecordActions ? openMileageDialog : undefined}
           onAddPb={canShowRecordActions ? () => setPbDialogOpen(true) : undefined}
           onStaffManageRecords={

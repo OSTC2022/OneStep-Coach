@@ -113,41 +113,14 @@ export function GarminHeaderButton({
 }) {
   const { status, loading, pending, connect, disconnect } = useGarminConnection(initial)
 
-  if (loading) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className={cn('h-8 shrink-0 gap-1.5 px-2.5', className)}
-        disabled
-        aria-label="가민 연동"
-      >
-        <Loader2 className="h-4 w-4 animate-spin" />
-        <span className="hidden sm:inline">가민</span>
-      </Button>
-    )
-  }
+  const label = status.connected ? '가민 연동됨' : '가민 연동하기'
 
-  if (status.connected) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className={cn('h-8 shrink-0 gap-1.5 border-lime-500/40 px-2.5 text-lime-700 dark:text-lime-300', className)}
-        disabled={pending}
-        onClick={disconnect}
-        aria-label="가민 연동 해제"
-      >
-        {pending ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Watch className="h-4 w-4 shrink-0" />
-        )}
-        <span className="hidden sm:inline">가민 연동됨</span>
-      </Button>
-    )
+  function handleHeaderClick() {
+    if (status.connected) {
+      if (window.confirm('가민 연동을 해제할까요?')) disconnect()
+      return
+    }
+    connect()
   }
 
   return (
@@ -156,14 +129,21 @@ export function GarminHeaderButton({
       variant="outline"
       size="sm"
       className={cn(
-        'h-8 shrink-0 gap-1.5 border-[#AAFF00] bg-[#AAFF00] px-2.5 font-semibold text-black shadow-[0_0_12px_rgba(170,255,0,0.45)] hover:bg-[#b8ff33] hover:text-black',
+        'h-8 shrink-0 gap-1.5 border-[#AAFF00]/50 px-2.5 text-[#AAFF00] hover:bg-[#AAFF00]/10 hover:text-[#AAFF00]',
+        status.connected && 'bg-[#AAFF00]/10',
         className,
       )}
-      onClick={connect}
-      aria-label="가민 연동하기"
+      disabled={loading || pending}
+      onClick={handleHeaderClick}
+      aria-label={label}
+      title={label}
     >
-      <Watch className="h-4 w-4 shrink-0" />
-      <span className="inline">가민 연동하기</span>
+      {loading || pending ? (
+        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#AAFF00]" />
+      ) : (
+        <Watch className="h-4 w-4 shrink-0 text-[#AAFF00]" />
+      )}
+      <span>{label}</span>
     </Button>
   )
 }
@@ -181,12 +161,12 @@ export function GarminConnectCard({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 rounded-xl border border-[#AAFF00]/40 bg-[#AAFF00]/10 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3',
+        'flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3',
         className,
       )}
     >
       <div className="min-w-0 space-y-0.5">
-        <p className="flex items-center gap-1.5 text-sm font-semibold text-[#AAFF00]">
+        <p className="flex items-center gap-1.5 text-sm font-semibold">
           <Watch className="h-4 w-4 shrink-0 text-[#AAFF00]" />
           {status.connected ? '가민 연동됨' : '가민(Garmin) 연동'}
         </p>
@@ -217,7 +197,7 @@ export function GarminConnectCard({
           <Button
             type="button"
             size="sm"
-            className="h-8 border-[#AAFF00] bg-[#AAFF00] text-xs font-semibold text-black shadow-[0_0_12px_rgba(170,255,0,0.4)] hover:bg-[#b8ff33] hover:text-black"
+            className="h-8 text-xs"
             onClick={connect}
           >
             가민 연동하기
