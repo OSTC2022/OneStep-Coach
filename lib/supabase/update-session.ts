@@ -32,6 +32,11 @@ function isPublicCarbCalculatorPath(pathname: string) {
   return pathname === '/carb-calculator' || pathname.startsWith('/carb-calculator/')
 }
 
+/** 공개 개인정보처리방침 — Garmin 심사·외부 방문자용 (로그인 불필요) */
+function isPublicPrivacyPath(pathname: string) {
+  return pathname === '/privacy' || pathname.startsWith('/privacy/')
+}
+
 /** 공식 브랜드 홈 — 비로그인 공개 (기존 앱 로그인 게이트와 분리) */
 function isPublicBrandHomePath(pathname: string) {
   return pathname === '/' || pathname === '/home' || pathname.startsWith('/home/')
@@ -302,6 +307,7 @@ export async function updateSession(request: NextRequest) {
 
     if (
       isPublicCarbCalculatorPath(request.nextUrl.pathname) ||
+      isPublicPrivacyPath(request.nextUrl.pathname) ||
       isPublicBrandHomePath(request.nextUrl.pathname) ||
       isPublicBookingPath(request.nextUrl.pathname) ||
       isPublicCoachDayPath(request.nextUrl.pathname)
