@@ -115,8 +115,13 @@ export async function triggerPwaInstall(): Promise<
         .__onestepInstallPrompt = null
     }
     await shown
-    const { outcome } = await prompt.userChoice
-    return outcome
+    const choice = await Promise.race([
+      prompt.userChoice,
+      new Promise<{ outcome: 'dismissed' }>((resolve) => {
+        window.setTimeout(() => resolve({ outcome: 'dismissed' }), 20_000)
+      }),
+    ])
+    return choice.outcome
   } catch {
     deferredPrompt = null
     return 'unavailable'

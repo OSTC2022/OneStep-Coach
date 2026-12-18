@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Menu, X } from 'lucide-react'
 import { BrandPulseAppIcon } from '@/components/brand/brand-pulse-mark'
-import { BRAND, NAV_ITEMS } from '@/lib/brand-site/content'
+import { BRAND, FUNNEL_LINKS, NAV_ITEMS } from '@/lib/brand-site/content'
 import { cn } from '@/lib/utils'
 
 export function BrandNav() {
@@ -51,24 +51,28 @@ export function BrandNav() {
         </a>
 
         <nav className="ml-4 hidden min-w-0 flex-1 items-center justify-center gap-5 lg:flex xl:gap-7">
-          {NAV_ITEMS.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              className="text-[11px] font-semibold tracking-[0.16em] text-[color:var(--bs-off)]/80 no-underline transition-colors hover:text-[color:var(--bs-lime)]"
-            >
-              {item.label}
-            </a>
-          ))}
+          {NAV_ITEMS.map((item) =>
+            item.href.startsWith('/') ? (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="text-[11px] font-semibold tracking-[0.16em] text-[color:var(--bs-off)]/80 no-underline transition-colors hover:text-[color:var(--bs-lime)]"
+              >
+                {item.label}
+              </Link>
+            ) : (
+              <a
+                key={item.href}
+                href={item.href}
+                className="text-[11px] font-semibold tracking-[0.16em] text-[color:var(--bs-off)]/80 no-underline transition-colors hover:text-[color:var(--bs-lime)]"
+              >
+                {item.label}
+              </a>
+            ),
+          )}
         </nav>
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <a
-            href="#contact"
-            className="bs-btn bs-btn-primary !min-h-8 !px-2.5 !py-0 text-[11px] whitespace-nowrap sm:!min-h-[2.75rem] sm:!px-[1.35rem] sm:!py-[0.7rem] sm:text-[0.8125rem]"
-          >
-            체험 신청
-          </a>
           <Link
             href={BRAND.loginHref}
             className="bs-btn bs-btn-ghost !min-h-8 !px-2.5 !py-0 text-[11px] whitespace-nowrap sm:!min-h-[2.75rem] sm:!px-[1.35rem] sm:!py-[0.7rem] sm:text-[0.8125rem]"
@@ -91,27 +95,62 @@ export function BrandNav() {
         </div>
       </div>
 
+      <div className="border-t border-white/10 bg-[color:var(--bs-black)]/92">
+        <nav
+          aria-label="비회원 바로가기"
+          className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto px-3 py-2 sm:gap-2 sm:px-6 lg:px-8"
+        >
+          {FUNNEL_LINKS.map((item, index) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                'bs-btn !min-h-9 shrink-0 !px-3 !py-0 text-[11px] whitespace-nowrap sm:!min-h-10 sm:!px-4 sm:text-[0.8125rem]',
+                index === 1 ? 'bs-btn-primary' : 'bs-btn-ghost',
+              )}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+      </div>
+
       {open ? (
         <div className="border-t border-white/10 bg-[color:var(--bs-black)] lg:hidden">
           <nav className="mx-auto flex max-w-7xl flex-col gap-1 px-4 py-4">
-            {NAV_ITEMS.map((item) => (
-              <a
+            {FUNNEL_LINKS.map((item) => (
+              <Link
                 key={item.href}
                 href={item.href}
-                className="flex items-center justify-between py-3 text-sm font-semibold tracking-wide text-[color:var(--bs-off)] no-underline"
+                className="bs-btn bs-btn-primary mb-1 w-full"
                 onClick={() => setOpen(false)}
               >
-                <span>{item.label}</span>
-                <span className="text-xs text-[color:var(--bs-muted)]">{item.labelKo}</span>
-              </a>
+                {item.label}
+              </Link>
             ))}
-            <a
-              href="#contact"
-              className="bs-btn bs-btn-primary mt-2 w-full"
-              onClick={() => setOpen(false)}
-            >
-              체험 수업 신청
-            </a>
+            {NAV_ITEMS.map((item) =>
+              item.href.startsWith('/') ? (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="flex items-center justify-between py-3 text-sm font-semibold tracking-wide text-[color:var(--bs-off)] no-underline"
+                  onClick={() => setOpen(false)}
+                >
+                  <span>{item.label}</span>
+                  <span className="text-xs text-[color:var(--bs-muted)]">{item.labelKo}</span>
+                </Link>
+              ) : (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className="flex items-center justify-between py-3 text-sm font-semibold tracking-wide text-[color:var(--bs-off)] no-underline"
+                  onClick={() => setOpen(false)}
+                >
+                  <span>{item.label}</span>
+                  <span className="text-xs text-[color:var(--bs-muted)]">{item.labelKo}</span>
+                </a>
+              ),
+            )}
           </nav>
         </div>
       ) : null}

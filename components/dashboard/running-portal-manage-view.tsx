@@ -212,7 +212,7 @@ export function RunningPortalManageView({ data }: RunningPortalManageViewProps) 
             </div>
 
             <div className="space-y-3 border-t border-border/50 pt-4">
-              <h2 className="text-sm font-semibold">행운의 룰렛</h2>
+              <h2 className="text-sm font-semibold">행운 룰렛</h2>
               <PortalRouletteGame
                 key={`roulette-${data.monthKey}`}
                 monthKey={data.monthKey}

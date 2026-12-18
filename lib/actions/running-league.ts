@@ -3,6 +3,9 @@
 import { requireRole, getCurrentUser } from '@/lib/actions/auth'
 import { getRunningPortalMemberForCurrentUser } from '@/lib/actions/staff-running-portal-member'
 import { OFFLINE_CLASS_ATTENDANCE_NOTE } from '@/lib/running-league/attendance-king'
+import { awardMemberBadgesQuietly } from '@/lib/running-badges/evaluate'
+import { resolveShoeIdForNewLog } from '@/lib/member-shoes/assign'
+import { isMissingShoeSchema } from '@/lib/member-shoes/mileage'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -43,7 +46,7 @@ import {
   sumMileageLogsKm,
   type MileageDistanceLeaderboard,
 } from '@/lib/running-league/mileage-leaderboard'
-import { format, subMonths } from 'date-fns'
+import { getKstDateKey, toKstDateKey } from '@/lib/date'
 import { getCenterSettingsCached } from '@/lib/data/center-settings-read'
 import {
   formatRankingCycleLabel,
@@ -115,14 +118,26 @@ import type {
 import { runRunningLeagueSelectQuery } from '@/lib/running-league/league-select'
 import { revalidatePath, revalidateTag, updateTag } from 'next/cache'
 
+function resolveRunningLeagueDisplayStatus(
+  status: RunningLeagueStatus,
+  endsAt: string,
+): RunningLeagueStatus {
+  if (status === 'closed') return 'closed'
+  const endKey = toKstDateKey(endsAt)
+  if (endKey && endKey < getKstDateKey()) return 'closed'
+  return status
+}
+
 function mapLeague(row: Record<string, unknown>): RunningLeague {
+  const endsAt = String(row.ends_at)
+  const status = row.status as RunningLeagueStatus
   return {
     id: String(row.id),
     title: String(row.title ?? ''),
     description: String(row.description ?? ''),
     starts_at: String(row.starts_at),
-    ends_at: String(row.ends_at),
-    status: row.status as RunningLeagueStatus,
+    ends_at: endsAt,
+    status: resolveRunningLeagueDisplayStatus(status, endsAt),
     audience: (row.audience as RunningLeague['audience']) ?? 'adult',
     target_group: (row.target_group as RunningLeagueTargetGroup) ?? 'all',
     board_post_id: (row.board_post_id as string | null) ?? null,
@@ -161,10 +176,17 @@ function mapMileageLog(row: Record<string, unknown>): RunningLeagueMileageLog {
       row.extraction_confidence != null ? Number(row.extraction_confidence) : null,
     extraction_raw_json: (row.extraction_raw_json as Record<string, unknown> | null) ?? null,
     verification_status: (row.verification_status as string | null) ?? null,
+    shoe_id: row.shoe_id ? String(row.shoe_id) : null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   }
 }
+
+const MILEAGE_LOG_SELECT =
+  'id, participant_id, league_id, member_id, distance_km, logged_at, source, notes, duration, pace, heart_rate, calories, activity_time, source_app, screenshot_url, image_hash, extraction_confidence, extraction_raw_json, verification_status, shoe_id, created_at, updated_at'
+
+const MILEAGE_LOG_SELECT_LEGACY =
+  'id, participant_id, league_id, member_id, distance_km, logged_at, source, notes, duration, pace, heart_rate, calories, activity_time, source_app, screenshot_url, image_hash, extraction_confidence, extraction_raw_json, verification_status, created_at, updated_at'
 
 function mapRecord(row: Record<string, unknown>): RunningLeagueRecord {
   return {
@@ -1192,7 +1214,7 @@ async function fetchMemberRunningLeagueView(memberId: string): Promise<{
   let publishedReport: RunningLeagueReport | null = null
   let mileageLogs: RunningLeagueMileageLog[] = []
   let attendanceCount = 0
-  const today = new Date().toISOString().slice(0, 10)
+  const today = getKstDateKey()
   const myRankRow = participant
     ? leaderboard.find((row) => row.participantId === participant.id)
     : null
@@ -1232,16 +1254,28 @@ async function fetchMemberRunningLeagueView(memberId: string): Promise<{
         .maybeSingle(),
       supabase
         .from('running_league_mileage_logs')
-        .select(
-          'id, participant_id, league_id, member_id, distance_km, logged_at, source, notes, duration, pace, heart_rate, calories, activity_time, source_app, screenshot_url, image_hash, extraction_confidence, extraction_raw_json, verification_status, created_at, updated_at',
-        )
+        .select(MILEAGE_LOG_SELECT)
         .eq('participant_id', participant.id)
         .gte('logged_at', start)
         .lte('logged_at', end)
         .order('logged_at', { ascending: false })
         .order('created_at', { ascending: false }),
     ])
-    if (mileageError && isMissingTableError(mileageError)) {
+    let mileageRowsResolved = mileageRows
+    let mileageErrorResolved = mileageError
+    if (mileageErrorResolved && isMissingShoeSchema(mileageErrorResolved)) {
+      const fallback = await supabase
+        .from('running_league_mileage_logs')
+        .select(MILEAGE_LOG_SELECT_LEGACY)
+        .eq('participant_id', participant.id)
+        .gte('logged_at', start)
+        .lte('logged_at', end)
+        .order('logged_at', { ascending: false })
+        .order('created_at', { ascending: false })
+      mileageRowsResolved = fallback.data as typeof mileageRows
+      mileageErrorResolved = fallback.error
+    }
+    if (mileageErrorResolved && isMissingTableError(mileageErrorResolved)) {
       return {
         league,
         participant,
@@ -1257,7 +1291,7 @@ async function fetchMemberRunningLeagueView(memberId: string): Promise<{
         tableReady: false,
       }
     }
-    mileageLogs = (mileageRows ?? []).map((row) => mapMileageLog(row as Record<string, unknown>))
+    mileageLogs = (mileageRowsResolved ?? []).map((row) => mapMileageLog(row as Record<string, unknown>))
     records = (recordRows ?? []).map((row) => mapRecord(row as Record<string, unknown>))
     dailyRecoveries = (recoveryRows ?? []).map((row) =>
       mapDailyRecovery(row as Record<string, unknown>),
@@ -1313,7 +1347,7 @@ export async function upsertRunningLeagueRecord(input: {
       record_phase: input.record_phase,
       time_text: timeText,
       time_seconds: timeSeconds,
-      measured_at: input.measured_at ?? new Date().toISOString().slice(0, 10),
+      measured_at: input.measured_at ?? getKstDateKey(),
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'participant_id,distance_event,record_phase' },
@@ -1384,7 +1418,7 @@ export async function saveDailyRecovery(input: {
     }
   }
 
-  const loggedAt = input.logged_at ?? new Date().toISOString().slice(0, 10)
+  const loggedAt = input.logged_at ?? getKstDateKey()
   const entry = {
     condition: input.form.condition,
     pain: input.form.pain,
@@ -1457,7 +1491,7 @@ export async function saveParticipantRecoveryChecks(input: {
 }): Promise<{ ok: true; recoveryScore: number } | { ok: false; error: string }> {
   await requireRole(['admin'])
   const supabase = await leagueClient()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = getKstDateKey()
 
   const { error: deleteError } = await supabase
     .from('running_league_recovery_logs')
@@ -1965,9 +1999,7 @@ async function fetchMemberRunningLeagueHome(
         .in('record_phase', ['other', 'pb_history']),
       supabase
         .from('running_league_mileage_logs')
-        .select(
-          'id, participant_id, league_id, member_id, distance_km, logged_at, source, notes, duration, pace, heart_rate, calories, activity_time, source_app, screenshot_url, image_hash, extraction_confidence, extraction_raw_json, verification_status, created_at, updated_at',
-        )
+        .select(MILEAGE_LOG_SELECT)
         .eq('participant_id', participant.id)
         .gte('logged_at', start)
         .lte('logged_at', end)
@@ -1975,8 +2007,20 @@ async function fetchMemberRunningLeagueHome(
         .order('created_at', { ascending: false }),
     ])
 
+    let mileageResultResolved = mileageResult
+    if (mileageResult.error && isMissingShoeSchema(mileageResult.error)) {
+      mileageResultResolved = (await supabase
+        .from('running_league_mileage_logs')
+        .select(MILEAGE_LOG_SELECT_LEGACY)
+        .eq('participant_id', participant.id)
+        .gte('logged_at', start)
+        .lte('logged_at', end)
+        .order('logged_at', { ascending: false })
+        .order('created_at', { ascending: false })) as typeof mileageResult
+    }
+
     const { data: recordRows, error } = recordResult
-    const { data: mileageRows, error: mileageError } = mileageResult
+    const { data: mileageRows, error: mileageError } = mileageResultResolved
 
     if (error && isMissingTableError(error)) {
       tableReady = false
@@ -2083,6 +2127,8 @@ export async function saveMemberMileageLog(input: {
   skip_duplicate_check?: boolean
   /** 관리자·강사 — 다른 회원 기록 대리 저장 */
   forMemberId?: string | null
+  /** undefined면 기본 러닝화, null이면 신발 미지정 */
+  shoe_id?: string | null
 }): Promise<
   | { ok: true; mileageKm: number }
   | { ok: false; error: string; duplicate?: boolean }
@@ -2098,7 +2144,7 @@ export async function saveMemberMileageLog(input: {
     return { ok: false, error: '거리(km)를 입력해주세요.' }
   }
 
-  const loggedAt = input.logged_at ?? new Date().toISOString().slice(0, 10)
+  const loggedAt = input.logged_at ?? getKstDateKey()
   const supabase = await leagueClient()
   const participant = ensured.participant
   const roundedDistance = Math.round(distanceKm * 100) / 100
@@ -2142,7 +2188,15 @@ export async function saveMemberMileageLog(input: {
     }
   }
 
-  const { error } = await supabase.from('running_league_mileage_logs').insert({
+  const shoe = await resolveShoeIdForNewLog(
+    supabase,
+    participant.member_id,
+    input.shoe_id,
+    input.notes,
+  )
+  if (shoe.error) return { ok: false, error: shoe.error }
+
+  const insertPayload: Record<string, unknown> = {
     participant_id: participant.id,
     league_id: participant.league_id,
     member_id: participant.member_id,
@@ -2162,7 +2216,15 @@ export async function saveMemberMileageLog(input: {
     extraction_raw_json: input.extraction_raw_json ?? null,
     verification_status: input.verification_status ?? (input.source === 'import' ? 'confirmed' : 'manual'),
     updated_at: new Date().toISOString(),
-  })
+  }
+  if (shoe.schemaReady) insertPayload.shoe_id = shoe.shoeId
+
+  let { error } = await supabase.from('running_league_mileage_logs').insert(insertPayload)
+  if (error && isMissingShoeSchema(error)) {
+    delete insertPayload.shoe_id
+    const retry = await supabase.from('running_league_mileage_logs').insert(insertPayload)
+    error = retry.error
+  }
 
   if (error) {
     if (isMissingTableError(error)) {
@@ -2183,6 +2245,7 @@ export async function saveMemberMileageLog(input: {
           roundedDistance,
         )
     revalidateMemberMileagePaths()
+    await awardMemberBadgesQuietly(participant.member_id)
     return { ok: true, mileageKm }
   } catch (syncError) {
     return {
@@ -2248,7 +2311,15 @@ export async function saveSystemMileageLog(input: {
     }
   }
 
-  const { error } = await supabase.from('running_league_mileage_logs').insert({
+  const shoe = await resolveShoeIdForNewLog(
+    supabase,
+    participant.member_id,
+    undefined,
+    input.notes,
+  )
+  if (shoe.error) return { ok: false, error: shoe.error }
+
+  const insertPayload: Record<string, unknown> = {
     participant_id: participant.id,
     league_id: participant.league_id,
     member_id: participant.member_id,
@@ -2268,7 +2339,15 @@ export async function saveSystemMileageLog(input: {
     extraction_raw_json: null,
     verification_status: input.verification_status ?? 'confirmed',
     updated_at: new Date().toISOString(),
-  })
+  }
+  if (shoe.schemaReady) insertPayload.shoe_id = shoe.shoeId
+
+  let { error } = await supabase.from('running_league_mileage_logs').insert(insertPayload)
+  if (error && isMissingShoeSchema(error)) {
+    delete insertPayload.shoe_id
+    const retry = await supabase.from('running_league_mileage_logs').insert(insertPayload)
+    error = retry.error
+  }
 
   if (error) {
     if (isMissingTableError(error)) {
@@ -2288,6 +2367,7 @@ export async function saveSystemMileageLog(input: {
       roundedDistance,
     )
     revalidateMemberMileagePaths()
+    await awardMemberBadgesQuietly(participant.member_id)
     return { ok: true, mileageKm }
   } catch (syncError) {
     return {
@@ -2367,7 +2447,7 @@ export async function updateMemberMileageLog(
     return { ok: false, error: '거리(km)를 입력해주세요.' }
   }
 
-  const loggedAt = input.logged_at ?? new Date().toISOString().slice(0, 10)
+  const loggedAt = input.logged_at ?? getKstDateKey()
   const supabase = await leagueClient()
 
   if (!input.skip_duplicate_check) {
@@ -2394,22 +2474,44 @@ export async function updateMemberMileageLog(
     }
   }
 
-  const { error } = await supabase
+  const updatePayload: Record<string, unknown> = {
+    distance_km: Math.round(distanceKm * 100) / 100,
+    logged_at: loggedAt,
+    notes: input.notes?.trim() ?? '',
+    duration: input.duration?.trim() || null,
+    pace: input.pace?.trim() || null,
+    heart_rate: input.heart_rate ?? null,
+    calories: input.calories ?? null,
+    activity_time: input.activity_time?.trim() || null,
+    source_app: input.source_app?.trim() || null,
+    verification_status: input.verification_status ?? 'manual',
+    updated_at: new Date().toISOString(),
+  }
+
+  if (input.shoe_id !== undefined) {
+    const shoe = await resolveShoeIdForNewLog(
+      supabase,
+      resolved.memberId,
+      input.shoe_id,
+      input.notes,
+    )
+    if (shoe.error) return { ok: false, error: shoe.error }
+    if (shoe.schemaReady) updatePayload.shoe_id = shoe.shoeId
+  }
+
+  let { error } = await supabase
     .from('running_league_mileage_logs')
-    .update({
-      distance_km: Math.round(distanceKm * 100) / 100,
-      logged_at: loggedAt,
-      notes: input.notes?.trim() ?? '',
-      duration: input.duration?.trim() || null,
-      pace: input.pace?.trim() || null,
-      heart_rate: input.heart_rate ?? null,
-      calories: input.calories ?? null,
-      activity_time: input.activity_time?.trim() || null,
-      source_app: input.source_app?.trim() || null,
-      verification_status: input.verification_status ?? 'manual',
-      updated_at: new Date().toISOString(),
-    })
+    .update(updatePayload)
     .eq('id', logId)
+
+  if (error && isMissingShoeSchema(error)) {
+    delete updatePayload.shoe_id
+    const retry = await supabase
+      .from('running_league_mileage_logs')
+      .update(updatePayload)
+      .eq('id', logId)
+    error = retry.error
+  }
 
   if (error) {
     if (isMissingTableError(error)) {
@@ -2421,6 +2523,7 @@ export async function updateMemberMileageLog(
   try {
     const mileageKm = await syncParticipantMileageFromLogs(supabase, access.log.participant_id)
     revalidateMemberMileagePaths()
+    await awardMemberBadgesQuietly(resolved.memberId)
     return { ok: true, mileageKm }
   } catch (syncError) {
     return {
@@ -2485,7 +2588,7 @@ export async function resetPortalRankingCycle(): Promise<
   }
 
   const supabase = await leagueClient()
-  const cycleStartDate = format(new Date(), 'yyyy-MM-dd')
+  const cycleStartDate = getKstDateKey()
   const cycleLabel = formatRankingCycleLabel(cycleStartDate, cycleStartDate)
 
   const { data: toDelete, error: selectError } = await supabase
@@ -2957,7 +3060,7 @@ async function insertMemberRunningPbRecord(input: {
   if (timeSeconds == null) return { ok: false, error: '기록 형식이 올바르지 않습니다. (예: 21:35)' }
 
   const participant = ensured.participant
-  const measuredAt = input.measured_at ?? new Date().toISOString().slice(0, 10)
+  const measuredAt = input.measured_at ?? getKstDateKey()
   const competitionName = normalizePbCompetitionName(input.competition_name)
   const supabase = await leagueClient()
 
@@ -3129,6 +3232,7 @@ async function insertMemberRunningPbRecord(input: {
   }
 
   revalidateMemberMileagePaths()
+  await awardMemberBadgesQuietly(participant.member_id)
   const bundle = await loadPortalPbBundle(supabase, participant)
   const recordList = await buildPortalPbRecordList(
     supabase,
@@ -3164,7 +3268,7 @@ export async function updateMemberRunningPbRecord(input: {
   }
 
   const participant = ensured.participant
-  const measuredAt = (input.measured_at ?? new Date().toISOString()).slice(0, 10)
+  const measuredAt = input.measured_at?.trim().slice(0, 10) || getKstDateKey()
   const competitionName = normalizePbCompetitionName(input.competition_name)
   const supabase = await leagueClient()
   let updated = false
@@ -3333,6 +3437,7 @@ export async function updateMemberRunningPbRecord(input: {
   }
 
   revalidateMemberMileagePaths()
+  await awardMemberBadgesQuietly(participant.member_id)
   const bundle = await loadPortalPbBundle(supabase, participant)
   const recordList = await buildPortalPbRecordList(supabase, participant, input.distance_event)
   return { ok: true, pbRecords: bundle.pbRecords, recordList }

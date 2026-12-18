@@ -1,5 +1,7 @@
 'use server'
 
+import { getKstDateKey } from '@/lib/date'
+
 import { revalidatePath } from 'next/cache'
 import { getCurrentUser, getMemberForCurrentUser } from '@/lib/actions/auth'
 import { createClient } from '@/lib/supabase/server'
@@ -242,7 +244,7 @@ export async function addYouthAthleticsPbRecord(input: {
     }
   }
 
-  const measuredAt = (input.measuredAt?.trim() || new Date().toISOString().slice(0, 10)).slice(
+  const measuredAt = (input.measuredAt?.trim() || getKstDateKey()).slice(
     0,
     10,
   )

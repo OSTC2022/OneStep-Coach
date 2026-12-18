@@ -196,14 +196,14 @@ export function PortalHeaderRoulette({
         id="portal-header-roulette"
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="룰렛 열기"
+        aria-label="행운 룰렛 열기"
         className={cn(
           'inline-flex flex-col items-center justify-center gap-0.5 rounded-2xl border border-lime-500/25 bg-lime-500/5 px-2.5 py-1.5 transition-transform hover:scale-105 hover:bg-lime-500/10 active:scale-95',
           className,
         )}
       >
         <PortalRouletteIcon slots={mileageSlots.length > 1 ? mileageSlots : attendanceSlots} />
-        <span className="text-[10px] font-semibold leading-none text-lime-200">돌림판</span>
+        <span className="text-[10px] font-semibold leading-none text-lime-200">행운 룰렛</span>
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -213,9 +213,9 @@ export function PortalHeaderRoulette({
           className="max-h-[min(92dvh,760px)] gap-0 overflow-y-auto border-lime-500/25 bg-zinc-950 p-0 sm:max-w-md"
         >
           <DialogHeader className="border-b border-lime-500/15 px-5 pb-3 pt-5 text-left">
-            <DialogTitle className="text-lg text-lime-100">행운의 룰렛</DialogTitle>
+            <DialogTitle className="text-lg text-lime-100">행운 룰렛</DialogTitle>
             <DialogDescription className="text-zinc-400">
-              마일리지왕 · 이겨라 · 출석왕 메뉴로 나눠 돌릴 수 있습니다. 마일리지는{' '}
+              마일리지왕 · 행운 룰렛 · 출석왕 메뉴로 나눠 돌릴 수 있습니다. 마일리지는{' '}
               {MILEAGE_KM_PER_ROULETTE_SLOT}km당 돌림판 1칸씩 추가, 출석은 1회당 1칸입니다.
             </DialogDescription>
           </DialogHeader>

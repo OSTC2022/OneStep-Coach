@@ -42,7 +42,7 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
 
   return (
     <>
-      <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b border-border bg-background px-4 sm:gap-3 md:bg-background/95 md:backdrop-blur md:supports-[backdrop-filter]:bg-background/60 md:gap-4">
+      <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b border-border bg-background px-4 pt-safe sm:gap-3 md:bg-background/95 md:backdrop-blur md:supports-[backdrop-filter]:bg-background/60 md:gap-4">
         <SidebarTrigger className="-ml-1 shrink-0" />
 
         {/* 메뉴 도구 + 알림·공유·엑셀 보내기·설치·문의를 한 줄로 묶어 모바일에서 함께 좌우 스크롤 */}

@@ -1,5 +1,7 @@
 'use server'
 
+import { getKstDateKey, shiftDateKey } from '@/lib/date'
+
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
 import { requireMemberViewer } from '@/lib/auth/member-access'
@@ -1865,12 +1867,8 @@ export async function searchPastLessonsForSignature(
   }
 
   const daysBack = Math.min(Math.max(options?.daysBack ?? 90, 7), 365)
-  const today = new Date().toISOString().split('T')[0]
-  const dateTo = new Date()
-  dateTo.setDate(dateTo.getDate() - 1)
-  const dateFrom = new Date(dateTo)
-  dateFrom.setDate(dateFrom.getDate() - (daysBack - 1))
-  const dateFromKey = dateFrom.toISOString().split('T')[0]
+  const today = getKstDateKey()
+  const dateFromKey = shiftDateKey(today, -daysBack)
 
   const lessonSelectBase = `
     id,
@@ -2183,7 +2181,7 @@ export async function addSignatureToPastLesson(
     return { error: '취소된 수업에는 서명할 수 없습니다.' }
   }
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = getKstDateKey()
   if (lesson.lesson_date > today) {
     return { error: '예정된 수업은 수업현황에서 처리해주세요.' }
   }
@@ -2261,7 +2259,7 @@ async function addSignatureToPastLessonViaComplete(
 
 export async function getNextLessonForMember(memberId: string): Promise<Lesson | null> {
   const supabase = await createClient()
-  const today = new Date().toISOString().split('T')[0]
+  const today = getKstDateKey()
 
   const { data, error } = await supabase
     .from('lessons')

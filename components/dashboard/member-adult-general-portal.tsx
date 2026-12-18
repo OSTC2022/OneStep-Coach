@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { format, parseISO } from 'date-fns'
+import { getKstDateKey } from '@/lib/date'
 import { ko } from 'date-fns/locale'
 import {
   Activity,
@@ -157,7 +158,7 @@ export function MemberAdultGeneralPortal({
   const { portal, bodyRecords, proteinSettings, attendanceRanking, attendancePeriodLabel } =
     data
   const { member, sessionStatus } = portal
-  const today = format(new Date(), 'yyyy-MM-dd')
+  const today = getKstDateKey()
 
   const [records, setRecords] = useState(bodyRecords)
   const [form, setForm] = useState<MemberBodyRecordFormValues>(() =>

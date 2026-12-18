@@ -10,6 +10,7 @@ import {
 } from '@/lib/garmin/tokens'
 import { defaultGarminReturnPath } from '@/lib/garmin/config'
 import { buildLoginRedirectUrl } from '@/lib/auth/safe-next-path'
+import { awardMemberBadgesQuietly } from '@/lib/running-badges/evaluate'
 
 export const dynamic = 'force-dynamic'
 
@@ -80,6 +81,8 @@ export async function GET(request: NextRequest) {
         : null,
       permissions,
     })
+
+    await awardMemberBadgesQuietly(memberId)
 
     return redirectWithGarmin(request, returnPath, 'garmin=connected')
   } catch (err) {

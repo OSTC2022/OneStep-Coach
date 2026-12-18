@@ -1,4 +1,5 @@
-import { differenceInCalendarDays, format, parseISO, startOfMonth, endOfMonth } from 'date-fns'
+import { format, parseISO, startOfMonth, endOfMonth } from 'date-fns'
+import { diffKstDateKeys, getKstDateKey } from '@/lib/date'
 import { ko } from 'date-fns/locale'
 
 /** 회원 포털 거리/종목 필터 */
@@ -53,6 +54,8 @@ export type MarathonEventInput = {
   catalog_key?: string | null
 }
 
+export type MarathonRegistrationStatus = 'open' | 'closed' | 'cancelled' | 'unknown'
+
 export type MarathonEventView = {
   id: string
   title: string
@@ -75,6 +78,11 @@ export type MarathonEventView = {
   is_pinned: boolean
   custom_labels: MarathonCustomLabel[]
   catalog_key: string | null
+  status: MarathonRegistrationStatus
+  registration_period: string | null
+  homepage_url: string | null
+  detail_url: string | null
+  distances: string[]
   signup_count: number
   signups: MarathonEventSignup[]
   is_signed_up: boolean
@@ -96,7 +104,7 @@ export const MARATHON_SCHEDULE_ALL_KEY = 'all'
 
 export function normalizeMarathonMonthKey(
   value: string | null | undefined,
-  fallback = format(new Date(), 'yyyy-MM'),
+  fallback = getKstDateKey().slice(0, 7),
 ): string {
   const trimmed = value?.trim() ?? ''
   if (trimmed === MARATHON_SCHEDULE_ALL_KEY) return MARATHON_SCHEDULE_ALL_KEY
@@ -143,15 +151,19 @@ export function marathonWeekdayLabel(eventDate: string): string {
   }
 }
 
-/** D-Day / D-3 / D+2 — 오늘 기준 달력일 차이 */
+/** D-Day / D-3 / D+2 — KST 자정 기준 달력일 차이 */
 export function formatMarathonDayLabel(
   eventDate: string,
-  today = new Date(),
+  today: Date | string = new Date(),
 ): { day_label: string; days_until: number } {
   const raw = normalizeMarathonDate(eventDate)
   if (!raw) return { day_label: '—', days_until: 0 }
   try {
-    const daysUntil = differenceInCalendarDays(parseISO(raw), today)
+    const todayKey =
+      typeof today === 'string'
+        ? (normalizeMarathonDate(today) ?? today.slice(0, 10))
+        : getKstDateKey(today)
+    const daysUntil = diffKstDateKeys(todayKey, raw)
     if (daysUntil === 0) return { day_label: 'D-Day', days_until: 0 }
     if (daysUntil > 0) return { day_label: `D-${daysUntil}`, days_until: daysUntil }
     return { day_label: `D+${Math.abs(daysUntil)}`, days_until: daysUntil }
@@ -181,7 +193,7 @@ export function isMarathonEventUpcomingOrToday(
   const date = normalizeMarathonDate(eventDate)
   if (!date) return false
   const todayRaw =
-    typeof today === 'string' ? today : format(today, 'yyyy-MM-dd')
+    typeof today === 'string' ? today : getKstDateKey(today)
   const todayKey = normalizeMarathonDate(todayRaw) ?? todayRaw.slice(0, 10)
   return date >= todayKey
 }
@@ -250,12 +262,37 @@ export function normalizeMarathonDistances(value: unknown): MarathonDistanceFilt
 
 /** 대회에 선택 가능한 종목 — 메모/제목에서 감지, 없으면 전체 */
 export function resolveMarathonEventDistanceOptions(
-  event: Pick<{ notes?: string | null; title?: string | null }, 'notes' | 'title'>,
+  event: Pick<
+    { notes?: string | null; title?: string | null; distances?: string[] | null },
+    'notes' | 'title' | 'distances'
+  >,
 ): MarathonDistanceFilter[] {
-  const detected = detectMarathonDistanceFilters(event.notes, event.title)
+  const fromStored = normalizeMarathonDistances(event.distances ?? [])
+  if (fromStored.length > 0) return fromStored
+  const detected = detectMarathonDistanceFilters(
+    event.notes,
+    event.title,
+    ...(event.distances ?? []),
+  )
   return detected.length > 0
     ? detected
     : MARATHON_DISTANCE_FILTERS.map((item) => item.id)
+}
+
+export function normalizeMarathonRegistrationStatus(
+  value: string | null | undefined,
+): MarathonRegistrationStatus {
+  if (value === 'open' || value === 'closed' || value === 'cancelled' || value === 'unknown') {
+    return value
+  }
+  return 'unknown'
+}
+
+export function marathonRegistrationStatusLabel(status: MarathonRegistrationStatus): string | null {
+  if (status === 'open') return '접수중'
+  if (status === 'closed') return '마감'
+  if (status === 'cancelled') return '취소'
+  return null
 }
 
 /**
@@ -320,11 +357,18 @@ export function detectMarathonDistanceFilters(
 }
 
 export function marathonEventMatchesDistanceFilters(
-  event: Pick<MarathonEventView, 'notes' | 'title'>,
+  event: Pick<MarathonEventView, 'notes' | 'title'> & {
+    distances?: string[] | null
+    available_distances?: MarathonDistanceFilter[]
+  },
   selected: MarathonDistanceFilter[],
 ): boolean {
   if (selected.length === 0) return true
-  const tags = detectMarathonDistanceFilters(event.notes, event.title)
+  const stored = normalizeMarathonDistances(event.distances ?? [])
+  const tags =
+    stored.length > 0
+      ? stored
+      : detectMarathonDistanceFilters(event.notes, event.title, ...(event.distances ?? []))
   if (tags.length === 0) return false
   return selected.some((id) => tags.includes(id))
 }
@@ -340,7 +384,7 @@ export function isMarathonRegistrationOpenActive(options: {
   const todayRaw =
     typeof options.today === 'string'
       ? options.today
-      : format(options.today ?? new Date(), 'yyyy-MM-dd')
+      : getKstDateKey(options.today ?? new Date())
   const today = normalizeMarathonDate(todayRaw) ?? todayRaw.slice(0, 10)
   const end =
     normalizeMarathonDate(options.registration_end_date) ??
@@ -368,7 +412,7 @@ export function normalizeMarathonCustomLabels(
 }
 
 export function createEmptyMarathonEventInput(
-  eventDate = format(new Date(), 'yyyy-MM-dd'),
+  eventDate = getKstDateKey(),
 ): MarathonEventInput {
   return {
     id: null,

@@ -21,6 +21,7 @@ import {
 import type { Instructor } from '@/lib/types'
 import { resolveLessonDisplayColor } from '@/lib/instructor-colors'
 import { scoreMemberSearch } from '@/lib/korean-search'
+import { getKstDateKey } from '@/lib/date'
 
 export const LESSON_TITLE_CONTENT_PREFIX = '__cal_title__:'
 
@@ -178,10 +179,11 @@ export type CalendarMemberSearchItem = {
 export type CalendarMemberSearchResult = {
   member: CalendarMemberSearchItem
   targetLesson: Lesson | null
+  lessonCount: number
 }
 
 function sortMemberLessonsForSearch(lessons: Lesson[]): Lesson[] {
-  const today = format(new Date(), 'yyyy-MM-dd')
+  const today = getKstDateKey()
 
   return [...lessons].sort((a, b) => {
     const aUpcoming = a.lesson_date >= today
@@ -224,30 +226,21 @@ export function buildCalendarMemberSearchResults(
 
   for (const { member, score } of matchingMembers) {
     const memberLessons = sortMemberLessonsForSearch(getLessonsForMember(lessons, member.id))
-
-    if (memberLessons.length === 0) {
-      results.push({ member, targetLesson: null, score })
-      continue
-    }
-
-    for (const lesson of memberLessons) {
-      results.push({ member, targetLesson: lesson, score })
-    }
+    results.push({
+      member,
+      targetLesson: memberLessons[0] ?? null,
+      lessonCount: memberLessons.length,
+      score,
+    })
   }
 
   return results
     .sort((a, b) => {
       if (a.score !== b.score) return a.score - b.score
-      const nameCmp = a.member.name.localeCompare(b.member.name, 'ko')
-      if (nameCmp !== 0) return nameCmp
-      const dateCmp = (b.targetLesson?.lesson_date ?? '').localeCompare(
-        a.targetLesson?.lesson_date ?? '',
-      )
-      if (dateCmp !== 0) return dateCmp
-      return (b.targetLesson?.start_time ?? '').localeCompare(a.targetLesson?.start_time ?? '')
+      return a.member.name.localeCompare(b.member.name, 'ko')
     })
     .slice(0, limit)
-    .map(({ member, targetLesson }) => ({ member, targetLesson }))
+    .map(({ member, targetLesson, lessonCount }) => ({ member, targetLesson, lessonCount }))
 }
 
 export function buildCalendarMonthMemberResults(
@@ -283,6 +276,7 @@ export function buildCalendarMonthMemberResults(
     results.push({
       member,
       targetLesson: memberMonthLessons[0] ?? null,
+      lessonCount: memberMonthLessons.length,
     })
   }
 
@@ -558,6 +552,7 @@ export function getLessonsForMember(lessons: Lesson[], memberId: string): Lesson
 export function formatMemberSearchSubtitle(
   member: CalendarMemberSearchItem,
   targetLesson: Lesson | null,
+  lessonCount = 0,
 ): string {
   const meta = formatMemberCalendarMeta(member)
   if (!targetLesson) {
@@ -571,7 +566,9 @@ export function formatMemberSearchSubtitle(
   )
   const time = targetLesson.start_time?.slice(0, 5)
   const schedule = [dateLabel, time].filter(Boolean).join(' ')
-  return meta ? `${meta} · ${schedule}` : schedule
+  const countLabel = lessonCount > 0 ? `총 ${lessonCount}건` : ''
+  const parts = [meta, schedule, countLabel].filter(Boolean)
+  return parts.join(' · ')
 }
 
 export type CalendarView = 'day' | 'week' | 'month'

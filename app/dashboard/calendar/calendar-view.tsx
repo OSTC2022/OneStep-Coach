@@ -16,6 +16,9 @@ interface CalendarViewProps {
   instructors: Instructor[]
   members: CalendarMemberOption[]
   defaultInstructorId: string | null
+  focusDate?: string | null
+  focusMemberId?: string | null
+  focusMemberName?: string | null
 }
 
 export function CalendarView(props: CalendarViewProps) {

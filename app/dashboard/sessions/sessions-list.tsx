@@ -1,5 +1,7 @@
 'use client'
 
+import { getKstDateKey } from '@/lib/date'
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -217,7 +219,7 @@ export function SessionsList({
     member_id: selectedMemberId || '',
     total_sessions: 10,
     price: 0,
-    paid_at: new Date().toISOString().split('T')[0],
+    paid_at: getKstDateKey(),
     expires_at: '',
     payment_method: '카드',
     note: '',
@@ -294,7 +296,7 @@ export function SessionsList({
         member_id: '',
         total_sessions: 10,
         price: 0,
-        paid_at: new Date().toISOString().split('T')[0],
+        paid_at: getKstDateKey(),
         expires_at: '',
         payment_method: '카드',
         note: '',

@@ -21,6 +21,7 @@ import {
 import { LESSON_REVIEW_TEMPLATE_BODY } from '@/lib/lesson-review/messaging'
 import { LEVEL_LABELS, type MemberLevel } from '@/lib/lesson-review/types'
 import { cn } from '@/lib/utils'
+import { LessonAftercareLauncher } from '@/components/lesson-aftercare/lesson-aftercare-launcher'
 import {
   ConditionBadge,
   formatDateTimeShort,
@@ -108,6 +109,7 @@ export function LessonReviewsView({ dashboard, settings, manualLevels, days }: P
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
+        <LessonAftercareLauncher />
         <span
           className={cn(
             'rounded-full border px-2.5 py-1 text-xs font-semibold',
@@ -348,7 +350,9 @@ export function LessonReviewsView({ dashboard, settings, manualLevels, days }: P
             ))}
             {dashboard.unviewed.length === 0 && (
               <p className="rounded-md border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
-                모든 발송 리포트가 열람되었습니다.
+                {dashboard.totals.notifySucceeded === 0
+                  ? '아직 발송된 리포트가 없습니다.'
+                  : '모든 발송 리포트가 열람되었습니다.'}
               </p>
             )}
           </div>
@@ -378,8 +382,7 @@ export function LessonReviewsView({ dashboard, settings, manualLevels, days }: P
               </p>
               {settings.templateError && <p className="mt-1 text-red-300">{settings.templateError}</p>}
               <p className="mt-2 text-muted-foreground">
-                환경변수: <code>SOLAPI_KAKAO_LESSON_REVIEW_TEMPLATE_ID</code> (승인된 템플릿),{' '}
-                <code>LESSON_REVIEW_LIVE_SEND_ENABLED=true</code> (실제 발송 스위치)
+                실제 발송은 승인된 알림톡 템플릿이 준비된 뒤에만 켜집니다.
               </p>
             </div>
           </section>

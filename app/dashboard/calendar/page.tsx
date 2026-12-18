@@ -1,7 +1,9 @@
 import { getLessonsForRange } from '@/lib/actions/lessons'
 import { getInstructorForCurrentUser, getInstructors } from '@/lib/actions/instructors'
 import { listMembersForCalendarPicker } from '@/lib/actions/members'
+import { parseISO } from 'date-fns'
 import { getRangeForView } from '@/lib/calendar-utils'
+import { getKstDateKey } from '@/lib/date'
 import { CalendarView } from './calendar-view'
 
 type CalendarMemberOption = {
@@ -52,8 +54,15 @@ function mergeCalendarMemberOptions(
   )
 }
 
-export default async function CalendarPage() {
-  const now = new Date()
+export default async function CalendarPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string; member?: string; q?: string }>
+}) {
+  const params = await searchParams
+  const focusDate =
+    params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : null
+  const now = parseISO(`${focusDate ?? getKstDateKey()}T12:00:00`)
   // 월 그리드(이전달·다음달 날짜 포함) 전체 범위 — 31일 다음칸 1·2일 목록이 비지 않게
   const { dateFrom, dateTo } = getRangeForView(now, 'month')
 
@@ -94,6 +103,9 @@ export default async function CalendarPage() {
         instructors={instructors}
         members={members}
         defaultInstructorId={currentInstructor?.id ?? null}
+        focusDate={focusDate}
+        focusMemberId={params.member?.trim() || null}
+        focusMemberName={params.q?.trim() || null}
       />
     </div>
   )

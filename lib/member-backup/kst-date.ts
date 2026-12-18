@@ -1,12 +1,6 @@
-/** 한국 시간(Asia/Seoul) 기준 yyyy-MM-dd */
-export function getKstDateKey(date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Seoul',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date)
-}
+import { getKstDateKey } from '@/lib/date'
+
+export { getKstDateKey }
 
 function getKstClockMinutes(date = new Date()): number {
   const parts = new Intl.DateTimeFormat('en-GB', {

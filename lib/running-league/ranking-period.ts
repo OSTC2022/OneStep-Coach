@@ -1,5 +1,5 @@
-import { format, parseISO } from 'date-fns'
-import { ko } from 'date-fns/locale'
+import { parseISO } from 'date-fns'
+import { getKstDateKey, toKstDateKey } from '@/lib/date'
 import {
   buildPbDistanceLeaderboard,
   type PbDistanceLeaderboard,
@@ -8,7 +8,11 @@ import {
 import { bestPbSecondsAsOf } from '@/lib/running-league/ranking-history'
 import { formatSecondsToRunningTime } from '@/lib/running-league/records'
 import type { RunningLeagueMileageLog, RunningLeagueParticipant, RunningLeagueRecord } from '@/lib/types'
-import { currentMonthDateRange, formatCurrentMonthRankingLabel } from '@/lib/running-league/month-range'
+import {
+  currentMonthDateRange,
+  formatCurrentMonthRankingLabel,
+  formatKstDayLabel,
+} from '@/lib/running-league/month-range'
 import { rankingPeriodFromCycleStart } from '@/lib/running-league/portal-ranking-cycle'
 
 export type RankingPeriod = {
@@ -24,8 +28,12 @@ export type RankingPeriod = {
 export function toRankingMonthKey(value: Date | string | null | undefined): string | null {
   if (!value) return null
   try {
-    const date = typeof value === 'string' ? parseISO(value.slice(0, 10)) : value
-    return format(date, 'yyyy-MM')
+    if (typeof value === 'string') {
+      const key = toKstDateKey(value)
+      if (key) return key.slice(0, 7)
+      return null
+    }
+    return getKstDateKey(value).slice(0, 7)
   } catch {
     return null
   }
@@ -51,7 +59,7 @@ export function resolveEffectiveRankingPeriod(
   adminReferenceDate: string | null | undefined,
   rankingCycleStartDate?: string | null,
 ): { period: RankingPeriod; auto: boolean } {
-  const memberDate = memberAsOfDate?.trim().slice(0, 10) || null
+  const memberDate = toKstDateKey(memberAsOfDate)
   const memberMonth = memberMonthKey?.trim() || null
 
   if (memberDate) {
@@ -61,10 +69,9 @@ export function resolveEffectiveRankingPeriod(
     return { period: rankingPeriodFromMonthKey(memberMonth), auto: false }
   }
 
-  const adminDate = adminReferenceDate?.trim().slice(0, 10) || null
+  const adminDate = toKstDateKey(adminReferenceDate)
   if (adminDate) {
-    const parsed = parseISO(adminDate)
-    if (parsed.getDate() !== 1) {
+    if (adminDate.slice(8, 10) !== '01') {
       return { period: rankingPeriodFromDayKey(adminDate), auto: true }
     }
     const monthKey = toRankingMonthKey(adminDate)
@@ -73,22 +80,21 @@ export function resolveEffectiveRankingPeriod(
     }
   }
 
-  const cycleStart = rankingCycleStartDate?.trim().slice(0, 10)
+  const cycleStart = toKstDateKey(rankingCycleStartDate)
   if (cycleStart) {
     return { period: rankingPeriodFromCycleStart(cycleStart), auto: true }
   }
 
-  const monthKey = format(new Date(), 'yyyy-MM')
+  const monthKey = getKstDateKey().slice(0, 7)
   return { period: rankingPeriodFromMonthKey(monthKey), auto: true }
 }
 
 export function rankingPeriodFromMonthKey(monthKey: string): RankingPeriod {
-  const reference = parseISO(`${monthKey}-01`)
-  const { start, end } = currentMonthDateRange(reference)
+  const { start, end } = currentMonthDateRange(`${monthKey}-01`)
   return {
     start,
     end,
-    label: formatCurrentMonthRankingLabel(reference),
+    label: formatCurrentMonthRankingLabel(`${monthKey}-01`),
     monthKey,
     mode: 'month',
     asOfDate: end,
@@ -97,17 +103,15 @@ export function rankingPeriodFromMonthKey(monthKey: string): RankingPeriod {
 
 export function rankingPeriodFromDayKey(dateKey: string): RankingPeriod {
   const normalized = dateKey.slice(0, 10)
-  const reference = parseISO(normalized)
-  if (Number.isNaN(reference.getTime())) {
-    return rankingPeriodFromMonthKey(format(new Date(), 'yyyy-MM'))
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+    return rankingPeriodFromMonthKey(getKstDateKey().slice(0, 7))
   }
-  const { start } = currentMonthDateRange(reference)
-  const monthKey = format(reference, 'yyyy-MM')
+  const { start } = currentMonthDateRange(normalized)
   return {
     start,
     end: normalized,
-    label: format(reference, 'yyyy년 M월 d일', { locale: ko }),
-    monthKey,
+    label: formatKstDayLabel(normalized),
+    monthKey: normalized.slice(0, 7),
     mode: 'day',
     asOfDate: normalized,
   }
@@ -199,7 +203,7 @@ export function buildPbDistanceLeaderboardAsOf(
 
 export function formatRankingMonthInputLabel(monthKey: string): string {
   try {
-    return format(parseISO(`${monthKey}-01`), 'yyyy년 M월', { locale: ko })
+    return formatCurrentMonthRankingLabel(`${monthKey}-01`)
   } catch {
     return monthKey
   }

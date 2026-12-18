@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import Link from 'next/link'
+import Link, { useLinkStatus } from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   Sidebar,
@@ -24,6 +24,7 @@ import {
   Users,
   CalendarCheck,
   ClipboardList,
+  ShoppingBag,
   UserCog,
   BarChart3,
   Settings,
@@ -44,6 +45,7 @@ import {
   Trophy,
   Dices,
   Flag,
+  ChevronDown,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { User } from '@/lib/types'
@@ -67,6 +69,16 @@ import {
   type SidebarMenuItemDef,
 } from '@/lib/dashboard-menu-order'
 import { canManageAdultRunningPortal } from '@/lib/running-league/portal-manage-access'
+import { countNewPublicApplications } from '@/lib/actions/public-applications'
+import {
+  groupSidebarMenuItems,
+  resolveSidebarMenuGroupId,
+} from '@/lib/dashboard-menu-groups'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { Button } from '@/components/ui/button'
 import { UserAvatar } from '@/components/dashboard/user-avatar'
 import { BrandPulseAppIcon } from '@/components/brand/brand-pulse-mark'
@@ -81,6 +93,8 @@ const MENU_ICONS: Record<string, LucideIcon> = {
   '/dashboard/lesson-status': ListChecks,
   '/dashboard/members': Users,
   '/dashboard/members/new': UserPlus,
+  '/dashboard/applications': ClipboardList,
+  '/dashboard/shop-admin': ShoppingBag,
   '/dashboard/sessions': CreditCard,
   '/dashboard/lessons': ClipboardList,
   '/dashboard/calendar': CalendarDays,
@@ -97,6 +111,37 @@ const MENU_ICONS: Record<string, LucideIcon> = {
   '/dashboard/settings/youth-athletics-schedule': CalendarDays,
   '/dashboard/settings/marathon-schedule': Trophy,
   '/dashboard/settings': Settings,
+}
+
+function SidebarNavPendingMark({
+  isActive,
+  title,
+  badge,
+  Icon,
+}: {
+  isActive: boolean
+  title: string
+  badge?: number
+  Icon: LucideIcon
+}) {
+  const { pending } = useLinkStatus()
+  const highlighted = isActive || pending
+
+  return (
+    <span className="contents" data-pending={pending ? '' : undefined}>
+      <Icon className={`h-4 w-4 ${highlighted ? 'text-sidebar-primary' : ''}`} />
+      <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+        <span className={cn('truncate', pending && 'opacity-80')}>{title}</span>
+        {badge && badge > 0 ? (
+          <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
+            {badge}
+          </span>
+        ) : pending ? (
+          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-sidebar-primary" />
+        ) : null}
+      </span>
+    </span>
+  )
 }
 
 function isMenuItemActive(pathname: string, url: string) {
@@ -158,6 +203,8 @@ export function DashboardSidebar({ user }: DashboardSidebarProps) {
     getDefaultSidebarMenuHidden(userRole),
   )
   const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
+  const [newApplicationCount, setNewApplicationCount] = useState(0)
 
   const prefetchedRoutesRef = useRef(new Set<string>())
 
@@ -165,6 +212,17 @@ export function DashboardSidebar({ user }: DashboardSidebarProps) {
     setOrder(readSidebarMenuOrder(userRole))
     setHiddenIds(readSidebarMenuHidden(userRole))
   }, [userRole])
+
+  useEffect(() => {
+    if (userRole !== 'admin') return
+    let cancelled = false
+    void countNewPublicApplications().then((count) => {
+      if (!cancelled) setNewApplicationCount(count)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [userRole, pathname])
 
   const menuItems = orderSidebarMenuItems(userRole, order, hiddenIds).filter(
     (item) =>
@@ -177,6 +235,22 @@ export function DashboardSidebar({ user }: DashboardSidebarProps) {
   const hiddenSet = useMemo(() => new Set(hiddenIds), [hiddenIds])
   const visibleCount = editMenuItems.filter((item) => !hiddenSet.has(item.id)).length
   const canEditMenu = editMenuItems.length > 1
+  const staffMenu = userRole === 'admin' || userRole === 'instructor'
+  const menuGroups = useMemo(
+    () => (staffMenu ? groupSidebarMenuItems(menuItems) : []),
+    [menuItems, staffMenu],
+  )
+  const activeGroupId = useMemo(() => {
+    const activeItem = menuItems.find((item) => isMenuItemActive(pathname, item.url))
+    return activeItem ? resolveSidebarMenuGroupId(activeItem.id) : null
+  }, [menuItems, pathname])
+
+  useEffect(() => {
+    if (!activeGroupId) return
+    setOpenGroups((current) =>
+      current[activeGroupId] ? current : { ...current, [activeGroupId]: true },
+    )
+  }, [activeGroupId])
 
   function persistHidden(next: string[]) {
     const normalized = normalizeSidebarMenuHidden(userRole, next)
@@ -269,7 +343,11 @@ export function DashboardSidebar({ user }: DashboardSidebarProps) {
           <SidebarMenuButton
             asChild
             isActive={isActive}
-            className={isActive ? 'bg-sidebar-accent text-sidebar-primary' : ''}
+            className={
+              isActive
+                ? 'bg-sidebar-accent text-sidebar-primary'
+                : 'has-[[data-pending]]:bg-sidebar-accent has-[[data-pending]]:text-sidebar-primary'
+            }
           >
             <Link
               href={item.url}
@@ -281,8 +359,14 @@ export function DashboardSidebar({ user }: DashboardSidebarProps) {
                 if (isMobile) setOpenMobile(false)
               }}
             >
-              <Icon className={`h-4 w-4 ${isActive ? 'text-sidebar-primary' : ''}`} />
-              <span>{item.title}</span>
+              <SidebarNavPendingMark
+                isActive={isActive}
+                title={item.title}
+                Icon={Icon}
+                badge={
+                  item.id === '/dashboard/applications' ? newApplicationCount : 0
+                }
+              />
             </Link>
           </SidebarMenuButton>
         </SidebarMenuItem>
@@ -422,13 +506,50 @@ export function DashboardSidebar({ user }: DashboardSidebarProps) {
               드래그·화살표로 순서 변경 · 눈 아이콘으로 메뉴 숨김/표시
             </p>
           ) : null}
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {(editMode ? editMenuItems : menuItems).map((item, index) =>
-                renderMenuItem(item, index, editMode),
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
+          {editMode || !staffMenu ? (
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {(editMode ? editMenuItems : menuItems).map((item, index) =>
+                  renderMenuItem(item, index, editMode),
+                )}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          ) : (
+            <div className="space-y-1">
+              {menuGroups.map((group) => {
+                const open =
+                  openGroups[group.id] ?? group.id === activeGroupId
+                return (
+                  <Collapsible
+                    key={group.id}
+                    open={open}
+                    onOpenChange={(next) =>
+                      setOpenGroups((current) => ({ ...current, [group.id]: next }))
+                    }
+                  >
+                    <CollapsibleTrigger className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs font-semibold text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground">
+                      <span>{group.title}</span>
+                      <ChevronDown
+                        className={cn(
+                          'h-3.5 w-3.5 transition-transform',
+                          open && 'rotate-180',
+                        )}
+                      />
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarGroupContent>
+                        <SidebarMenu>
+                          {group.items.map((item, index) =>
+                            renderMenuItem(item, index, false),
+                          )}
+                        </SidebarMenu>
+                      </SidebarGroupContent>
+                    </CollapsibleContent>
+                  </Collapsible>
+                )
+              })}
+            </div>
+          )}
         </SidebarGroup>
       </SidebarContent>
 

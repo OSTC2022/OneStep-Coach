@@ -1,6 +1,14 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 @custom-variant dark (&:is(.dark *));
 
 /* OneStep Coach - Dark Sports-Tech Theme */
@@ -87,18 +95,28 @@
 }
 
 @theme inline {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-sans: var(--font-noto-sans-kr), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-portal-noto: var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif;
-  --font-portal-myeongjo: var(--font-noto-serif-kr), ui-serif, Georgia, serif;
-  --font-portal-blackhan: var(--font-black-han-sans), var(--font-noto-sans-kr), sans-serif;
-  --font-portal-dohyeon: var(--font-do-hyeon), var(--font-noto-sans-kr), sans-serif;
-  --font-portal-orbitron: var(--font-orbitron), var(--font-geist-sans), sans-serif;
-  --font-portal-nanumpen: var(--font-nanum-pen), var(--font-noto-sans-kr), cursive;
-  --font-portal-gaegu: var(--font-gaegu), var(--font-noto-sans-kr), cursive;
-  --font-portal-pacifico: var(--font-pacifico), var(--font-geist-sans), cursive;
-  --font-portal-dancing: var(--font-dancing-script), var(--font-geist-sans), cursive;
-  --font-portal-caveat: var(--font-caveat), var(--font-geist-sans), cursive;
+  --font-portal-myeongjo: var(--font-noto-sans-kr), ui-serif, Georgia, serif;
+  --font-portal-blackhan: var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif;
+  --font-portal-dohyeon: var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif;
+  --font-portal-orbitron: var(--font-geist-sans), var(--font-noto-sans-kr), sans-serif;
+  --font-portal-nanumpen: var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif;
+  --font-portal-gaegu: var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif;
+  --font-portal-pacifico: var(--font-geist-sans), var(--font-noto-sans-kr), sans-serif;
+  --font-portal-dancing: var(--font-geist-sans), var(--font-noto-sans-kr), sans-serif;
+  --font-portal-caveat: var(--font-geist-sans), var(--font-noto-sans-kr), sans-serif;
+  --font-geist-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-noto-serif-kr: var(--font-noto-sans-kr);
+  --font-black-han-sans: var(--font-noto-sans-kr);
+  --font-do-hyeon: var(--font-noto-sans-kr);
+  --font-orbitron: var(--font-geist-sans);
+  --font-nanum-pen: var(--font-noto-sans-kr);
+  --font-gaegu: var(--font-noto-sans-kr);
+  --font-pacifico: var(--font-geist-sans);
+  --font-dancing-script: var(--font-geist-sans);
+  --font-caveat: var(--font-geist-sans);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

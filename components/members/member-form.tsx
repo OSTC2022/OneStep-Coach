@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Loader2, ArrowLeft } from 'lucide-react'
 import { createMember, updateMember } from '@/lib/actions/members'
+import { markPublicApplicationEnrolled } from '@/lib/actions/public-applications'
 import { createSessionPackage } from '@/lib/actions/sessions'
 import {
   getMemberAge,
@@ -41,27 +42,34 @@ import {
 interface MemberFormProps {
   member?: Member
   instructors: Instructor[]
+  applicationId?: string | null
+  initial?: Partial<MemberFormData>
 }
 
-export function MemberForm({ member, instructors }: MemberFormProps) {
+export function MemberForm({ member, instructors, applicationId = null, initial }: MemberFormProps) {
   const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
+  const submittingRef = useRef(false)
   const [formData, setFormData] = useState<MemberFormData>({
-    name: member?.name || '',
+    name: member?.name || initial?.name || '',
     birth_date: member?.birth_date || '',
-    age: member ? (getMemberAge(member) ?? undefined) : undefined,
+    age: member ? (getMemberAge(member) ?? undefined) : initial?.age,
     grade: member?.grade || '',
-    phone: member?.phone ? formatKoreanPhoneInput(member.phone) : '',
+    phone: member?.phone
+      ? formatKoreanPhoneInput(member.phone)
+      : initial?.phone
+        ? formatKoreanPhoneInput(initial.phone)
+        : '',
     parent_phone: member?.parent_phone
       ? formatKoreanPhoneInput(member.parent_phone)
       : '',
-    sport: member?.sport || '',
-    gender: member?.gender ?? null,
+    sport: member?.sport || initial?.sport || '',
+    gender: member?.gender ?? initial?.gender ?? null,
     height_cm: member?.height_cm || undefined,
     weight_kg: member?.weight_kg || undefined,
-    goal: member?.goal || '',
-    injury_history: member?.injury_history || '',
-    memo: member?.memo || '',
+    goal: member?.goal || initial?.goal || '',
+    injury_history: member?.injury_history || initial?.injury_history || '',
+    memo: member?.memo || initial?.memo || '',
     primary_instructor_id: member?.primary_instructor_id || AUTO_INSTRUCTOR_ID,
   })
   const [sessionPackageDraft, setSessionPackageDraft] =
@@ -74,12 +82,14 @@ export function MemberForm({ member, instructors }: MemberFormProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (submittingRef.current) return
     
     if (!formData.name.trim()) {
       toast.error('이름을 입력해주세요.')
       return
     }
 
+    submittingRef.current = true
     setIsLoading(true)
 
     let parsedSessionPackage:
@@ -90,6 +100,7 @@ export function MemberForm({ member, instructors }: MemberFormProps) {
       const parsed = parseMemberInitialSessionPackageDraft(sessionPackageDraft)
       if ('error' in parsed) {
         toast.error('수업권 입력 오류', { description: parsed.error })
+        submittingRef.current = false
         setIsLoading(false)
         return
       }
@@ -125,13 +136,22 @@ export function MemberForm({ member, instructors }: MemberFormProps) {
         }
       }
 
+      if (!member && applicationId) {
+        await markPublicApplicationEnrolled(applicationId)
+      }
+
       toast.success(member ? '회원 정보가 수정되었습니다.' : '새 회원이 추가되었습니다.')
       router.push(
-        member ? `/dashboard/members/${member.id}` : '/dashboard/members?sort=recent_lesson',
+        member
+          ? `/dashboard/members/${member.id}`
+          : applicationId
+            ? '/dashboard/applications'
+            : '/dashboard/members?sort=recent_lesson',
       )
     } catch {
       toast.error('오류가 발생했습니다.')
     } finally {
+      submittingRef.current = false
       setIsLoading(false)
     }
   }
@@ -359,12 +379,19 @@ export function MemberForm({ member, instructors }: MemberFormProps) {
 
         {/* Actions */}
         <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-4">
-          <Link href="/dashboard/members">
-            <Button type="button" variant="outline" className="w-full sm:w-auto">
+          {isLoading ? (
+            <Button type="button" variant="outline" className="w-full sm:w-auto" disabled>
               <ArrowLeft className="mr-2 h-4 w-4" />
               취소
             </Button>
-          </Link>
+          ) : (
+            <Link href="/dashboard/members">
+              <Button type="button" variant="outline" className="w-full sm:w-auto">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                취소
+              </Button>
+            </Link>
+          )}
           <Button 
             type="submit" 
             disabled={isLoading}

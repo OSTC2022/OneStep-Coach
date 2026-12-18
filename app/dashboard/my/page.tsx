@@ -94,6 +94,8 @@ export default async function MyDashboardPage() {
       centerTrainingSchedule={centerTrainingSchedule}
       marathonSchedule={marathonSchedule}
       portalDisplay={portalDisplay}
+      canManageTeamBattle={profile?.role === 'admin'}
+      surface="home"
     />
   )
 }

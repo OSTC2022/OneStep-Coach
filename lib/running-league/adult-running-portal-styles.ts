@@ -91,17 +91,17 @@ export const FONT_FAMILY_CLASS: Record<PortalFontFamily, string> = {
 export const FONT_FAMILY_STACK: Record<PortalFontFamily, string> = {
   sans: 'var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif',
   noto: 'var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif',
-  myeongjo: 'var(--font-noto-serif-kr), ui-serif, Georgia, "Times New Roman", serif',
-  serif: 'var(--font-noto-serif-kr), ui-serif, Georgia, "Times New Roman", serif',
-  blackhan: 'var(--font-black-han-sans), var(--font-noto-sans-kr), sans-serif',
-  dohyeon: 'var(--font-do-hyeon), var(--font-noto-sans-kr), sans-serif',
-  orbitron: 'var(--font-orbitron), var(--font-geist-sans), sans-serif',
-  mono: 'var(--font-geist-mono), ui-monospace, monospace',
-  nanumpen: 'var(--font-nanum-pen), var(--font-noto-sans-kr), cursive',
-  gaegu: 'var(--font-gaegu), var(--font-noto-sans-kr), cursive',
-  pacifico: 'var(--font-pacifico), var(--font-geist-sans), cursive',
-  dancing: 'var(--font-dancing-script), var(--font-geist-sans), cursive',
-  caveat: 'var(--font-caveat), var(--font-geist-sans), cursive',
+  myeongjo: 'var(--font-noto-sans-kr), ui-serif, Georgia, "Times New Roman", serif',
+  serif: 'var(--font-noto-sans-kr), ui-serif, Georgia, "Times New Roman", serif',
+  blackhan: 'var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif',
+  dohyeon: 'var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif',
+  orbitron: 'var(--font-geist-sans), var(--font-noto-sans-kr), sans-serif',
+  mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+  nanumpen: 'var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif',
+  gaegu: 'var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif',
+  pacifico: 'var(--font-geist-sans), var(--font-noto-sans-kr), sans-serif',
+  dancing: 'var(--font-geist-sans), var(--font-noto-sans-kr), sans-serif',
+  caveat: 'var(--font-geist-sans), var(--font-noto-sans-kr), sans-serif',
 }
 
 export const TEXT_EFFECT_CLASS: Record<PortalTextEffect, string> = {

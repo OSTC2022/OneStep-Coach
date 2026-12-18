@@ -56,6 +56,16 @@ function isPublicBookingPath(pathname: string) {
 function isPublicCoachDayPath(pathname: string) {
   return pathname === '/coach-day' || pathname.startsWith('/coach-day/')
 }
+
+/** 공개 러닝 페이스 계산기 — 로그인 없이 이용 */
+function isPublicPacePath(pathname: string) {
+  return pathname === '/pace' || pathname.startsWith('/pace/')
+}
+
+/** 공개 수강·체험 신청 — 로그인 없이 이용 */
+function isPublicApplyPath(pathname: string) {
+  return pathname === '/apply' || pathname.startsWith('/apply/')
+}
 const AUTH_CACHE_TTL_MS = process.env.NODE_ENV === 'development' ? 5000 : 8000
 
 let sessionAuthCache: {
@@ -266,7 +276,9 @@ export async function updateSession(request: NextRequest) {
   if (
     isPublicBookingPath(request.nextUrl.pathname) ||
     isPublicCoachDayPath(request.nextUrl.pathname) ||
-    isPublicGarminWebhookPath(request.nextUrl.pathname)
+    isPublicGarminWebhookPath(request.nextUrl.pathname) ||
+    isPublicPacePath(request.nextUrl.pathname) ||
+    isPublicApplyPath(request.nextUrl.pathname)
   ) {
     return NextResponse.next({ request })
   }
@@ -317,7 +329,9 @@ export async function updateSession(request: NextRequest) {
       isPublicBrandHomePath(request.nextUrl.pathname) ||
       isPublicBookingPath(request.nextUrl.pathname) ||
       isPublicCoachDayPath(request.nextUrl.pathname) ||
-      isPublicGarminWebhookPath(request.nextUrl.pathname)
+      isPublicGarminWebhookPath(request.nextUrl.pathname) ||
+      isPublicPacePath(request.nextUrl.pathname) ||
+      isPublicApplyPath(request.nextUrl.pathname)
     ) {
       return finalizeProxyResponse(request, supabaseResponse, staleSession)
     }

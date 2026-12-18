@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import {
+  carbFoodGuide,
   carbGramRange,
+  clampCarbWeight,
   mealPortions,
   proteinGramRange,
   settingsFromSearchParams,
@@ -52,5 +54,13 @@ const restored = settingsFromSearchParams(params)
 assert.equal(restored?.diet, true)
 assert.equal(restored?.heightCm, 170)
 assert.equal(restored?.intensity, 'hard')
+
+assert.equal(clampCarbWeight(74.04), 74)
+assert.equal(clampCarbWeight(74.06), 74.1)
+assert.equal(carbFoodGuide(82), '≒ 밥 1공기 + 식빵 1장')
+assert.equal(carbFoodGuide(93), '≒ 밥 1공기 + 바나나 1개')
+assert.equal(carbFoodGuide(70), '≒ 밥 1.0공기')
+assert.equal(carbFoodGuide(65), '≒ 밥 1.0공기')
+assert.equal(carbFoodGuide(25), '≒ 바나나 1개')
 
 console.log('carb calculator checks passed')

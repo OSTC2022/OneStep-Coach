@@ -40,10 +40,14 @@ export function DashboardShell({
         <AuthSessionKeepAlive />
         <VisualViewportOffsetHandler />
         <MemberPortalScrollHandler />
-        <MemberPortalHeader user={user} memberSport={memberSport} />
+        <MemberPortalHeader
+          user={user}
+          memberSport={memberSport}
+          adultProgram={adultProgram}
+        />
         <main
           id="member-portal-main"
-          className="flex-1 overflow-auto pb-24 md:pb-6"
+          className="flex-1 overflow-auto pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-6"
         >
           {children}
         </main>

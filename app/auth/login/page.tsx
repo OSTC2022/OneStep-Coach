@@ -280,13 +280,13 @@ function LoginPageInner() {
           <div className="space-y-3">
             <p
               className="text-[11px] tracking-[0.28em] text-[#b5ff00]"
-              style={{ fontFamily: 'var(--font-orbitron), sans-serif' }}
+              style={{ fontFamily: 'var(--font-geist-sans), sans-serif' }}
             >
               ONE STEP
             </p>
             <CardTitle
               className="text-[clamp(1.6rem,7vw,2.2rem)] font-extrabold uppercase leading-[0.98] tracking-tight text-[#f5f5f0]"
-              style={{ fontFamily: 'var(--font-orbitron), sans-serif' }}
+              style={{ fontFamily: 'var(--font-geist-sans), sans-serif' }}
             >
               Built to run.
               <br />

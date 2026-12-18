@@ -920,7 +920,7 @@ export async function listPendingGoogleSyncLessons(limit = 20) {
   const supabase = createServiceRoleClient()
   const { data, error } = await supabase
     .from('lessons')
-    .select('id, title, lesson_date, start_time, created_at')
+    .select('id, title, lesson_date, start_time, created_at, member_id')
     .eq('google_sync_status', 'pending_member')
     .order('created_at', { ascending: false })
     .limit(limit)

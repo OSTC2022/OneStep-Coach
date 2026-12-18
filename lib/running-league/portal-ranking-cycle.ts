@@ -1,15 +1,23 @@
-import { format, parseISO, startOfMonth } from 'date-fns'
-import { ko } from 'date-fns/locale'
+import { getKstDateKey, toKstDateKey } from '@/lib/date'
+import { formatKstDayLabel } from '@/lib/running-league/month-range'
 
 import type { RankingPeriod } from '@/lib/running-league/ranking-period'
 
-/** DB에 저장된 기간 시작일 — 없으면 당월 1일(메모리 fallback) */
+function formatCycleShortLabel(dateKey: string, includeYear: boolean): string {
+  const key = dateKey.slice(0, 10)
+  const year = key.slice(0, 4)
+  const month = Number(key.slice(5, 7))
+  const day = Number(key.slice(8, 10))
+  return includeYear ? `${year}.${month}.${day}` : `${month}.${day}`
+}
+
+/** DB에 저장된 기간 시작일 — 없으면 한국 시간 기준 당월 1일 */
 export function resolvePortalRankingCycleStartDate(
   stored: string | null | undefined,
 ): string {
-  const trimmed = stored?.trim().slice(0, 10)
-  if (trimmed) return trimmed
-  return format(startOfMonth(new Date()), 'yyyy-MM-dd')
+  const key = toKstDateKey(stored)
+  if (key) return key
+  return `${getKstDateKey().slice(0, 7)}-01`
 }
 
 export function portalRankingDateRange(cycleStartDate: string | null | undefined): {
@@ -17,33 +25,28 @@ export function portalRankingDateRange(cycleStartDate: string | null | undefined
   end: string
 } {
   const start = resolvePortalRankingCycleStartDate(cycleStartDate)
-  const end = format(new Date(), 'yyyy-MM-dd')
+  const end = getKstDateKey()
   return { start, end }
 }
 
 export function formatRankingCycleLabel(start: string, end: string): string {
-  try {
-    const startDate = parseISO(start.slice(0, 10))
-    const endDate = parseISO(end.slice(0, 10))
-    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
-      return `${start} ~ ${end}`
-    }
-    if (start.slice(0, 10) === end.slice(0, 10)) {
-      return format(startDate, 'yyyy년 M월 d일', { locale: ko })
-    }
-    return `${format(startDate, 'yyyy.M.d', { locale: ko })} ~ ${format(endDate, 'M.d', { locale: ko })}`
-  } catch {
+  const startKey = start.slice(0, 10)
+  const endKey = end.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startKey) || !/^\d{4}-\d{2}-\d{2}$/.test(endKey)) {
     return `${start} ~ ${end}`
   }
+  if (startKey === endKey) {
+    return formatKstDayLabel(startKey)
+  }
+  return `${formatCycleShortLabel(startKey, true)} ~ ${formatCycleShortLabel(endKey, false)}`
 }
 
 export function rankingPeriodFromCycleStart(cycleStartDate: string): RankingPeriod {
-  const end = format(new Date(), 'yyyy-MM-dd')
+  const end = getKstDateKey()
   try {
     const start = cycleStartDate.slice(0, 10)
-    const parsed = parseISO(start)
-    if (Number.isNaN(parsed.getTime())) throw new Error('invalid cycle start')
-    const monthKey = format(parsed, 'yyyy-MM')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) throw new Error('invalid cycle start')
+    const monthKey = start.slice(0, 7)
     return {
       start,
       end,

@@ -1,5 +1,7 @@
 'use client'
 
+import { getKstDateKey } from '@/lib/date'
+
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -222,7 +224,7 @@ export function LessonsList({
           />
           <Button 
             variant="outline" 
-            onClick={() => handleDateChange(new Date().toISOString().split('T')[0])}
+            onClick={() => handleDateChange(getKstDateKey())}
           >
             오늘
           </Button>

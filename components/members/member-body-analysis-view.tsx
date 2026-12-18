@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { format, parseISO } from 'date-fns'
+import { getKstDateKey } from '@/lib/date'
 import { ko } from 'date-fns/locale'
 import {
   Activity,
@@ -198,7 +199,7 @@ export function MemberBodyAnalysisView({
   const [formValues, setFormValues] = useState<MemberBodyRecordFormValues>(() => {
     const latest = initialRecords.at(-1)
     return createEmptyBodyRecordFormValues({
-      date: format(new Date(), 'yyyy-MM-dd'),
+      date: getKstDateKey(),
       height: formatBodyMetric(latest?.height_cm ?? member.height_cm),
     })
   })

@@ -10,7 +10,7 @@ import type {
   AdultRunningPortalAdminSettings,
   AdultRunningPortalDraftPreview,
 } from '@/lib/actions/adult-running-portal-settings'
-import { formatRankingCycleLabel } from '@/lib/running-league/portal-ranking-cycle'
+import { resolveEffectiveRankingPeriod } from '@/lib/running-league/ranking-period'
 import {
   DEFAULT_ADULT_RUNNING_PORTAL_LEAGUE_LABEL,
   DEFAULT_ADULT_RUNNING_PORTAL_TITLE,
@@ -63,10 +63,12 @@ export function AdultRunningPortalSettingsPanel({
   const [pending, startTransition] = useTransition()
   const [resetOpen, setResetOpen] = useState(false)
   const [resetPending, setResetPending] = useState(false)
-  const currentCycleLabel = formatRankingCycleLabel(
+  const currentCycleLabel = resolveEffectiveRankingPeriod(
+    null,
+    null,
+    settings.rankingReferenceDate,
     settings.rankingCycleStartDate,
-    new Date().toISOString().slice(0, 10),
-  )
+  ).period.label
   const [beatRivalMemberId, setBeatRivalMemberId] = useState(settings.beatRivalMemberId ?? NONE_VALUE)
   const [rankingReferenceDate, setRankingReferenceDate] = useState(
     settings.rankingReferenceDate?.slice(0, 10) ?? '',

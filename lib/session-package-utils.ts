@@ -1,3 +1,4 @@
+import { getKstDateKey, shiftDateKey } from '@/lib/date'
 import { differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { ko } from 'date-fns/locale'
 
@@ -69,9 +70,7 @@ export function getPresetPrice(
 export function calculatePackageExpiryDate(sessions: number): string {
   const months =
     sessions <= 8 ? 3 : sessions <= 10 ? 3 : sessions <= 20 ? 4 : sessions <= 30 ? 5 : 6
-  const date = new Date()
-  date.setMonth(date.getMonth() + months)
-  return date.toISOString().split('T')[0]
+  return addMonthsToDate(getKstDateKey(), months)
 }
 
 export function getMonthlyPlanPreset(months: number) {
@@ -213,21 +212,22 @@ export function calculateMonthlyPlanExpiryDate(
   paidAt: string,
   months: number,
 ): string {
-  const base = paidAt || new Date().toISOString().split('T')[0]
+  const base = paidAt || getKstDateKey()
   return addMonthsToDate(base, months)
 }
 
 export function addMonthsToDate(dateStr: string, months: number): string {
-  const date = new Date(`${dateStr.split('T')[0]}T12:00:00`)
-  date.setMonth(date.getMonth() + months)
-  return date.toISOString().split('T')[0]
+  const [year, month, day] = dateStr.split('T')[0].split('-').map(Number)
+  const shifted = new Date(Date.UTC(year, month - 1 + months, day))
+  const yyyy = shifted.getUTCFullYear()
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(shifted.getUTCDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
 }
 
 /** 기준일로부터 days일 뒤 (YYYY-MM-DD) */
 export function addDaysToDate(dateStr: string, days: number): string {
-  const date = new Date(`${dateStr.split('T')[0]}T12:00:00`)
-  date.setDate(date.getDate() + days)
-  return date.toISOString().split('T')[0]
+  return shiftDateKey(dateStr, days)
 }
 
 /** 두 날짜 사이 일수 (end - start). 잘못된 입력이면 null */
@@ -243,7 +243,7 @@ export function diffCalendarDays(
 
 /** 해당 월 1일 (YYYY-MM-01) */
 export function toMonthStartDate(dateStr?: string | null): string {
-  const base = dateStr?.split('T')[0] || new Date().toISOString().split('T')[0]
+  const base = dateStr?.split('T')[0] || getKstDateKey()
   const [year, month] = base.split('-')
   if (!year || !month) return base
   return `${year}-${month}-01`
@@ -323,7 +323,7 @@ export function isSessionPackageExpired(pkg: {
   if (isSessionPackagePaused(pkg)) return false
   if (!pkg.is_active) return true
   if (pkg.expires_at) {
-    const today = new Date().toISOString().split('T')[0]
+    const today = getKstDateKey()
     if (pkg.expires_at.split('T')[0] < today) return true
   }
   if (!isMonthlyPlanPackage(pkg.note) && pkg.remaining_sessions <= 0) return true
@@ -374,7 +374,7 @@ export function formatPackageRemainingDisplay(
 ): string {
   if (isMonthlyPlanPackage(note)) {
     if (pausedAt?.trim()) {
-      const pauseDays = diffCalendarDays(pausedAt, new Date().toISOString().split('T')[0])
+      const pauseDays = diffCalendarDays(pausedAt, getKstDateKey())
       const pauseLabel =
         pauseDays != null && pauseDays >= 0 ? `${pauseDays}일째` : '중'
       return `일시정지 ${pauseLabel}`
@@ -469,7 +469,7 @@ export function isPackageUsableForLesson(pkg: {
   if (!pkg.is_active) return false
   if (isSessionPackagePaused(pkg)) return false
   if (pkg.expires_at) {
-    const today = new Date().toISOString().split('T')[0]
+    const today = getKstDateKey()
     if (pkg.expires_at.split('T')[0] < today) return false
   }
   if (isMonthlyPlanPackage(pkg.note)) return true
@@ -508,7 +508,7 @@ export function getDaysUntilExpiry(
 ): number | null {
   if (!expiresAt) return null
   const expiryDate = expiresAt.split('T')[0]
-  const todayDate = today.toISOString().split('T')[0]
+  const todayDate = getKstDateKey(today)
   return differenceInCalendarDays(parseISO(expiryDate), parseISO(todayDate))
 }
 

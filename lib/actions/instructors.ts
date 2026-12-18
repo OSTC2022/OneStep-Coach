@@ -352,11 +352,11 @@ export async function getInstructorForCurrentUser(): Promise<Instructor | null> 
     .eq('id', authUser.id)
     .single()
 
-  if (profile?.role === 'instructor' && profile.full_name) {
+  if (profile?.full_name?.trim()) {
     const { data: byName } = await supabase
       .from('instructors')
       .select(INSTRUCTOR_LIST_SELECT)
-      .eq('name', profile.full_name)
+      .eq('name', profile.full_name.trim())
       .eq('is_active', true)
       .maybeSingle()
 

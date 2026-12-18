@@ -1,6 +1,5 @@
 'use server'
 
-import { format } from 'date-fns'
 import { revalidatePath } from 'next/cache'
 import { requireRole } from '@/lib/actions/auth'
 import { canAddBodyRecordFor } from '@/lib/auth/member-access'
@@ -27,8 +26,13 @@ import {
   SLEEP_HOUR_CHOICES,
 } from '@/lib/member-body-wellness'
 import { isBootstrapBodyRecord } from '@/lib/member-body-record-utils'
-import { calculateWeightDeltaKg, calculateHeightDeltaFromRecords } from '@/lib/member-weight-delta'
+import {
+  calculateWeightDeltaKg,
+  calculateHeightDeltaFromRecords,
+  type WeightRecordPoint,
+} from '@/lib/member-weight-delta'
 import { calculateMemberBmi, roundBodyMetric } from '@/lib/member-utils'
+import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 
@@ -710,7 +714,7 @@ export async function addMemberBodyRecord(
     return { error: '체중을 올바르게 입력해주세요.' }
   }
 
-  const recordedAt = options?.recordedAt ?? format(new Date(), 'yyyy-MM-dd')
+  const recordedAt = options?.recordedAt ?? getKstDateKey()
   const supabase = await memberBodyWriteClient()
 
   const existingLookup = await supabase
@@ -844,6 +848,7 @@ export async function addMemberBodyRecord(
     revalidatePath(`/dashboard/members/${memberId}/weight`)
     revalidatePath('/dashboard/members')
     revalidatePath('/dashboard/my')
+    revalidatePath('/dashboard/running-portal')
     revalidatePath('/dashboard/lesson-status')
   }
 
@@ -1198,5 +1203,136 @@ export async function deleteMemberBodyRecord(
   revalidatePath('/dashboard/lesson-status')
 
   return {}
+}
+
+export type RunningPortalWeightPoint = {
+  date: string
+  weightKg: number
+}
+
+export type RunningPortalWeightBoard = {
+  recordsReady: boolean
+  targetReady: boolean
+  latestWeightKg: number | null
+  todayWeightKg: number | null
+  targetWeightKg: number | null
+  points: RunningPortalWeightPoint[]
+}
+
+function isMissingTargetWeightColumn(message: string | undefined) {
+  if (!message) return false
+  return message.toLowerCase().includes('target_weight_kg')
+}
+
+/** 러닝 포털 체중관리 — 최근 체중과 목표 체중 */
+export async function getRunningPortalWeightBoard(
+  memberId: string,
+): Promise<RunningPortalWeightBoard | null> {
+  const allowed = await canAddBodyRecordFor(memberId)
+  if (!allowed) return null
+
+  const supabase = await memberBodyWriteClient()
+  const [{ data: rows, error: recordError }, memberResult] = await Promise.all([
+    supabase
+      .from('member_body_records')
+      .select('recorded_at, weight_kg')
+      .eq('member_id', memberId)
+      .order('recorded_at', { ascending: false })
+      .limit(14),
+    supabase.from('members').select('target_weight_kg, weight_kg').eq('id', memberId).maybeSingle(),
+  ])
+
+  let profileWeightRaw: unknown = memberResult.data?.weight_kg
+  let targetRaw: unknown = memberResult.data?.target_weight_kg
+  let targetError = memberResult.error
+  let targetReady = !(targetError && isMissingTargetWeightColumn(targetError.message))
+
+  if (targetError && !targetReady) {
+    const fallback = await supabase
+      .from('members')
+      .select('weight_kg')
+      .eq('id', memberId)
+      .maybeSingle()
+    profileWeightRaw = fallback.data?.weight_kg
+    targetRaw = null
+    if (fallback.error) {
+      console.error('getRunningPortalWeightBoard profile:', fallback.error)
+    }
+  } else if (targetError) {
+    console.error('getRunningPortalWeightBoard target:', targetError)
+    targetReady = true
+    targetRaw = null
+  }
+
+  const recordsReady = !(
+    recordError &&
+    isMissingBodyRecordsTable(recordError.message, recordError.code)
+  )
+  if (recordError && recordsReady) {
+    console.error('getRunningPortalWeightBoard records:', recordError)
+  }
+
+  const points = recordsReady
+    ? [...(rows ?? [])]
+        .map((row) => ({
+          date: String(row.recorded_at).slice(0, 10),
+          weightKg: Number(row.weight_kg),
+        }))
+        .filter((point) => point.date && Number.isFinite(point.weightKg) && point.weightKg > 0)
+        .reverse()
+    : []
+
+  const profileWeight = roundBodyMetric(profileWeightRaw as number | string | null)
+  const latestWeightKg = points.at(-1)?.weightKg ?? profileWeight
+  const today = getKstDateKey()
+  const todayPoint = points.find((point) => point.date === today)
+  const targetWeightKg = targetReady ? roundBodyMetric(targetRaw as number | string | null) : null
+
+  return {
+    recordsReady,
+    targetReady,
+    latestWeightKg,
+    todayWeightKg: todayPoint?.weightKg ?? null,
+    targetWeightKg,
+    points,
+  }
+}
+
+export async function saveMemberTargetWeight(
+  memberId: string,
+  targetKg: number | null,
+): Promise<{ error?: string; migrationHint?: string; targetWeightKg?: number | null }> {
+  const allowed = await canAddBodyRecordFor(memberId)
+  if (!allowed) return { error: '권한이 없습니다.' }
+
+  let targetWeightKg: number | null = null
+  if (targetKg != null) {
+    const rounded = roundBodyMetric(targetKg)
+    if (rounded == null || rounded < 35 || rounded > 150) {
+      return { error: '목표 체중은 35–150kg로 입력해 주세요.' }
+    }
+    targetWeightKg = rounded
+  }
+
+  const supabase = await memberBodyWriteClient()
+  const { error } = await supabase
+    .from('members')
+    .update({ target_weight_kg: targetWeightKg })
+    .eq('id', memberId)
+
+  if (error) {
+    if (isMissingTargetWeightColumn(error.message)) {
+      return {
+        error: '목표 체중 설정이 아직 준비되지 않았습니다.',
+        migrationHint: 'supabase/add-member-target-weight.sql',
+      }
+    }
+    return { error: '목표 체중을 저장하지 못했습니다.' }
+  }
+
+  revalidatePath('/dashboard/my')
+  revalidatePath('/dashboard/running-portal')
+  revalidatePath(`/dashboard/members/${memberId}`)
+  return { targetWeightKg }
 }
 

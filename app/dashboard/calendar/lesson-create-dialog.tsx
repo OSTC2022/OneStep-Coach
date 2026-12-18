@@ -75,7 +75,7 @@ import { MemberSearchSelect } from '@/components/members/member-search-select'
 import { searchMembersForPicker } from '@/lib/actions/members'
 import { getMemberSessionPackagesForLessonPicker } from '@/lib/actions/sessions'
 import { pickSessionPackageIdForDeduction } from '@/lib/session-package-deduction'
-import { formatPackagePlanLabel } from '@/lib/session-package-utils'
+import { formatPackagePlanLabel, isMonthlyPlanPackage } from '@/lib/session-package-utils'
 import {
   Dialog,
   DialogContent,
@@ -280,7 +280,12 @@ export function LessonCreateDialog({
   const [date, setDate] = useState('')
   const [isAddingToSlot, setIsAddingToSlot] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const submittingRef = useRef(false)
   const [isDeleting, setIsDeleting] = useState(false)
+
+  useEffect(() => {
+    if (!isLoading) submittingRef.current = false
+  }, [isLoading])
   const [recurrencePattern, setRecurrencePattern] =
     useState<LessonRecurrencePattern>('none')
   const [recurrenceEndDate, setRecurrenceEndDate] = useState('')
@@ -440,12 +445,22 @@ export function LessonCreateDialog({
           : null
 
   const linkedMemberId = memberId || getLessonMemberId(lesson)
+  const selectablePackages = useMemo(
+    () =>
+      memberPackages.filter(
+        (pkg) =>
+          pkg.remaining_sessions > 0 ||
+          isMonthlyPlanPackage(pkg.note) ||
+          pkg.id === sessionPackageId,
+      ),
+    [memberPackages, sessionPackageId],
+  )
   const sessionPackagePayload = useMemo(() => {
     if (!linkedMemberId) return undefined
     if (sessionPackageId) return sessionPackageId
-    const picked = pickSessionPackageIdForDeduction(memberPackages)
+    const picked = pickSessionPackageIdForDeduction(selectablePackages)
     return picked ?? undefined
-  }, [linkedMemberId, sessionPackageId, memberPackages])
+  }, [linkedMemberId, sessionPackageId, selectablePackages])
   const linkedMemberLabel = useMemo(() => {
     if (lesson) return getLessonCalendarLabel(lesson)
     if (memberId) {
@@ -735,7 +750,7 @@ export function LessonCreateDialog({
   })
 
   useEffect(() => {
-    if (!open || !linkedMemberId || memberPackages.length === 0) return
+    if (!open || !linkedMemberId || selectablePackages.length === 0) return
 
     const memberChanged = prevPackageSyncRef.current.memberId !== linkedMemberId
     const instructorChanged =
@@ -749,12 +764,12 @@ export function LessonCreateDialog({
 
     // 이미 선택된 수업권이 목록에 있으면 유지 (수정 시 덮어쓰기 방지)
     setSessionPackageId((current) => {
-      if (current && memberPackages.some((pkg) => pkg.id === current)) {
+      if (current && selectablePackages.some((pkg) => pkg.id === current)) {
         return current
       }
-      return pickSessionPackageIdForDeduction(memberPackages) ?? ''
+      return pickSessionPackageIdForDeduction(selectablePackages) ?? ''
     })
-  }, [open, linkedMemberId, instructorId, memberPackages])
+  }, [open, linkedMemberId, instructorId, selectablePackages])
 
   useEffect(() => {
     if (!open || !useAnchoredPopup) return
@@ -799,7 +814,9 @@ export function LessonCreateDialog({
   }
 
   function handleOpenChange(next: boolean) {
+    if (!next && (isLoading || isDeleting)) return
     if (!next) {
+      submittingRef.current = false
       initKeyRef.current = null
       setMemberId('')
       setEntryText('')
@@ -1268,12 +1285,14 @@ export function LessonCreateDialog({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (submittingRef.current || isLoading) return
     const trimmedCalendar = calendarDisplayText.trim()
     if (!date) {
       toast.error('날짜를 선택해주세요.')
       return
     }
 
+    submittingRef.current = true
     setIsLoading(true)
 
     const submitMemberId = await resolveSubmitMemberId(memberId)
@@ -1576,7 +1595,7 @@ export function LessonCreateDialog({
             onValueChange={(value) =>
               setSessionPackageId(value === 'auto' ? '' : value)
             }
-            disabled={!packagesLoading && memberPackages.length === 0}
+            disabled={!packagesLoading && selectablePackages.length === 0}
           >
             <SelectTrigger
               id="lesson-session-package"
@@ -1590,7 +1609,7 @@ export function LessonCreateDialog({
                 placeholder={
                   packagesLoading
                     ? '수업권 불러오는 중…'
-                    : memberPackages.length === 0
+                    : selectablePackages.length === 0
                       ? '등록된 수업권 없음'
                       : '수업권 선택'
                 }
@@ -1598,17 +1617,17 @@ export function LessonCreateDialog({
             </SelectTrigger>
             <SelectContent>
               {sessionPackageId &&
-              !memberPackages.some((pkg) => pkg.id === sessionPackageId) ? (
+              !selectablePackages.some((pkg) => pkg.id === sessionPackageId) ? (
                 <SelectItem value={sessionPackageId}>
                   {packagesLoading ? '연결된 수업권 불러오는 중…' : '연결된 수업권'}
                 </SelectItem>
               ) : null}
-              {packagesLoading && memberPackages.length === 0 && !sessionPackageId ? (
+              {packagesLoading && selectablePackages.length === 0 && !sessionPackageId ? (
                 <SelectItem value="__loading" disabled>
                   불러오는 중…
                 </SelectItem>
               ) : null}
-              {memberPackages.map((pkg) => (
+              {selectablePackages.map((pkg) => (
                 <SelectItem key={pkg.id} value={pkg.id}>
                   {formatPackagePlanLabel(pkg.total_sessions, pkg.note)} · 잔여{' '}
                   {pkg.remaining_sessions}회
@@ -1741,7 +1760,7 @@ export function LessonCreateDialog({
         variant="outline"
         size="sm"
         className="h-7 flex-1 text-xs sm:h-8"
-        disabled={isDeleting}
+        disabled={isLoading || isDeleting}
         onClick={() => handleOpenChange(false)}
       >
         취소
@@ -1790,7 +1809,7 @@ export function LessonCreateDialog({
           <Button
             type="button"
             variant="outline"
-            disabled={isDeleting}
+            disabled={isLoading || isDeleting}
             onClick={() => handleOpenChange(false)}
           >
             취소
@@ -1993,6 +2012,7 @@ export function LessonCreateDialog({
               variant="ghost"
               size="icon"
               className="h-6 w-6 sm:h-7 sm:w-7"
+              disabled={isLoading || isDeleting}
               onClick={() => handleOpenChange(false)}
             >
               <X className="h-3.5 w-3.5" />

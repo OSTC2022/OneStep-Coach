@@ -1,7 +1,8 @@
 import 'server-only'
 
-import { format, subMonths } from 'date-fns'
 import { unstable_cache } from 'next/cache'
+import { getKstDateKey } from '@/lib/member-backup/kst-date'
+import { shiftKstDateKeyMonths } from '@/lib/running-league/month-range'
 import { getCenterSettingsCached } from '@/lib/data/center-settings-read'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
@@ -66,7 +67,7 @@ async function rankingLeagueClient() {
 }
 
 function mileageRankingQueryStart(reference = new Date()): string {
-  return format(subMonths(reference, MILEAGE_RANKING_LOOKBACK_MONTHS - 1), 'yyyy-MM-dd')
+  return shiftKstDateKeyMonths(getKstDateKey(reference), -(MILEAGE_RANKING_LOOKBACK_MONTHS - 1))
 }
 
 function emptyRankingsSnapshot(

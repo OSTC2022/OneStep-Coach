@@ -22,7 +22,6 @@ import {
 import {
   screenshotApiErrorMessage,
 } from '@/lib/running-league/screenshot-analysis-errors'
-import type { RunningScreenshotExtraction } from '@/lib/running-league/screenshot-extraction'
 import { MILEAGE_SCORE_CAP_KM, mileageScoreFromKm } from '@/lib/running-league/scoring'
 import type { RunningLeagueMileageLog, RunningLeagueParticipant } from '@/lib/types'
 import {
@@ -39,6 +38,19 @@ import { KoreanDatePicker } from '@/components/ui/korean-date-picker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { getKstDateKey } from '@/lib/member-backup/kst-date'
+import { useRunningStoryCard } from '@/components/dashboard/running-story-card-context'
+import { notifyRunningBadgesRefresh } from '@/components/dashboard/running-badge-shelf'
+import { OFFLINE_CLASS_ATTENDANCE_NOTE } from '@/lib/running-league/attendance-king'
+import { getMemberShoeBoard } from '@/lib/actions/member-shoes'
+import type { MemberShoeView } from '@/lib/member-shoes/mileage'
+import {
+  changeLogShoe,
+  MEMBER_SHOES_REFRESH_EVENT,
+  MileageShoeBulkBar,
+  notifyMemberShoesRefresh,
+  ShoeAssignSelect,
+} from '@/components/dashboard/mileage-shoe-controls'
 import { cn } from '@/lib/utils'
 
 type MemberMileageLogCardProps = {
@@ -106,6 +118,7 @@ type MileageFormState = {
   imageHash: string
   extractionConfidence: number | null
   extractionRawJson: Record<string, unknown> | null
+  shoeId: string
 }
 
 function initialFormState(): MileageFormState {
@@ -113,7 +126,7 @@ function initialFormState(): MileageFormState {
     distanceKm: '',
     duration: '',
     pace: '',
-    loggedAt: new Date().toISOString().slice(0, 10),
+    loggedAt: getKstDateKey(),
     activityTime: '',
     heartRate: '',
     calories: '',
@@ -121,6 +134,7 @@ function initialFormState(): MileageFormState {
     imageHash: '',
     extractionConfidence: null,
     extractionRawJson: null,
+    shoeId: '',
   }
 }
 
@@ -265,6 +279,7 @@ function logToForm(log: RunningLeagueMileageLog): MileageFormState {
     imageHash: log.image_hash ?? '',
     extractionConfidence: log.extraction_confidence ?? null,
     extractionRawJson: log.extraction_raw_json ?? null,
+    shoeId: log.shoe_id ?? '',
   }
 }
 
@@ -276,6 +291,13 @@ function MileageLogList({
   onEdit,
   onDelete,
   deleting,
+  shoes,
+  shoesReady,
+  readOnly,
+  memberId,
+  checkedIds,
+  onToggleCheck,
+  onShoeChanged,
 }: {
   logs: RunningLeagueMileageLog[]
   selectedLogId: string | null
@@ -284,7 +306,16 @@ function MileageLogList({
   onEdit: (log: RunningLeagueMileageLog) => void
   onDelete: (log: RunningLeagueMileageLog) => void
   deleting?: boolean
+  shoes: MemberShoeView[]
+  shoesReady?: boolean
+  readOnly?: boolean
+  memberId?: string | null
+  checkedIds: string[]
+  onToggleCheck: (id: string) => void
+  onShoeChanged: () => void
 }) {
+  const story = useRunningStoryCard()
+  const [shoeBusyId, setShoeBusyId] = useState<string | null>(null)
   if (logs.length === 0) {
     return (
       <p className="rounded-lg border border-dashed border-border/60 px-3 py-2.5 text-xs text-muted-foreground">
@@ -293,11 +324,25 @@ function MileageLogList({
     )
   }
 
+  const selectableIds = logs
+    .filter((log) => (log.notes ?? '').trim() !== OFFLINE_CLASS_ATTENDANCE_NOTE)
+    .map((log) => log.id)
+
   return (
-    <ul className="max-h-44 space-y-1 overflow-y-auto">
+    <div className="space-y-2">
+      {!readOnly ? (
+        <MileageShoeBulkBar
+          shoes={shoes}
+          selectedIds={checkedIds.filter((id) => selectableIds.includes(id))}
+          memberId={memberId}
+          onDone={onShoeChanged}
+        />
+      ) : null}
+    <ul className="max-h-80 space-y-1 overflow-y-auto">
       {logs.map((log) => {
         const selected = selectedLogId === log.id
         const editing = editingLogId === log.id
+        const attendance = (log.notes ?? '').trim() === OFFLINE_CLASS_ATTENDANCE_NOTE
         return (
           <li key={log.id}>
             <div
@@ -308,6 +353,15 @@ function MileageLogList({
                   : 'border-border/60 bg-background/40',
               )}
             >
+              {!readOnly && !attendance ? (
+                <input
+                  type="checkbox"
+                  checked={checkedIds.includes(log.id)}
+                  onChange={() => onToggleCheck(log.id)}
+                  aria-label="기록 선택"
+                  className="ml-1 size-3.5 shrink-0 accent-[#A3E635]"
+                />
+              ) : null}
               <button
                 type="button"
                 onClick={() => onSelect(log.id)}
@@ -319,6 +373,27 @@ function MileageLogList({
                 </span>
                 <span className="text-[10px] text-muted-foreground">{mileageSourceLabel(log.source)}</span>
               </button>
+              {!attendance && shoesReady ? (
+                readOnly ? (
+                  <span className="max-w-[5.5rem] truncate px-1 text-[10px] text-muted-foreground">
+                    {shoes.find((shoe) => shoe.id === log.shoe_id)?.name ?? '미지정'}
+                  </span>
+                ) : (
+                  <ShoeAssignSelect
+                    shoes={shoes}
+                    value={log.shoe_id ?? null}
+                    disabled={shoeBusyId === log.id}
+                    className="max-w-[7.5rem]"
+                    onChange={(shoeId) => {
+                      setShoeBusyId(log.id)
+                      void changeLogShoe({ memberId, logId: log.id, shoeId }).then((board) => {
+                        setShoeBusyId(null)
+                        if (board) onShoeChanged()
+                      })
+                    }}
+                  />
+                )
+              ) : null}
               <Button
                 type="button"
                 size="icon"
@@ -341,6 +416,25 @@ function MileageLogList({
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
             </div>
+            {story && (log.notes ?? '').trim() !== OFFLINE_CLASS_ATTENDANCE_NOTE ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mt-1 h-7 w-full text-[11px] text-primary"
+                onClick={() =>
+                  story.openRunStory({
+                    distanceKm: Number(log.distance_km),
+                    pace: log.pace ?? null,
+                    duration: log.duration ?? null,
+                    heartRate: log.heart_rate ?? null,
+                    dateKey: String(log.logged_at).slice(0, 10),
+                  })
+                }
+              >
+                스토리 카드 만들기
+              </Button>
+            ) : null}
             {selected ? (
               <div className="mt-1 space-y-0.5 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-2 text-[11px] text-muted-foreground">
                 <p>
@@ -371,6 +465,7 @@ function MileageLogList({
         )
       })}
     </ul>
+    </div>
   )
 }
 
@@ -430,6 +525,10 @@ export function MemberMileageLogCard({
   const [deleteTarget, setDeleteTarget] = useState<RunningLeagueMileageLog | null>(null)
   const [editingLogId, setEditingLogId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [shoes, setShoes] = useState<MemberShoeView[]>([])
+  const [shoesReady, setShoesReady] = useState(false)
+  const [shoePicked, setShoePicked] = useState(false)
+  const [checkedLogIds, setCheckedLogIds] = useState<string[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const screenshotFileRef = useRef<File | null>(null)
   const analysisGenerationRef = useRef(0)
@@ -441,6 +540,30 @@ export function MemberMileageLogCard({
   useEffect(() => {
     preloadScreenshotOcrWorker()
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const load = () => {
+      void getMemberShoeBoard(participant?.member_id).then((board) => {
+        if (cancelled || !board) return
+        setShoesReady(board.tableReady)
+        setShoes(board.shoes)
+      })
+    }
+    load()
+    window.addEventListener(MEMBER_SHOES_REFRESH_EVENT, load)
+    return () => {
+      cancelled = true
+      window.removeEventListener(MEMBER_SHOES_REFRESH_EVENT, load)
+    }
+  }, [participant?.member_id])
+
+  useEffect(() => {
+    if (editingLogId || shoePicked) return
+    const defaultShoe = shoes.find((shoe) => shoe.is_default && !shoe.is_retired)
+    if (!defaultShoe) return
+    setForm((current) => (current.shoeId ? current : { ...current, shoeId: defaultShoe.id }))
+  }, [editingLogId, shoePicked, shoes])
 
   useEffect(() => {
     return () => {
@@ -457,6 +580,7 @@ export function MemberMileageLogCard({
     setAnalysisStatus('idle')
     setAnalysisMessage(null)
     setFieldHints(EMPTY_FIELD_HINTS)
+    setShoePicked(false)
   }
 
   useEffect(() => {
@@ -492,6 +616,7 @@ export function MemberMileageLogCard({
     source: screenshotFileRef.current ? ('import' as const) : ('manual' as const),
     notes: screenshotFileRef.current ? '러닝 앱 스크린샷 인식' : '',
     skip_duplicate_check: skipDuplicateCheck,
+    shoe_id: shoePicked || editingLogId ? form.shoeId || null : undefined,
   })
 
   const closeForm = () => {
@@ -530,6 +655,8 @@ export function MemberMileageLogCard({
       toast.success(
         editingLogId ? '기록이 수정되었습니다.' : `${parsedDistance}km 기록이 저장되었습니다.`,
       )
+      notifyRunningBadgesRefresh()
+      notifyMemberShoesRefresh()
       onSaved?.()
       closeForm()
       void router.refresh()
@@ -544,6 +671,7 @@ export function MemberMileageLogCard({
   const handleEditLog = (log: RunningLeagueMileageLog) => {
     setEditingLogId(log.id)
     setForm(logToForm(log))
+    setShoePicked(true)
     setOpen(true)
     setSelectedLogId(log.id)
     setAnalysisStatus('idle')
@@ -571,12 +699,14 @@ export function MemberMileageLogCard({
     }
 
     toast.success('기록이 삭제되었습니다.')
+    notifyMemberShoesRefresh()
     if (editingLogId === deleteTarget.id) {
       resetForm()
       setOpen(false)
     }
     setDeleteTarget(null)
     setSelectedLogId(null)
+    setCheckedLogIds((current) => current.filter((id) => id !== deleteTarget.id))
     router.refresh()
   }
 
@@ -792,6 +922,20 @@ export function MemberMileageLogCard({
                 onEdit={handleEditLog}
                 onDelete={handleDeleteLog}
                 deleting={deleting}
+                shoes={shoes}
+                shoesReady={shoesReady}
+                readOnly={readOnly || !shoesReady}
+                memberId={participant?.member_id}
+                checkedIds={checkedLogIds}
+                onToggleCheck={(id) =>
+                  setCheckedLogIds((current) =>
+                    current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+                  )
+                }
+                onShoeChanged={() => {
+                  setCheckedLogIds([])
+                  router.refresh()
+                }}
               />
             ) : null}
           </div>
@@ -924,6 +1068,21 @@ export function MemberMileageLogCard({
                   />
                 </div>
 
+                {shoesReady ? (
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">러닝화</Label>
+                    <ShoeAssignSelect
+                      shoes={shoes}
+                      value={form.shoeId || null}
+                      className="h-9 max-w-none w-full"
+                      onChange={(shoeId) => {
+                        setShoePicked(true)
+                        updateForm({ shoeId: shoeId ?? '' })
+                      }}
+                    />
+                  </div>
+                ) : null}
+
                 <div className="space-y-1.5">
                   <Button
                     type="button"
@@ -944,6 +1103,20 @@ export function MemberMileageLogCard({
                       onEdit={handleEditLog}
                       onDelete={handleDeleteLog}
                       deleting={deleting}
+                      shoes={shoes}
+                      shoesReady={shoesReady}
+                      readOnly={readOnly || !shoesReady}
+                      memberId={participant?.member_id}
+                      checkedIds={checkedLogIds}
+                      onToggleCheck={(id) =>
+                        setCheckedLogIds((current) =>
+                          current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+                        )
+                      }
+                      onShoeChanged={() => {
+                        setCheckedLogIds([])
+                        router.refresh()
+                      }}
                     />
                   ) : null}
                 </div>

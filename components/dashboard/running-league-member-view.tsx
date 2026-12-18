@@ -23,6 +23,7 @@ import { RecordMeasurementPanel } from '@/components/running-league/record-measu
 import { RunningLeagueLeaderboard } from '@/components/running-league/running-league-leaderboard'
 import { Button } from '@/components/ui/button'
 import { saveDailyRecovery } from '@/lib/actions/running-league'
+import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import { RUNNING_LEAGUE_STATUS_LABELS } from '@/lib/running-league/constants'
 import {
   buildMemberGrowthSnapshot,
@@ -406,7 +407,7 @@ function MemberRecoveryCard({
   readOnly?: boolean
 }) {
   const router = useRouter()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = getKstDateKey()
 
   return (
     <Card id="member-recovery">

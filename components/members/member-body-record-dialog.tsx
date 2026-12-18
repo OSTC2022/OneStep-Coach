@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { format } from 'date-fns'
+import { getKstDateKey } from '@/lib/date'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { addMemberBodyRecord } from '@/lib/actions/member-body-records'
@@ -66,7 +66,7 @@ export function MemberBodyRecordDialog({
     if (!open) return
     setFormValues(
       createEmptyBodyRecordFormValues({
-        date: defaultDate ?? format(new Date(), 'yyyy-MM-dd'),
+        date: defaultDate ?? getKstDateKey(),
         height: formatBodyMetric(baselineHeightCm),
         weight: formatBodyMetric(defaultWeightKg),
       }),

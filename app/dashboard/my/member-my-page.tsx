@@ -2,6 +2,7 @@
 
 import {
   Children,
+  Suspense,
   type ReactNode,
   useEffect,
   useMemo,
@@ -31,8 +32,19 @@ import {
   MemberRunningLeagueTrainingSchedule,
 } from '@/components/dashboard/member-running-league-training-schedule'
 import { MemberMarathonSchedule } from '@/components/dashboard/member-marathon-schedule'
-import { CarbCalculator } from '@/components/carb-calculator/carb-calculator'
+import { RunningBadgeShelfSection } from '@/components/dashboard/running-badge-shelf'
+import { MemberRunningShoesSection } from '@/components/dashboard/member-running-shoes-section'
+import { RunningStoryCardProvider } from '@/components/dashboard/running-story-card-context'
+import { FeaturedRunningBadgeMark, FeaturedRunningBadgeProvider } from '@/components/dashboard/featured-running-badge'
+import { RunningPortalWeightPanel } from '@/components/dashboard/running-portal-weight-panel'
 import { MemberEventBoard } from '@/components/dashboard/member-event-board'
+import { MemberMileageLogCard } from '@/components/dashboard/member-mileage-log-card'
+import { MonthlyRunningRecapButton } from '@/components/dashboard/monthly-running-recap-dialog'
+import { TeamBattlePanel } from '@/components/dashboard/team-battle-panel'
+import {
+  RunningPortalSegmentTabs,
+  useRunningPortalTab,
+} from '@/components/dashboard/running-portal-segment-tabs'
 import type { MemberRunningLeagueHome } from '@/lib/actions/running-league'
 import type { AdultRunningPortalDisplaySettings } from '@/lib/actions/adult-running-portal-settings'
 import type { CenterRunningTrainingScheduleBundle } from '@/lib/actions/center-running-training-schedule'
@@ -70,6 +82,10 @@ interface MemberMyPageProps {
   canExtendMonthlyPlan?: boolean
   /** 가민 연동 카드 (서버 슬롯) */
   garminConnectSlot?: ReactNode
+  /** 관리자 — 이겨라 팀전 설정 */
+  canManageTeamBattle?: boolean
+  /** home: 회원 홈. portal: 러닝 포털 4탭 */
+  surface?: 'home' | 'portal'
 }
 
 function formatSportProfile(member: Member): string | null {
@@ -171,6 +187,8 @@ export function MemberMyPage({
   canPinMarathonEvents = false,
   canExtendMonthlyPlan = false,
   garminConnectSlot,
+  canManageTeamBattle = false,
+  surface = 'portal',
 }: MemberMyPageProps) {
   const { member, summary, sessionStatus } = data
   const isAdultMember =
@@ -224,7 +242,8 @@ export function MemberMyPage({
         </div>
       ) : null}
 
-      {isAdultMember ? (
+      {isAdultMember && surface === 'portal' ? (
+        <RunningStoryCardProvider memberId={member.id} memberName={member.name}>
         <section className={cn(MEMBER_PORTAL_SHELL_CLASS, 'flex flex-col gap-2.5 sm:gap-4')}>
           <MemberPortalBrandHeader
             leagueLabel={portalDisplay?.leagueLabel}
@@ -243,10 +262,11 @@ export function MemberMyPage({
             }
           />
           {garminConnectSlot}
+          <MonthlyRunningRecapButton memberId={member.id} />
           <MemberPortalAccordionMenus
             trainingUpdateIds={trainingUpdateIds}
             hasNotice={Boolean(portalDisplay?.notice?.trim())}
-            hasMarathon={Boolean(marathonSchedule)}
+            hasMarathon={false}
             notice={
               <MemberPortalNoticePanel notice={portalDisplay?.notice} contentOnly />
             }
@@ -266,66 +286,39 @@ export function MemberMyPage({
                 trackPortalReads
               />
             }
-            marathon={
-              marathonSchedule ? (
-                <MemberMarathonSchedule
-                  bundle={marathonSchedule}
-                  canParticipate={!adminPreview}
-                  readOnly={adminPreview}
-                  embedded
-                  contentOnly
-                  showManageLink={showMarathonManageLink}
-                  canPinEvents={canPinMarathonEvents}
-                  canStaffAddParticipants={canPinMarathonEvents}
-                />
-              ) : null
-            }
             weight={
-              <CarbCalculator
-                embedded
+              <RunningPortalWeightPanel
                 memberId={member.id}
                 profileHeightCm={member.height_cm}
+                readOnly={adminPreview}
+                bodyHref={
+                  adminPreview ? `/dashboard/members/${member.id}/body` : '/dashboard/my/body'
+                }
               />
             }
             board={<MemberEventBoard />}
           />
-          {runningLeagueHome ? (
-            <MemberRunningLeagueRankings
-              pb5kLeaderboard={runningLeagueHome.pb5kLeaderboard}
-              pb10kLeaderboard={runningLeagueHome.pb10kLeaderboard}
-              pbHalfLeaderboard={runningLeagueHome.pbHalfLeaderboard}
-              pbFullLeaderboard={runningLeagueHome.pbFullLeaderboard}
-              mileageLeaderboard={runningLeagueHome.mileageLeaderboard}
-              scoreLeaderboard={runningLeagueHome.scoreLeaderboard}
-              rankingBundle={runningLeagueHome.rankingBundle}
-              participant={runningLeagueHome.participant}
-              pbRecords={runningLeagueHome.pbRecords}
-              mileageLogs={runningLeagueHome.mileageLogs}
-              tableReady={runningLeagueHome.tableReady}
-              readOnly={adminPreview}
-              rankingsError={runningLeagueHome.rankingsError}
-              highlightMemberId={member.id}
-              runningLeagueDetailHref={runningLeagueHref}
-              beatRivalMemberId={
-                portalDisplay?.beatRivalMemberId ?? runningLeagueHome.league?.beat_rival_member_id ?? null
-              }
-              portalLeagueLabel={portalDisplay?.leagueLabel}
-              portalTitle={portalDisplay?.portalTitle}
-              portalRankingReferenceDate={portalDisplay?.rankingReferenceDate ?? null}
-              portalRankingCycleStartDate={portalDisplay?.rankingCycleStartDate ?? null}
-              portalRankingCaption={portalDisplay?.rankingCaption ?? null}
-              portalHeaderStyle={portalDisplay?.headerStyle}
-              portalRankingCaptionStyle={portalDisplay?.rankingCaptionStyle}
-              showBrandHeader={false}
-              showPortalShell={false}
+          <Suspense fallback={<div className="h-12 animate-pulse rounded-2xl bg-muted/40" />}>
+            <AdultRunningPortalTabs
+              memberId={member.id}
+              adminPreview={adminPreview}
+              runningLeagueHome={runningLeagueHome}
+              runningLeagueHref={runningLeagueHref}
+              portalDisplay={portalDisplay}
+              canManageTeamBattle={canManageTeamBattle}
               canStaffManageAttendance={canStaffManageAttendance}
+              marathonSchedule={marathonSchedule}
+              showMarathonManageLink={showMarathonManageLink}
+              canPinMarathonEvents={canPinMarathonEvents}
             />
-          ) : null}
+          </Suspense>
         </section>
+        </RunningStoryCardProvider>
       ) : null}
 
-      {isAdultMember ? (
-        <section className="space-y-4 border-t border-border/40 pt-4 sm:space-y-5 sm:pt-6">
+      {isAdultMember && surface === 'home' ? (
+        <FeaturedRunningBadgeProvider>
+        <section className="space-y-4 sm:space-y-5">
           <div className="space-y-1">
             <h2 className="text-base font-semibold sm:text-lg">내 회원 정보</h2>
             <p className="text-xs text-muted-foreground sm:text-sm">
@@ -335,6 +328,7 @@ export function MemberMyPage({
 
           <MemberSummaryCardCarousel>
             <ProfileSummaryCard
+              memberId={member.id}
               name={member.name}
               sportProfile={sportProfile}
               school={member.school}
@@ -409,15 +403,16 @@ export function MemberMyPage({
                 </p>
               </div>
               <Button asChild className="min-h-11 w-full shrink-0 sm:w-auto">
-                <Link href={runningLeagueHref}>
-                  리그 보기
+                <Link href="/dashboard/running-portal">
+                  러닝포털 열기
                   <ChevronRight className="ml-1 h-4 w-4" />
                 </Link>
               </Button>
             </CardContent>
           </Card>
         </section>
-      ) : (
+        </FeaturedRunningBadgeProvider>
+      ) : isAdultMember ? null : (
         <>
           <Card className="border-primary/20 bg-primary/5">
             <CardContent className="p-4 sm:p-6">
@@ -524,6 +519,7 @@ export function MemberMyPage({
         </>
       )}
 
+      {!isAdultMember ? (
       <Card className="border-primary/15">
         <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="min-w-0 space-y-2">
@@ -564,6 +560,7 @@ export function MemberMyPage({
           </Button>
         </CardContent>
       </Card>
+      ) : null}
 
       {!isAdultMember ? (
       <Card className="border-border/70">
@@ -620,6 +617,119 @@ export function MemberMyPage({
       </Card>
       ) : null}
     </div>
+  )
+}
+
+function AdultRunningPortalTabs({
+  memberId,
+  adminPreview,
+  runningLeagueHome,
+  runningLeagueHref,
+  portalDisplay,
+  canManageTeamBattle,
+  canStaffManageAttendance,
+  marathonSchedule,
+  showMarathonManageLink,
+  canPinMarathonEvents,
+}: {
+  memberId: string
+  adminPreview: boolean
+  runningLeagueHome?: MemberRunningLeagueHome | null
+  runningLeagueHref: string
+  portalDisplay?: AdultRunningPortalDisplaySettings | null
+  canManageTeamBattle: boolean
+  canStaffManageAttendance: boolean
+  marathonSchedule: CenterMarathonScheduleBundle | null
+  showMarathonManageLink: boolean
+  canPinMarathonEvents: boolean
+}) {
+  const { tab, setTab } = useRunningPortalTab()
+
+  return (
+    <>
+      <RunningPortalSegmentTabs tab={tab} onTabChange={setTab} />
+      {tab === 'ranking' ? (
+        <div className="flex flex-col gap-2.5 sm:gap-4">
+          {runningLeagueHome ? (
+            <MemberRunningLeagueRankings
+              pb5kLeaderboard={runningLeagueHome.pb5kLeaderboard}
+              pb10kLeaderboard={runningLeagueHome.pb10kLeaderboard}
+              pbHalfLeaderboard={runningLeagueHome.pbHalfLeaderboard}
+              pbFullLeaderboard={runningLeagueHome.pbFullLeaderboard}
+              mileageLeaderboard={runningLeagueHome.mileageLeaderboard}
+              scoreLeaderboard={runningLeagueHome.scoreLeaderboard}
+              rankingBundle={runningLeagueHome.rankingBundle}
+              participant={runningLeagueHome.participant}
+              pbRecords={runningLeagueHome.pbRecords}
+              mileageLogs={runningLeagueHome.mileageLogs}
+              tableReady={runningLeagueHome.tableReady}
+              readOnly={adminPreview}
+              rankingsError={runningLeagueHome.rankingsError}
+              highlightMemberId={memberId}
+              runningLeagueDetailHref={runningLeagueHref}
+              beatRivalMemberId={
+                portalDisplay?.beatRivalMemberId ??
+                runningLeagueHome.league?.beat_rival_member_id ??
+                null
+              }
+              portalLeagueLabel={portalDisplay?.leagueLabel}
+              portalTitle={portalDisplay?.portalTitle}
+              portalRankingReferenceDate={portalDisplay?.rankingReferenceDate ?? null}
+              portalRankingCycleStartDate={portalDisplay?.rankingCycleStartDate ?? null}
+              portalRankingCaption={portalDisplay?.rankingCaption ?? null}
+              portalHeaderStyle={portalDisplay?.headerStyle}
+              portalRankingCaptionStyle={portalDisplay?.rankingCaptionStyle}
+              canManageTeamBattle={canManageTeamBattle}
+              hideTeamBattle
+              showBrandHeader={false}
+              showPortalShell={false}
+              canStaffManageAttendance={canStaffManageAttendance}
+            />
+          ) : null}
+          {runningLeagueHome && !adminPreview ? (
+            <MemberMileageLogCard
+              participant={runningLeagueHome.participant}
+              mileageLogs={runningLeagueHome.mileageLogs}
+              tableReady={runningLeagueHome.tableReady}
+              variant="embedded"
+              portalRecordReady={runningLeagueHome.tableReady}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      {tab === 'battle' ? (
+        <div className="overflow-hidden rounded-xl border border-lime-400/30 bg-zinc-950/90">
+          <TeamBattlePanel
+            highlightMemberId={memberId}
+            canManage={canManageTeamBattle}
+          />
+        </div>
+      ) : null}
+      {tab === 'gear' ? (
+        <div className="flex flex-col gap-2.5 sm:gap-4">
+          <RunningBadgeShelfSection memberId={memberId} celebrate={!adminPreview} />
+          <MemberRunningShoesSection memberId={memberId} readOnly={adminPreview} />
+        </div>
+      ) : null}
+      {tab === 'races' ? (
+        marathonSchedule ? (
+          <MemberMarathonSchedule
+            bundle={marathonSchedule}
+            canParticipate={!adminPreview}
+            readOnly={adminPreview}
+            embedded
+            contentOnly
+            showManageLink={showMarathonManageLink}
+            canPinEvents={canPinMarathonEvents}
+            canStaffAddParticipants={canPinMarathonEvents}
+          />
+        ) : (
+          <p className="rounded-xl border border-border/60 px-4 py-8 text-center text-sm text-muted-foreground">
+            등록된 대회 일정이 없습니다.
+          </p>
+        )
+      ) : null}
+    </>
   )
 }
 
@@ -701,6 +811,7 @@ function MemberSummaryCardCarousel({ children }: { children: ReactNode }) {
 }
 
 function ProfileSummaryCard({
+  memberId,
   name,
   sportProfile,
   school,
@@ -708,6 +819,7 @@ function ProfileSummaryCard({
   compact = false,
   className,
 }: {
+  memberId: string
   name: string
   sportProfile: string | null
   school?: string | null
@@ -744,11 +856,12 @@ function ProfileSummaryCard({
         </p>
         <p
           className={cn(
-            'flex items-center truncate font-bold leading-none',
+            'flex items-center gap-1.5 truncate font-bold leading-none',
             compact ? 'text-xl' : 'text-2xl md:text-[26px]',
           )}
         >
-          {name}
+          <span className="truncate">{name}</span>
+          <FeaturedRunningBadgeMark memberId={memberId} size={20} />
         </p>
         <p className="line-clamp-2 text-xs leading-snug text-muted-foreground md:text-[13px]">
           {metaLine}

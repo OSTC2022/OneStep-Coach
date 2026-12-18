@@ -1,10 +1,10 @@
-import { toDateKey } from '@/lib/calendar-utils'
+import { getKstDateKey } from '@/lib/date'
 
 export const LESSON_STATUS_DATE_COOKIE = 'lesson_status_date'
 
-/** 수업현황 메뉴 진입 — 항상 오늘 날짜 */
+/** 수업현황 메뉴 진입 — 항상 오늘 날짜(KST) */
 export function resolveLessonStatusEntryDate(): string {
-  return toDateKey(new Date())
+  return getKstDateKey()
 }
 
 export function setLessonStatusDateCookie(date: string) {

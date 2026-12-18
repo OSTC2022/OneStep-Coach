@@ -107,7 +107,7 @@ export function PortalAggregateGraphPanel({
       {mobileFilterSlot}
       <div className="space-y-2 p-2.5">
         <p className="text-center text-[11px] text-zinc-500">
-          전체 회원 그래프 · 랭킹에서 이름을 누르면 개인 그래프로 전환됩니다
+          전체 회원 그래프 · 랭킹에서 내 이름을 누르면 개인 그래프로 전환됩니다
         </p>
         <MemberRankingCharts
           key={`aggregate-${rankingView}-${pbDistance}-${genderFilter}`}

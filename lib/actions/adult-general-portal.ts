@@ -1,6 +1,6 @@
 'use server'
 
-import { format, subDays } from 'date-fns'
+import { getKstDateKey, shiftDateKey } from '@/lib/date'
 import { createClient } from '@/lib/supabase/server'
 import { requireAuth, getMemberForCurrentUser } from '@/lib/actions/auth'
 import { loadMemberPortalData } from '@/lib/member-portal-data'
@@ -45,8 +45,8 @@ async function buildAttendanceRanking(
   currentMemberId: string,
 ): Promise<{ entries: AttendanceRankEntry[]; periodLabel: string }> {
   const supabase = await createClient()
-  const end = format(new Date(), 'yyyy-MM-dd')
-  const start = format(subDays(new Date(), ATTENDANCE_LOOKBACK_DAYS - 1), 'yyyy-MM-dd')
+  const end = getKstDateKey()
+  const start = shiftDateKey(end, -(ATTENDANCE_LOOKBACK_DAYS - 1))
   const periodLabel = `최근 ${ATTENDANCE_LOOKBACK_DAYS}일`
 
   const { data: lessons, error } = await supabase

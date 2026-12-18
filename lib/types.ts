@@ -102,6 +102,10 @@ export interface Member {
   duplicate_group_id?: string | null
   duplicate_review_note?: string | null
   linked_at?: string | null
+  /** 목록 정렬용 — 최근 수업 시각 키 */
+  last_lesson_at?: string | null
+  /** 목록 정렬용 — 최근 결제일 */
+  last_payment_at?: string | null
   // Joined fields
   primary_instructor?: Instructor
 }
@@ -428,6 +432,7 @@ export interface RunningLeagueMileageLog {
   extraction_confidence?: number | null
   extraction_raw_json?: Record<string, unknown> | null
   verification_status?: string | null
+  shoe_id?: string | null
   created_at: string
   updated_at: string
 }

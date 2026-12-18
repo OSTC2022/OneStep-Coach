@@ -16,12 +16,19 @@ export const BRAND = {
   loginHref: '/auth/login',
 } as const
 
+export const FUNNEL_LINKS = [
+  { href: '/pace', label: '내 훈련 페이스 측정' },
+  { href: '/apply', label: '마라톤반 · 체험 신청' },
+  { href: '/shop', label: '원스텝 굿즈샵' },
+] as const
+
 export const NAV_ITEMS = [
   { href: '#about', label: 'ABOUT', labelKo: '소개' },
   { href: '#programs', label: 'PROGRAMS', labelKo: '프로그램' },
   { href: '#coaches', label: 'COACHES', labelKo: '코치' },
   { href: '#facility', label: 'FACILITY', labelKo: '시설' },
   { href: '#membership', label: 'MEMBERSHIP', labelKo: '이용권' },
+  { href: '/shop', label: 'SHOP', labelKo: '굿즈' },
   { href: '#contact', label: 'CONTACT', labelKo: '상담' },
 ] as const
 

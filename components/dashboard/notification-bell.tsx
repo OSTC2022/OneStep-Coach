@@ -91,7 +91,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
         <div className="border-b border-border px-3 py-2">
           <p className="text-sm font-semibold">알림</p>
           <p className="text-xs text-muted-foreground">
-            {unreadCount > 0 ? `읽지 않음 ${unreadCount}건` : '새 알림 없음'}
+            {unreadCount > 0 ? `읽지 않은 알림 ${unreadCount}건` : '새 알림 없음'}
           </p>
         </div>
         <div className="max-h-80 overflow-y-auto">

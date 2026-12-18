@@ -1,5 +1,7 @@
 'use client'
 
+import { getKstDateKey } from '@/lib/date'
+
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -95,7 +97,7 @@ function buildInitialFormData(sessionPackage?: SessionPackage) {
     total_sessions: 8,
     remaining_sessions: 8,
     price: '880000',
-    paid_at: new Date().toISOString().split('T')[0],
+    paid_at: getKstDateKey(),
     expires_at: '',
     payment_method: 'card',
     note: '',
@@ -166,7 +168,7 @@ export function SessionPackageForm({ member, sessionPackage }: SessionPackageFor
     months: number,
     options?: { extendFromExpiry?: boolean; autoExpiry?: boolean },
   ) {
-    const paidAt = formData.paid_at || new Date().toISOString().split('T')[0]
+    const paidAt = formData.paid_at || getKstDateKey()
     const presetMatch = MONTHLY_PLAN_PRESETS.find((item) => item.months === months)
     const shouldAutoExpiry = options?.autoExpiry !== false && !expiresAtManual
     const expiresAt =
@@ -224,7 +226,7 @@ export function SessionPackageForm({ member, sessionPackage }: SessionPackageFor
     note: string
   }): string {
     if (!isEditing) {
-      return data.expires_at || data.paid_at || new Date().toISOString().split('T')[0]
+      return data.expires_at || data.paid_at || getKstDateKey()
     }
 
     if (data.expires_at) return data.expires_at

@@ -1,14 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { createMember, deleteMember, getMembers, toggleMemberStatus, type MemberListStatusFilter } from '@/lib/actions/members'
 import { createSessionPackage } from '@/lib/actions/sessions'
 import { getInstructors } from '@/lib/actions/instructors'
-import { LIST_PAGE_SIZE } from '@/lib/list-pagination'
+import { LIST_PAGE_SIZE, MEMBER_LIST_LOAD_LIMIT } from '@/lib/list-pagination'
+import { matchMemberSearch } from '@/lib/korean-search'
 import {
   DEFAULT_MEMBER_LIST_SORT,
   memberListOrderByFromField,
+  sortMembersForList,
+  type MemberListOrderBy,
   type MemberListSortField,
 } from '@/lib/member-list-sort'
 import {
@@ -86,6 +89,76 @@ interface MemberListProps {
   preferRecentLessonSort?: boolean
 }
 
+const EMPTY_QUICK_MEMBER_FORM: MemberFormData = {
+  name: '',
+  birth_date: '',
+  age: undefined,
+  grade: '',
+  phone: '',
+  parent_phone: '',
+  sport: '',
+  height_cm: undefined,
+  weight_kg: undefined,
+  goal: '',
+  injury_history: '',
+  memo: '',
+  primary_instructor_id: AUTO_INSTRUCTOR_ID,
+}
+
+type MemberListRow = Member & {
+  primary_instructor?: { id: string; name: string } | null
+  last_lesson_at?: string | null
+  last_payment_at?: string | null
+}
+
+function matchesMemberListSearch(member: MemberListRow, query: string) {
+  const q = query.trim()
+  if (!q) return true
+  if (matchMemberSearch(member, q)) return true
+  const digits = q.replace(/\D/g, '')
+  const phone = (member.phone ?? '').replace(/\D/g, '')
+  const parentPhone = (member.parent_phone ?? '').replace(/\D/g, '')
+  if (digits && (phone.includes(digits) || parentPhone.includes(digits))) return true
+  return (member.phone ?? '').includes(q) || (member.parent_phone ?? '').includes(q)
+}
+
+function matchesAccountStatusFilter(
+  member: MemberListRow,
+  filter: MemberListStatusFilter,
+) {
+  switch (filter) {
+    case 'membership_active':
+      return member.membership_status === 'active'
+    case 'membership_none':
+      return member.membership_status === 'none'
+    case 'membership_expired':
+      return member.membership_status === 'expired'
+    case 'admin_created':
+      return member.source_type === 'admin_created'
+    case 'self_signup':
+      return member.source_type === 'self_signup'
+    case 'unlinked':
+      return member.account_link_status === 'unlinked'
+    case 'linked':
+      return member.account_link_status === 'linked'
+    case 'duplicate_candidate':
+    case 'needs_review':
+      return member.account_link_status === 'duplicate_candidate'
+    default:
+      return true
+  }
+}
+
+function activityMaps(members: MemberListRow[]) {
+  const lastLessonByMember = new Map<string, string>()
+  const lastPaymentByMember = new Map<string, string>()
+  for (const member of members) {
+    if (member.last_lesson_at) lastLessonByMember.set(member.id, member.last_lesson_at)
+    if (member.last_payment_at) lastPaymentByMember.set(member.id, member.last_payment_at)
+  }
+  return { lastLessonByMember, lastPaymentByMember }
+}
+
 function MemberSortIcon({
   active,
   asc,
@@ -150,34 +223,31 @@ export function MemberList({
   canManage = true,
   preferRecentLessonSort = false,
 }: MemberListProps) {
-  const [members, setMembers] = useState(initialMembers)
-  const [listTotalCount, setListTotalCount] = useState(totalCount)
+  const [allMembers, setAllMembers] = useState(initialMembers)
   const [currentPage, setCurrentPage] = useState(1)
   const [sortField, setSortField] = useState<MemberListSortField>(
     DEFAULT_MEMBER_LIST_SORT.field,
   )
   const [sortAsc, setSortAsc] = useState(DEFAULT_MEMBER_LIST_SORT.asc)
   const [searchTerm, setSearchTerm] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
   const [accountStatusFilter, setAccountStatusFilter] =
     useState<MemberListStatusFilter>('all')
   const [pageLoading, setPageLoading] = useState(false)
-  const skipFetchRef = useRef(true)
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
   const [instructors, setInstructors] = useState<
     Array<{ id: string; name: string; calendar_color?: string | null }>
   >([])
   const [instructorsLoading, setInstructorsLoading] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const submittingRef = useRef(false)
   const [deleteTarget, setDeleteTarget] = useState<Member | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [trashCount, setTrashCount] = useState(initialTrashCount)
   const [recentTrashItems, setRecentTrashItems] = useState<Member[]>([])
 
   useEffect(() => {
-    setMembers(initialMembers)
-    setListTotalCount(totalCount)
+    setAllMembers(initialMembers)
   }, [initialMembers, totalCount])
 
   useEffect(() => {
@@ -185,57 +255,57 @@ export function MemberList({
     setSortField('recent_lesson')
     setSortAsc(false)
     setCurrentPage(1)
-    skipFetchRef.current = false
   }, [preferRecentLessonSort])
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(searchTerm.trim())
-      setCurrentPage(1)
-    }, 300)
-    return () => window.clearTimeout(timer)
-  }, [searchTerm])
+  const listOrderBy: MemberListOrderBy =
+    accountStatusFilter === 'recent_registered'
+      ? 'registered_at'
+      : accountStatusFilter === 'recent_paid'
+        ? 'recent_payment'
+        : memberListOrderByFromField(sortField)
+  const listOrderAsc =
+    accountStatusFilter === 'recent_registered' || accountStatusFilter === 'recent_paid'
+      ? false
+      : sortAsc
 
-  const loadMembers = useCallback(async () => {
+  const filteredMembers = useMemo(() => {
+    const query = searchTerm.trim()
+    return allMembers.filter((member) => {
+      if (!matchesMemberListSearch(member, query)) return false
+      if (statusFilter === 'active' && !member.is_active) return false
+      if (statusFilter === 'inactive' && member.is_active) return false
+      return matchesAccountStatusFilter(member, accountStatusFilter)
+    })
+  }, [allMembers, searchTerm, statusFilter, accountStatusFilter])
+
+  const sortedMembers = useMemo(() => {
+    const { lastLessonByMember, lastPaymentByMember } = activityMaps(filteredMembers)
+    return sortMembersForList(
+      filteredMembers as never,
+      listOrderBy,
+      listOrderAsc,
+      lastLessonByMember,
+      lastPaymentByMember,
+    ) as MemberListRow[]
+  }, [filteredMembers, listOrderBy, listOrderAsc])
+
+  const listTotalCount = sortedMembers.length
+  const members = sortedMembers.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+
+  const reloadMembers = useCallback(async () => {
     setPageLoading(true)
     try {
-      const listByRecentRegistered = accountStatusFilter === 'recent_registered'
-      const listByRecentPaid = accountStatusFilter === 'recent_paid'
-      const { data, count } = await getMembers({
-        orderBy: listByRecentRegistered
-          ? 'registered_at'
-          : listByRecentPaid
-            ? 'recent_payment'
-            : memberListOrderByFromField(sortField),
-        orderAsc: listByRecentRegistered || listByRecentPaid ? false : sortAsc,
-        limit: pageSize,
-        offset: (currentPage - 1) * pageSize,
-        search: debouncedSearch || undefined,
-        isActive:
-          statusFilter === 'all'
-            ? undefined
-            : statusFilter === 'active',
-        statusFilter:
-          accountStatusFilter === 'all' ||
-          listByRecentRegistered ||
-          listByRecentPaid
-            ? undefined
-            : accountStatusFilter,
+      const { data } = await getMembers({
+        orderBy: 'recent_lesson',
+        orderAsc: false,
+        limit: MEMBER_LIST_LOAD_LIMIT,
+        offset: 0,
       })
-      setMembers(data)
-      setListTotalCount(count)
+      setAllMembers(data as typeof allMembers)
     } finally {
       setPageLoading(false)
     }
-  }, [sortField, sortAsc, currentPage, pageSize, debouncedSearch, statusFilter, accountStatusFilter])
-
-  useEffect(() => {
-    if (skipFetchRef.current) {
-      skipFetchRef.current = false
-      return
-    }
-    void loadMembers()
-  }, [loadMembers])
+  }, [])
 
   function handleSortClick(field: MemberListSortField) {
     if (
@@ -275,25 +345,17 @@ export function MemberList({
     }
   }, [isAddDialogOpen, instructors.length, instructorsLoading])
 
-  const [formData, setFormData] = useState<MemberFormData>({
-    name: '',
-    birth_date: '',
-    age: undefined,
-    grade: '',
-    phone: '',
-    parent_phone: '',
-    sport: '',
-    height_cm: undefined,
-    weight_kg: undefined,
-    goal: '',
-    injury_history: '',
-    memo: '',
-    primary_instructor_id: AUTO_INSTRUCTOR_ID,
-  })
+  const [formData, setFormData] = useState<MemberFormData>(EMPTY_QUICK_MEMBER_FORM)
   const [sessionPackageDraft, setSessionPackageDraft] =
     useState<MemberInitialSessionPackageDraft>(EMPTY_MEMBER_INITIAL_SESSION_PACKAGE)
 
+  function resetQuickMemberForm() {
+    setFormData(EMPTY_QUICK_MEMBER_FORM)
+    setSessionPackageDraft(EMPTY_MEMBER_INITIAL_SESSION_PACKAGE)
+  }
+
   const handleAddMember = async () => {
+    if (submittingRef.current) return
     if (!formData.name.trim()) return
 
     let parsedSessionPackage:
@@ -309,12 +371,14 @@ export function MemberList({
       parsedSessionPackage = parsed
     }
 
+    submittingRef.current = true
     setIsLoading(true)
 
     const result = await createMember(formData)
 
     if (result.error) {
       toast.error('회원 등록 실패', { description: result.error })
+      submittingRef.current = false
       setIsLoading(false)
       return
     }
@@ -331,6 +395,7 @@ export function MemberList({
         toast.error('회원은 등록되었으나 수업권 추가 실패', {
           description: packageResult.error,
         })
+        submittingRef.current = false
         setIsLoading(false)
         return
       }
@@ -341,44 +406,12 @@ export function MemberList({
       setSortField('recent_lesson')
       setSortAsc(false)
       setCurrentPage(1)
-      setPageLoading(true)
-      try {
-        const { data, count } = await getMembers({
-          orderBy: 'recent_lesson',
-          orderAsc: false,
-          limit: pageSize,
-          offset: 0,
-          search: debouncedSearch || undefined,
-          isActive:
-            statusFilter === 'all'
-              ? undefined
-              : statusFilter === 'active',
-        })
-        setMembers(data)
-        setListTotalCount(count)
-      } finally {
-        setPageLoading(false)
-      }
-      skipFetchRef.current = true
-      setFormData({
-        name: '',
-        birth_date: '',
-        age: undefined,
-        grade: '',
-        phone: '',
-        parent_phone: '',
-        sport: '',
-        height_cm: undefined,
-        weight_kg: undefined,
-        goal: '',
-        injury_history: '',
-        memo: '',
-        primary_instructor_id: AUTO_INSTRUCTOR_ID,
-      })
-      setSessionPackageDraft(EMPTY_MEMBER_INITIAL_SESSION_PACKAGE)
+      await reloadMembers()
+      resetQuickMemberForm()
       toast.success('새 회원이 등록되었습니다.')
     }
 
+    submittingRef.current = false
     setIsLoading(false)
   }
 
@@ -392,7 +425,7 @@ export function MemberList({
       return
     }
 
-    setMembers((prev) =>
+    setAllMembers((prev) =>
       prev.map((item) =>
         item.id === member.id ? { ...item, is_active: nextActive } : item,
       ),
@@ -416,8 +449,7 @@ export function MemberList({
       ...deleteTarget,
       deleted_at: new Date().toISOString(),
     }
-    setMembers(members.filter((m) => m.id !== deleteTarget.id))
-    setListTotalCount((count) => Math.max(0, count - 1))
+    setAllMembers((prev) => prev.filter((m) => m.id !== deleteTarget.id))
     setRecentTrashItems((prev) => [
       trashedMember,
       ...prev.filter((m) => m.id !== trashedMember.id),
@@ -440,7 +472,10 @@ export function MemberList({
             <Input
               placeholder="이름, 연락처, 종목 검색..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                setSearchTerm(e.target.value)
+                setCurrentPage(1)
+              }}
               className="pl-9 w-full sm:w-64"
             />
           </div>
@@ -513,10 +548,9 @@ export function MemberList({
           <Dialog
             open={isAddDialogOpen}
             onOpenChange={(open) => {
+              if (!open && isLoading) return
               setIsAddDialogOpen(open)
-              if (!open) {
-                setSessionPackageDraft(EMPTY_MEMBER_INITIAL_SESSION_PACKAGE)
-              }
+              if (!open) resetQuickMemberForm()
             }}
           >
             <DialogTrigger asChild>
@@ -697,7 +731,15 @@ export function MemberList({
             </div>
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
+              <Button
+                variant="outline"
+                disabled={isLoading}
+                onClick={() => {
+                  if (isLoading) return
+                  setIsAddDialogOpen(false)
+                  resetQuickMemberForm()
+                }}
+              >
                 취소
               </Button>
               <Button onClick={handleAddMember} disabled={isLoading || !formData.name.trim()}>
@@ -714,7 +756,7 @@ export function MemberList({
       {/* Stats */}
       <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
         <span>전체 {listTotalCount}명</span>
-        {debouncedSearch || statusFilter !== 'all' ? (
+        {searchTerm.trim() || statusFilter !== 'all' ? (
           <span>현재 페이지 {pageStart}-{pageEnd}명</span>
         ) : (
           <span>
@@ -789,11 +831,11 @@ export function MemberList({
                 <TableCell colSpan={canManage ? 7 : 6} className="text-center py-12">
                   <div className="flex flex-col items-center gap-3 text-muted-foreground">
                     <p>
-                      {debouncedSearch || statusFilter !== 'all'
+                      {searchTerm.trim() || statusFilter !== 'all'
                         ? '검색 결과가 없습니다.'
                         : '등록된 회원이 없습니다.'}
                     </p>
-                    {canManage && !debouncedSearch && statusFilter === 'all' && (
+                    {canManage && !searchTerm.trim() && statusFilter === 'all' && (
                       <Button asChild>
                         <Link href="/dashboard/members/new">
                           <Plus className="h-4 w-4 mr-2" />

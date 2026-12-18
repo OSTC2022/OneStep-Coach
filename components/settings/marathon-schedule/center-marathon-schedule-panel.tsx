@@ -11,6 +11,7 @@ import {
   refreshMarathonCatalog,
   removeMarathonEventFromCatalog,
   saveMarathonEvent,
+  syncMarathonScheduleNow,
   type CenterMarathonScheduleBundle,
 } from '@/lib/actions/center-marathon-schedule'
 import {
@@ -28,8 +29,11 @@ import {
   listNearbyMarathonMonthKeys,
   MARATHON_LABEL_TONES,
   MARATHON_SCHEDULE_ALL_KEY,
+  marathonEventMatchesDistanceFilters,
   marathonWeekdayLabel,
+  MARATHON_DISTANCE_FILTERS,
   type MarathonCustomLabel,
+  type MarathonDistanceFilter,
   type MarathonEventInput,
   type MarathonLabelTone,
 } from '@/lib/running-league/marathon-schedule'
@@ -114,6 +118,10 @@ export function CenterMarathonSchedulePanel() {
   const [openOnly, setOpenOnly] = useState(false)
   const [catalogSearch, setCatalogSearch] = useState('')
   const [scheduleSearch, setScheduleSearch] = useState('')
+  const [scheduleRegion, setScheduleRegion] = useState('전체')
+  const [scheduleDistances, setScheduleDistances] = useState<MarathonDistanceFilter[]>([])
+  const [scheduleOpenOnly, setScheduleOpenOnly] = useState(false)
+  const [syncing, setSyncing] = useState(false)
   const [catalogItems, setCatalogItems] = useState<MarathonCatalogItem[]>([])
   const [liveCatalog, setLiveCatalog] = useState<MarathonCatalogItem[] | null>(null)
   const [catalogUpdatedAt, setCatalogUpdatedAt] = useState<string | null>(null)
@@ -202,8 +210,11 @@ export function CenterMarathonSchedulePanel() {
 
   const filteredScheduleEvents = useMemo(() => {
     const events = bundle?.events ?? []
-    return events.filter((event) =>
-      marathonTextMatchesQuery(scheduleSearch, [
+    return events.filter((event) => {
+      if (scheduleRegion !== '전체' && event.region !== scheduleRegion) return false
+      if (!marathonEventMatchesDistanceFilters(event, scheduleDistances)) return false
+      if (scheduleOpenOnly && event.status !== 'open' && !event.registration_open_active) return false
+      return marathonTextMatchesQuery(scheduleSearch, [
         event.title,
         event.region,
         event.location_label,
@@ -212,9 +223,9 @@ export function CenterMarathonSchedulePanel() {
         event.event_date_label,
         event.registration_url,
         ...(event.custom_labels?.map((label) => label.text) ?? []),
-      ]),
-    )
-  }, [bundle?.events, scheduleSearch])
+      ])
+    })
+  }, [bundle?.events, scheduleSearch, scheduleRegion, scheduleDistances, scheduleOpenOnly])
 
   const recommendTotalPages = Math.max(
     1,
@@ -366,8 +377,32 @@ export function CenterMarathonSchedulePanel() {
 
   const addedKeySet = useMemo(() => new Set(addedKeys), [addedKeys])
 
+  function handleSyncNow() {
+    setSyncing(true)
+    startTransition(async () => {
+      const result = await syncMarathonScheduleNow()
+      setSyncing(false)
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      toast.success(result.message)
+      await refreshAll()
+      router.refresh()
+    })
+  }
+
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5">
+        <p className="text-sm text-muted-foreground">
+          매일 새벽 4시에 대회 일정과 접수 상태를 자동으로 갱신합니다. 직접 등록·수정한 대회는 그대로 유지됩니다.
+        </p>
+        <Button type="button" size="sm" disabled={pending || syncing} onClick={handleSyncNow}>
+          {syncing ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1 h-3.5 w-3.5" />}
+          지금 일정 동기화
+        </Button>
+      </div>
       <Card>
         <CardHeader className="space-y-3">
           <div>
@@ -381,6 +416,7 @@ export function CenterMarathonSchedulePanel() {
               >
                 {MARATHON_CATALOG_SOURCE.label}
               </a>
+              {' '}
               기준으로 날짜·지역별 대회를 보여 줍니다. 「최신 정보」를 누르면 마라톤온라인의
               최근 일정을 다시 받아 옵니다. 새로 올라온 대회는 이 목록에 나타나고, 이미
               등록된 대회의 접수·일정 정보도 갱신됩니다.
@@ -611,6 +647,26 @@ export function CenterMarathonSchedulePanel() {
                   disabled={pending || loading}
                 />
               </div>
+              <Select value={scheduleRegion} onValueChange={setScheduleRegion} disabled={pending || loading}>
+                <SelectTrigger className="w-[7.5rem]">
+                  <SelectValue placeholder="지역" />
+                </SelectTrigger>
+                <SelectContent>
+                  {MARATHON_REGIONS.map((region) => (
+                    <SelectItem key={region} value={region}>
+                      {region}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                size="sm"
+                variant={scheduleOpenOnly ? 'default' : 'outline'}
+                onClick={() => setScheduleOpenOnly((value) => !value)}
+              >
+                접수중인 대회만 보기
+              </Button>
               <Select value={monthKey} onValueChange={setMonthKey} disabled={pending || loading}>
                 <SelectTrigger className="w-[10rem]">
                   <SelectValue placeholder="월 선택" />
@@ -624,6 +680,28 @@ export function CenterMarathonSchedulePanel() {
                 </SelectContent>
               </Select>
             </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {MARATHON_DISTANCE_FILTERS.map((filter) => {
+              const active = scheduleDistances.includes(filter.id)
+              return (
+                <Button
+                  key={filter.id}
+                  type="button"
+                  size="sm"
+                  variant={active ? 'default' : 'outline'}
+                  onClick={() =>
+                    setScheduleDistances((current) =>
+                      current.includes(filter.id)
+                        ? current.filter((value) => value !== filter.id)
+                        : [...current, filter.id],
+                    )
+                  }
+                >
+                  {filter.label}
+                </Button>
+              )
+            })}
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -675,6 +753,7 @@ export function CenterMarathonSchedulePanel() {
                         eventDate={event.event_date}
                         registrationEndDate={event.registration_end_date}
                         customLabels={event.custom_labels}
+                        status={event.status}
                       />
                     </div>
                     <p className="text-xs text-muted-foreground">

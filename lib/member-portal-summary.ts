@@ -1,4 +1,4 @@
-import { format } from 'date-fns'
+import { getKstDateKey } from '@/lib/date'
 import type { MemberBodyRecord } from '@/lib/actions/member-body-records'
 import { calculateProteinAchievementPercent } from '@/lib/member-body-protein'
 import {
@@ -59,7 +59,7 @@ export function buildMemberPortalSummary(
   bodyRecords: MemberBodyRecord[],
   recentAttendanceDate: string | null,
 ): MemberPortalSummary {
-  const today = format(new Date(), 'yyyy-MM-dd')
+  const today = getKstDateKey()
   const realRecords = getRealRecords(bodyRecords)
   const todayRecord = realRecords.find((record) => record.recorded_at === today)
   const wellnessRecordCount = realRecords.filter((record) =>

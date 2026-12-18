@@ -1,5 +1,7 @@
 'use server'
 
+import { getKstDateKey } from '@/lib/date'
+
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { createClient } from '@/lib/supabase/server'
 import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
@@ -927,7 +929,7 @@ export async function getLessonsForRange(
 }
 
 export async function getTodayLessons(): Promise<Lesson[]> {
-  const today = new Date().toISOString().split('T')[0]
+  const today = getKstDateKey()
   return getLessons({ date: today })
 }
 

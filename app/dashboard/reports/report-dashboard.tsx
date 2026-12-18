@@ -928,14 +928,16 @@ function RevenueLineEditor({
             <span className="font-medium">{line.memberName}</span>
           )}
           <p className="text-[11px] text-muted-foreground">
-            {[line.sport, line.sessions != null ? `${line.sessions}회` : null]
-              .filter(Boolean)
-              .join(' · ') || '—'}
+            {[line.sport, line.planLabel].filter(Boolean).join(' · ') || '—'}
           </p>
         </div>
       </TableCell>
       <TableCell>
-        <Badge variant="secondary">{line.source}</Badge>
+        <Badge variant="secondary">
+          {line.planLabel.startsWith('월정액') && line.source === '수업권'
+            ? '월정액'
+            : line.source}
+        </Badge>
       </TableCell>
       <TableCell className="text-xs">{line.paymentMethod}</TableCell>
       <TableCell className="text-right font-medium tabular-nums">

@@ -19,7 +19,9 @@ import {
   carbCoefficient,
   LONG_DISTANCE_BMI,
   longDistanceBmiStatus,
+  carbFoodGuideRange,
   carbGramRange,
+  clampCarbWeight,
   formatCarbHeight,
   formatCarbResultText,
   intensityLabel,
@@ -45,6 +47,10 @@ type CarbCalculatorProps = {
   /** 로그인 회원. 있으면 이 회원 키를 계산기에 넣고 변경분도 회원 기록에 저장 */
   memberId?: string | null
   profileHeightCm?: number | null
+  /** 최근 체중 기록. 있으면 슬라이더 기본값으로 맞춘다. */
+  syncedWeightKg?: number | null
+  /** 오늘 체중을 새로 기록하면 값이 바뀌고, 슬라이더를 그 체중으로 다시 맞춘다. */
+  weightSyncKey?: number
 }
 
 function readStoredSettings(memberId?: string | null): CarbSettings | null {
@@ -97,11 +103,15 @@ export function CarbCalculator({
   embedded = false,
   memberId = null,
   profileHeightCm = null,
+  syncedWeightKg = null,
+  weightSyncKey = 0,
 }: CarbCalculatorProps) {
   const [settings, setSettings] = useState<CarbSettings>(DEFAULT_CARB_SETTINGS)
   const [heightInput, setHeightInput] = useState('')
+  const [weightInput, setWeightInput] = useState(DEFAULT_CARB_SETTINGS.weightKg.toFixed(1))
   const [ready, setReady] = useState(false)
   const savedHeightRef = useRef<number | null>(null)
+  const appliedSyncKeyRef = useRef<number | null>(null)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -115,8 +125,19 @@ export function CarbCalculator({
     savedHeightRef.current = next.heightCm
     setSettings(next)
     setHeightInput(next.heightCm != null ? formatCarbHeight(next.heightCm) : '')
+    setWeightInput(next.weightKg.toFixed(1))
     setReady(true)
   }, [memberId, profileHeightCm])
+
+  useEffect(() => {
+    if (!ready || syncedWeightKg == null) return
+    const nextWeight = clampCarbWeight(syncedWeightKg)
+    const recordedNow = weightSyncKey > 0 && appliedSyncKeyRef.current !== weightSyncKey
+    if (!recordedNow && appliedSyncKeyRef.current != null) return
+    appliedSyncKeyRef.current = weightSyncKey
+    setSettings((current) => (current.weightKg === nextWeight ? current : { ...current, weightKg: nextWeight }))
+    setWeightInput(nextWeight.toFixed(1))
+  }, [ready, syncedWeightKg, weightSyncKey])
 
   useEffect(() => {
     if (!ready) return
@@ -186,7 +207,7 @@ export function CarbCalculator({
 
   function handleSave() {
     try {
-      localStorage.setItem(CARB_STORAGE_KEY, JSON.stringify(settings))
+      localStorage.setItem(carbStorageKey(memberId), JSON.stringify(settings))
       toast.success('이 기기에 저장했습니다. 서버에는 저장되지 않습니다.')
     } catch {
       toast.error('이 기기 저장에 실패했습니다.')
@@ -211,7 +232,7 @@ export function CarbCalculator({
         러닝 탄수화물 계산기
       </h2>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-        체중과 운동 강도로 하루 탄수화물 시작 범위를 계산합니다.
+        체중과 오늘 러닝 강도만 고르면 하루 필요한 밥·탄수화물 양을 바로 알려드려요.
       </p>
 
       <div className="mt-5 space-y-5">
@@ -251,8 +272,31 @@ export function CarbCalculator({
             <label htmlFor="carb-weight" className="text-sm font-medium text-foreground">
               체중
             </label>
-            <span className="text-right text-sm font-semibold tabular-nums text-primary">
-              {settings.weightKg}kg
+            <span className="flex items-center gap-2 text-right text-sm font-semibold tabular-nums text-primary">
+              <input
+                aria-label="체중 직접 입력"
+                inputMode="decimal"
+                value={weightInput}
+                onChange={(event) => {
+                  const cleaned = event.target.value.replace(',', '.').replace(/[^\d.]/g, '')
+                  const [whole, ...rest] = cleaned.split('.')
+                  const next = cleaned.includes('.')
+                    ? `${whole.slice(0, 3)}.${rest.join('').slice(0, 1)}`
+                    : whole.slice(0, 3)
+                  setWeightInput(next)
+                  if (next.endsWith('.')) return
+                  const parsed = Number(next)
+                  if (next && Number.isFinite(parsed)) patch({ weightKg: clampCarbWeight(parsed) })
+                }}
+                onBlur={() => {
+                  const parsed = Number(weightInput)
+                  const next = Number.isFinite(parsed) ? clampCarbWeight(parsed) : settings.weightKg
+                  patch({ weightKg: next })
+                  setWeightInput(next.toFixed(1))
+                }}
+                className="h-9 w-[4.6rem] rounded-md border border-border/80 bg-black/40 px-2 text-right text-sm text-foreground outline-none focus-visible:border-primary/70"
+              />
+              kg
               {bmi != null ? (
                 <span className="ml-2 font-medium">
                   BMI {bmi.toFixed(1)}
@@ -270,9 +314,13 @@ export function CarbCalculator({
             type="range"
             min={CARB_WEIGHT_MIN_KG}
             max={CARB_WEIGHT_MAX_KG}
-            step={1}
+            step={0.1}
             value={settings.weightKg}
-            onChange={(event) => patch({ weightKg: Number(event.target.value) })}
+            onChange={(event) => {
+              const next = clampCarbWeight(Number(event.target.value))
+              patch({ weightKg: next })
+              setWeightInput(next.toFixed(1))
+            }}
             className="mt-2 h-11 w-full accent-primary"
             aria-valuemin={CARB_WEIGHT_MIN_KG}
             aria-valuemax={CARB_WEIGHT_MAX_KG}
@@ -402,6 +450,12 @@ export function CarbCalculator({
           {carbs.min}–{carbs.max}
           <span className="ml-1 text-sm font-medium text-primary/70">g/일</span>
         </p>
+        <p className="mt-1 inline-flex rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+          {carbFoodGuideRange(carbs.min, carbs.max)}
+        </p>
+        <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+          밥 1공기(햇반 210g) ≈ 탄수 68g · 바나나 1개 ≈ 25g · 식빵 1장 ≈ 15g
+        </p>
         <p className="mt-1 text-sm text-foreground/80">
           탄수화물 {coefficient.min}–{coefficient.max} g/kg/일
         </p>
@@ -418,19 +472,24 @@ export function CarbCalculator({
         <p className="mt-1 text-xs text-muted-foreground">
           {runTimeLabel(settings.runTime)} 러닝 · {mealPlanLabel(settings.meals)}
         </p>
-        <ul className="mt-2 space-y-1.5">
+        <ul className="mt-2 space-y-2">
           {portions.map((slot) => (
             <li
               key={slot.id}
-              className="flex items-baseline justify-between gap-3 text-sm text-foreground"
+              className="rounded-lg border border-primary/15 bg-black/20 px-3 py-2 text-sm text-foreground"
             >
-              <span className="min-w-0">
-                {slot.label}
-                <span className="ml-1 text-xs text-primary/70">{slot.ratio}%</span>
-              </span>
-              <span className="shrink-0 tabular-nums">
-                {slot.minGrams}–{slot.maxGrams}g
-              </span>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0">
+                  {slot.label}
+                  <span className="ml-1 text-xs text-primary/70">{slot.ratio}%</span>
+                </span>
+                <span className="shrink-0 tabular-nums">
+                  {slot.minGrams}–{slot.maxGrams}g
+                </span>
+              </div>
+              <p className="mt-1 inline-flex rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                {carbFoodGuideRange(slot.minGrams, slot.maxGrams)}
+              </p>
             </li>
           ))}
         </ul>

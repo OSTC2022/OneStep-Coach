@@ -7,7 +7,7 @@ import { usePathname } from 'next/navigation'
 import { ListChecks, Loader2, NotebookPen, Share2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StaffToolbarErrorBoundary } from '@/components/dashboard/staff-toolbar-error-boundary'
-import { getInstructors } from '@/lib/actions/instructors'
+import { getInstructorForCurrentUser, getInstructors } from '@/lib/actions/instructors'
 import type { Instructor, User } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -92,9 +92,16 @@ function LazyMemoBoardButton({ className }: { className?: string }) {
 }
 
 /** 첫 화면부터 아이콘 표시 · 클릭 한 번에 다이얼로그 오픈 */
-function LazyCoachDayShareButton({ className }: { className?: string }) {
+function LazyCoachDayShareButton({
+  className,
+  currentUserName,
+}: {
+  className?: string
+  currentUserName?: string | null
+}) {
   const [active, setActive] = useState(false)
   const [instructors, setInstructors] = useState<Instructor[]>([])
+  const [currentInstructorId, setCurrentInstructorId] = useState<string | null>(null)
 
   useEffect(() => {
     void import('@/components/dashboard/coach-day-share-dialog')
@@ -103,12 +110,20 @@ function LazyCoachDayShareButton({ className }: { className?: string }) {
   useEffect(() => {
     if (!active) return
     let cancelled = false
-    void getInstructors({ isActive: true, calendar: true, limit: 80 })
-      .then((list) => {
-        if (!cancelled) setInstructors(list)
+    void Promise.all([
+      getInstructors({ isActive: true, calendar: true, limit: 80 }),
+      getInstructorForCurrentUser(),
+    ])
+      .then(([list, current]) => {
+        if (cancelled) return
+        setInstructors(list)
+        setCurrentInstructorId(current?.id ?? null)
       })
       .catch(() => {
-        if (!cancelled) setInstructors([])
+        if (!cancelled) {
+          setInstructors([])
+          setCurrentInstructorId(null)
+        }
       })
     return () => {
       cancelled = true
@@ -138,6 +153,8 @@ function LazyCoachDayShareButton({ className }: { className?: string }) {
       <CoachDayShareToolbarButton
         triggerClassName={cn(TRIGGER, className)}
         instructors={instructors}
+        currentInstructorId={currentInstructorId}
+        currentUserName={currentUserName}
         defaultOpen
       />
     </StaffToolbarErrorBoundary>
@@ -163,7 +180,7 @@ export function StaffHeaderToolbar({ user }: { user: User }) {
         </StaffToolbarErrorBoundary>
       ) : null}
 
-      {isAdmin ? <LazyCoachDayShareButton /> : null}
+      {isAdmin ? <LazyCoachDayShareButton currentUserName={user.full_name} /> : null}
 
       <StaffToolbarErrorBoundary fallbackLabel="러닝 스케줄">
         <RunningScheduleToolbarButton triggerClassName={TRIGGER} />

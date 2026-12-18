@@ -173,6 +173,15 @@ interface LessonCalendarProps {
   instructors: Instructor[]
   members: CalendarMemberOption[]
   defaultInstructorId?: string | null
+  focusDate?: string | null
+  focusMemberId?: string | null
+  focusMemberName?: string | null
+}
+
+function parseFocusDate(value: string | null | undefined): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const parsed = new Date(`${value}T12:00:00`)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
 export function LessonCalendar({
@@ -180,9 +189,13 @@ export function LessonCalendar({
   instructors,
   members,
   defaultInstructorId = null,
+  focusDate = null,
+  focusMemberId = null,
+  focusMemberName = null,
 }: LessonCalendarProps) {
+  const initialFocusDate = parseFocusDate(focusDate)
   const [view, setView] = useState<CalendarView>('month')
-  const [currentDate, setCurrentDate] = useState(new Date())
+  const [currentDate, setCurrentDate] = useState(() => initialFocusDate ?? new Date())
   const [lessons, setLessons] = useState(initialLessons)
   const lessonHistory = useCalendarLessonHistory(setLessons)
   const [instructorFilter, setInstructorFilter] = useState('all')
@@ -196,7 +209,10 @@ export function LessonCalendar({
   const [searchPoolLessons, setSearchPoolLessons] = useState<Lesson[]>([])
   const [searchPoolKey, setSearchPoolKey] = useState<string | null>(null)
   const [highlight, setHighlight] = useState<CalendarHighlight | null>(null)
-  const [agendaSelectedDate, setAgendaSelectedDate] = useState(() => new Date())
+  const [agendaSelectedDate, setAgendaSelectedDate] = useState(
+    () => initialFocusDate ?? new Date(),
+  )
+  const focusAppliedRef = useRef(false)
   const [loadState, setLoadState] = useState({
     initialLoading: false,
     backgroundLoading: false,
@@ -548,10 +564,15 @@ export function LessonCalendar({
       }
     }
 
-    prefetchAdjacentCalendarRanges(currentDate, view, 'all')
-    // prefetch는 캐시 hit 시 스킵되므로, 그리드 가장자리(다음달 1·2일) 누락을
-    // 메우기 위해 background로 한 번 더 동기화
-    void syncRange(currentDate, 'month')
+    // 서버 시드가 있으면 동일 범위 재조회를 건너뛴다. 타임아웃으로 빈 배열이면 다시 받는다.
+    if (initialLessons.length === 0) {
+      void syncRange(currentDate, 'month')
+      return
+    }
+    const prefetchTimer = window.setTimeout(() => {
+      prefetchAdjacentCalendarRanges(currentDate, view, 'all')
+    }, 1800)
+    return () => window.clearTimeout(prefetchTimer)
   }, [currentDate, view, initialLessons, syncRange])
 
   const handleSelectAgendaDate = useCallback(
@@ -1015,6 +1036,43 @@ export function LessonCalendar({
     applyCachedRange(lessonDate, nextView)
     void syncRange(lessonDate, nextView, { force: true, refreshing: true })
   }
+
+  useEffect(() => {
+    if (focusAppliedRef.current) return
+    if (!focusDate && !focusMemberId && !focusMemberName) return
+    focusAppliedRef.current = true
+
+    const memberId =
+      focusMemberId ||
+      members.find((member) => member.name.trim() === focusMemberName?.trim())?.id ||
+      null
+    const dateKey = focusDate?.slice(0, 10) ?? null
+    const pool = [...lessons, ...initialLessons, ...searchPoolLessons]
+    const lesson = pool.find((item) => {
+      const itemDate = item.lesson_date.slice(0, 10)
+      if (dateKey && itemDate !== dateKey) return false
+      const itemMemberId = item.member_id || item.member?.id || ''
+      if (memberId && itemMemberId === memberId) return true
+      const itemName = item.member?.name?.trim() || item.title?.trim() || ''
+      return Boolean(focusMemberName && itemName.includes(focusMemberName.trim()))
+    })
+
+    if (lesson) {
+      navigateToLesson(lesson)
+      return
+    }
+
+    const focus = parseFocusDate(focusDate)
+    if (focus) {
+      setCurrentDate(focus)
+      setAgendaSelectedDate(focus)
+    }
+    if (memberId) {
+      setHighlight({ memberId, lessonIds: [] })
+    }
+    // 알림에서 넘어온 날짜·회원은 첫 진입에만 맞춘다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusDate, focusMemberId, focusMemberName, lessons, members])
 
   function handleLessonDeleted(
     lessonIds: string[],

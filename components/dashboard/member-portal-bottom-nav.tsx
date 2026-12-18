@@ -10,6 +10,7 @@ import {
   Home,
   Scale,
   Trophy,
+  UserRound,
   Utensils,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -51,26 +52,32 @@ const ADULT_RUNNING_NAV_ITEMS = [
     href: '/dashboard/my',
     label: '홈',
     icon: Home,
-    isActive: (path: string, _hash: string) => path === '/dashboard/my',
+    isActive: (path: string, _hash: string) =>
+      path === '/dashboard/my' ||
+      path.startsWith('/dashboard/my/body') ||
+      path.startsWith('/dashboard/my/lessons') ||
+      path.startsWith('/dashboard/my/condition'),
   },
   {
-    href: '/dashboard/my/running-league',
-    label: '러닝 챌린지',
+    href: '/dashboard/running-portal',
+    label: '러닝포털',
     icon: Trophy,
-    isActive: (path: string, _hash: string) => path.startsWith('/dashboard/my/running-league'),
-  },
-  {
-    href: '/dashboard/my/body#today-record',
-    label: '컨디션',
-    icon: ClipboardList,
-    isActive: (path: string, hash: string) =>
-      path.startsWith('/dashboard/my/body') && hash === '#today-record',
+    isActive: (path: string, _hash: string) =>
+      path === '/dashboard/running-portal' ||
+      path.startsWith('/dashboard/my/running-league'),
   },
   {
     href: '/dashboard/my/sessions',
-    label: '수업',
+    label: '스케줄',
     icon: CalendarDays,
     isActive: (path: string, _hash: string) => path.startsWith('/dashboard/my/sessions'),
+  },
+  {
+    href: '/dashboard/my/profile',
+    label: '마이',
+    icon: UserRound,
+    isActive: (path: string, _hash: string) =>
+      path.startsWith('/dashboard/my/profile') || path === '/dashboard/profile',
   },
 ] as const
 
@@ -167,7 +174,7 @@ export function MemberPortalBottomNav({
   }, [pathname])
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 pb-safe backdrop-blur md:hidden">
       <div className="mx-auto grid max-w-[1120px] grid-cols-4 px-2">
         {navItems.map((item) => {
           const active = item.isActive(pathname, hash)

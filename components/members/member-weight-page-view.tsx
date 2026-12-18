@@ -1,6 +1,7 @@
 'use client'
 
 import { format, parseISO } from 'date-fns'
+import { getKstDateKey } from '@/lib/date'
 import { ko } from 'date-fns/locale'
 import { ArrowLeft, Loader2, TrendingUp } from 'lucide-react'
 import Link from 'next/link'
@@ -93,7 +94,7 @@ export function MemberWeightPageView({
   tableReady: boolean
 }) {
   const router = useRouter()
-  const today = format(new Date(), 'yyyy-MM-dd')
+  const today = getKstDateKey()
   const [records, setRecords] = useState(
     () =>
       [...initialRecords]

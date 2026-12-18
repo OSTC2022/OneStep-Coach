@@ -1,6 +1,10 @@
 import { format, parseISO } from 'date-fns'
 import { ko } from 'date-fns/locale'
-import { formatMileageKmDisplay } from '@/lib/running-league/mileage-leaderboard'
+import {
+  formatMileageKmDisplay,
+  roundMileageKm,
+} from '@/lib/running-league/mileage-leaderboard'
+import { isOfflineClassAttendanceLog } from '@/lib/running-league/attendance-king'
 import { buildMemberMileageRankHistorySeries } from '@/lib/running-league/mileage-rank-history'
 import { formatPbDistanceLabel } from '@/lib/running-league/pb-distance-labels'
 import type { PbLeaderboardDistance } from '@/lib/running-league/pb-leaderboard'
@@ -158,7 +162,9 @@ export function buildTopMileageSurge(input: {
   const kmByMember = new Map<string, number>()
 
   for (const log of input.mileageLogs) {
-    if (log.logged_at < input.monthStart || log.logged_at > input.monthEnd) continue
+    const loggedAt = log.logged_at.slice(0, 10)
+    if (loggedAt < input.monthStart || loggedAt > input.monthEnd) continue
+    if (isOfflineClassAttendanceLog(log)) continue
     const km = Number(log.distance_km)
     if (!Number.isFinite(km) || km <= 0) continue
     kmByMember.set(log.member_id, (kmByMember.get(log.member_id) ?? 0) + km)
@@ -166,7 +172,8 @@ export function buildTopMileageSurge(input: {
 
   let best: { memberId: string; km: number } | null = null
   for (const [memberId, km] of kmByMember) {
-    if (!best || km > best.km) best = { memberId, km }
+    const rounded = roundMileageKm(km)
+    if (!best || rounded > best.km) best = { memberId, km: rounded }
   }
   if (!best || best.km < 5) return null
 

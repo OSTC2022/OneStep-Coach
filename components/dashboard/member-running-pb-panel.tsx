@@ -17,6 +17,7 @@ import type {
   RunningLeagueParticipant,
   RunningLeagueRecord,
 } from '@/lib/types'
+import { notifyRunningBadgesRefresh } from '@/components/dashboard/running-badge-shelf'
 import { KoreanDatePicker } from '@/components/ui/korean-date-picker'
 import { Button } from '@/components/ui/button'
 import {
@@ -45,6 +46,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import { cn } from '@/lib/utils'
 
 const DISTANCE_EVENTS: RunningLeagueDistanceEvent[] = ['10km', 'half', 'full']
@@ -127,7 +129,7 @@ function applyPbRecordToForm(
   const record = findPortalPbRecord(pbRecords, event)
   setTimeText(record?.time_text?.trim() ?? '')
   setMeasuredAt(
-    record?.measured_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
+    record?.measured_at?.slice(0, 10) ?? getKstDateKey(),
   )
   setCompetitionName(record ? competitionNameFromPbNotes(record.notes) : '')
 }
@@ -287,7 +289,7 @@ function useMemberRunningPbForm(
     resolvePortalDistance(initialDistance),
   )
   const [timeText, setTimeText] = useState('')
-  const [measuredAt, setMeasuredAt] = useState(new Date().toISOString().slice(0, 10))
+  const [measuredAt, setMeasuredAt] = useState(getKstDateKey())
   const [competitionName, setCompetitionName] = useState('')
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null)
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null)
@@ -349,7 +351,7 @@ function useMemberRunningPbForm(
     setEditingIsCurrent(false)
     setSelectedRecordId(null)
     setTimeText('')
-    setMeasuredAt(new Date().toISOString().slice(0, 10))
+    setMeasuredAt(getKstDateKey())
     setCompetitionName('')
   }
 
@@ -396,6 +398,7 @@ function useMemberRunningPbForm(
             ? `기록이 저장되었습니다. (총 ${totalCount}건)`
             : '기록이 저장되었습니다.',
       )
+      notifyRunningBadgesRefresh()
       onSuccess?.()
       router.refresh()
     })

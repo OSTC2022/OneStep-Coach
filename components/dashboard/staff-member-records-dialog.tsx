@@ -34,6 +34,13 @@ import {
 } from '@/lib/actions/running-league'
 import { formatPbDistanceLabel } from '@/lib/running-league/pb-distance-labels'
 import { isOfflineClassAttendanceLog } from '@/lib/running-league/attendance-king'
+import { getMemberShoeBoard } from '@/lib/actions/member-shoes'
+import type { MemberShoeView } from '@/lib/member-shoes/mileage'
+import {
+  changeLogShoe,
+  MileageShoeBulkBar,
+  ShoeAssignSelect,
+} from '@/components/dashboard/mileage-shoe-controls'
 import {
   PB_COMPETITION_NAME_MAX_LENGTH,
   type PortalPbRecordListItem,
@@ -133,6 +140,9 @@ export function StaffMemberRecordsDialog({
   const [createPb, setCreatePb] = useState<CreatePbState | null>(null)
   const [deleteMileage, setDeleteMileage] = useState<RunningLeagueMileageLog | null>(null)
   const [deletePb, setDeletePb] = useState<PortalPbRecordListItem | null>(null)
+  const [shoes, setShoes] = useState<MemberShoeView[]>([])
+  const [shoesReady, setShoesReady] = useState(false)
+  const [checkedLogIds, setCheckedLogIds] = useState<string[]>([])
 
   function reload() {
     setLoading(true)
@@ -146,6 +156,10 @@ export function StaffMemberRecordsDialog({
       setDisplayName(result.memberName)
       setMileageLogs(result.mileageLogs)
       setPbRecords(result.pbRecords)
+    })
+    void getMemberShoeBoard(memberId).then((board) => {
+      setShoesReady(Boolean(board?.tableReady))
+      setShoes(board?.shoes ?? [])
     })
   }
 
@@ -383,11 +397,39 @@ export function StaffMemberRecordsDialog({
                   마일리지 기록이 없습니다. 위에서 대신 등록할 수 있습니다.
                 </p>
               ) : (
-                runnableMileage.map((log) => (
+                <>
+                {shoesReady ? (
+                  <MileageShoeBulkBar
+                    shoes={shoes}
+                    selectedIds={checkedLogIds}
+                    memberId={memberId}
+                    disabled={pending}
+                    onDone={() => {
+                      setCheckedLogIds([])
+                      reload()
+                    }}
+                  />
+                ) : null}
+                {runnableMileage.map((log) => (
                   <div
                     key={log.id}
                     className="flex items-center gap-2 rounded-lg border border-lime-500/20 bg-black/30 px-3 py-2"
                   >
+                    {shoesReady ? (
+                      <input
+                        type="checkbox"
+                        checked={checkedLogIds.includes(log.id)}
+                        onChange={() =>
+                          setCheckedLogIds((current) =>
+                            current.includes(log.id)
+                              ? current.filter((id) => id !== log.id)
+                              : [...current, log.id],
+                          )
+                        }
+                        aria-label="기록 선택"
+                        className="size-3.5 shrink-0 accent-lime-400"
+                      />
+                    ) : null}
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-lime-50">
                         {formatLogDate(log.logged_at)} · {Number(log.distance_km).toFixed(1)}km
@@ -396,6 +438,20 @@ export function StaffMemberRecordsDialog({
                         <p className="truncate text-[11px] text-zinc-500">{log.notes}</p>
                       ) : null}
                     </div>
+                    {shoesReady ? (
+                      <ShoeAssignSelect
+                        shoes={shoes}
+                        value={log.shoe_id ?? null}
+                        disabled={pending}
+                        onChange={(shoeId) => {
+                          void changeLogShoe({ memberId, logId: log.id, shoeId }).then((board) => {
+                            if (!board) return
+                            setShoes(board.shoes)
+                            reload()
+                          })
+                        }}
+                      />
+                    ) : null}
                     <Button
                       type="button"
                       size="icon"
@@ -425,7 +481,8 @@ export function StaffMemberRecordsDialog({
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
-                ))
+                ))}
+                </>
               )
             ) : pbRecords.length === 0 ? (
               <p className="py-6 text-center text-sm text-zinc-400">

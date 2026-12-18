@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { CreditCard } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { RecentSessionPayment } from '@/lib/actions/sessions'
+import { isDateOnlyTimestamp } from '@/lib/date'
 
 interface DashboardRecentPaymentsProps {
   payments: RecentSessionPayment[]
@@ -11,8 +12,8 @@ interface DashboardRecentPaymentsProps {
 
 function formatPaymentDateTime(paidAt: string | null, createdAt: string) {
   const raw = paidAt ?? createdAt
-  const hasTime = raw.includes('T') && !raw.endsWith('T00:00:00.000Z')
-  const date = new Date(hasTime ? raw : `${raw.split('T')[0]}T12:00:00`)
+  const hasTime = raw.includes('T') && !isDateOnlyTimestamp(raw)
+  const date = new Date(hasTime ? raw : `${raw.split('T')[0]}T12:00:00+09:00`)
 
   const dateLabel = date.toLocaleDateString('ko-KR', {
     month: 'numeric',

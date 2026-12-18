@@ -1,5 +1,7 @@
 'use client'
 
+import { getKstDateKey } from '@/lib/date'
+
 import { useMemo, useState, useTransition } from 'react'
 import { format, parseISO } from 'date-fns'
 import {
@@ -72,7 +74,7 @@ export function YouthAthleticsPbPanel({
   )
   const [resultText, setResultText] = useState('')
   const [measuredAt, setMeasuredAt] = useState(
-    () => new Date().toISOString().slice(0, 10),
+    () => getKstDateKey(),
   )
   const [editing, setEditing] = useState(
     () => !initial.primaryEvent1 && !initial.primaryEvent2,

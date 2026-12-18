@@ -1,8 +1,10 @@
 import { cn } from '@/lib/utils'
 import {
   isMarathonRegistrationOpenActive,
+  marathonRegistrationStatusLabel,
   type MarathonCustomLabel,
   type MarathonLabelTone,
+  type MarathonRegistrationStatus,
 } from '@/lib/running-league/marathon-schedule'
 
 const TONE_CLASS: Record<MarathonLabelTone, string> = {
@@ -25,6 +27,7 @@ type MarathonEventLabelsProps = {
   eventDate?: string | null
   registrationEndDate?: string | null
   customLabels?: MarathonCustomLabel[]
+  status?: MarathonRegistrationStatus | null
   className?: string
   size?: 'sm' | 'md'
 }
@@ -35,22 +38,30 @@ export function MarathonEventLabels({
   eventDate,
   registrationEndDate,
   customLabels = [],
+  status,
   className,
   size = 'sm',
 }: MarathonEventLabelsProps) {
   const badges: Array<{ key: string; text: string; tone: MarathonLabelTone }> = []
+  const statusLabel = status ? marathonRegistrationStatusLabel(status) : null
 
   if (isFeatured) {
     badges.push({ key: 'featured', text: '인지도', tone: 'amber' })
   }
-  if (
+  if (statusLabel) {
+    badges.push({
+      key: `status-${status}`,
+      text: statusLabel,
+      tone: status === 'open' ? 'lime' : status === 'cancelled' ? 'rose' : 'zinc',
+    })
+  } else if (
     isMarathonRegistrationOpenActive({
       registration_open: registrationOpen,
       event_date: eventDate,
       registration_end_date: registrationEndDate,
     })
   ) {
-    badges.push({ key: 'reg-open', text: '신청가능', tone: 'lime' })
+    badges.push({ key: 'reg-open', text: '접수중', tone: 'lime' })
   }
   for (const [index, label] of customLabels.entries()) {
     const text = label.text.trim()

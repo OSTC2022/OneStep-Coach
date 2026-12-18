@@ -238,7 +238,7 @@ export function memberLastActivityMs(
   return Math.max(parseRegisteredAtMs(member), parseLessonSortKeyMs(lastLessonKey ?? ''))
 }
 
-export async function sortMembersForList<
+export function sortMembersForList<
   T extends Member & { primary_instructor?: { id: string; name: string } | null },
 >(
   members: T[],
@@ -246,7 +246,7 @@ export async function sortMembersForList<
   orderAsc: boolean,
   lastLessonByMember: Map<string, string>,
   lastPaymentByMember: Map<string, string> = new Map(),
-): Promise<T[]> {
+): T[] {
   const dir = orderAsc ? 1 : -1
 
   return [...members].sort((a, b) => {

@@ -17,7 +17,7 @@ export const CARB_DISCLAIMER =
   '개인별 스포츠영양 처방이 아닌 교육용 시작 범위입니다. 특히 고강도 및 장거리 훈련에서는 탄수화물 필요량이 더 많을 수 있습니다.'
 
 export const CARB_MEAL_NOTE =
-  '배분 비율은 개인별로 조정할 수 있는 예시입니다. 60분 이상 장거리 훈련 중 섭취량은 이 끼니 배분과 별도로 계획하세요.'
+  '배분 비율은 개인별로 조정할 수 있는 예시입니다. 밥·바나나 환산은 햇반 1공기(210g, 탄수 약 68g), 바나나 1개(약 25g), 식빵 1장(약 15g) 기준입니다. 60분 이상 장거리 훈련 중 섭취량은 이 끼니 배분과 별도로 계획하세요.'
 
 export type CarbIntensityId = 'jog' | 'steady' | 'hard'
 export type CarbRunTime = 'morning' | 'afternoon' | 'evening'
@@ -135,7 +135,46 @@ export const DEFAULT_CARB_SETTINGS: CarbSettings = {
 
 export function clampCarbWeight(value: number): number {
   if (!Number.isFinite(value)) return CARB_WEIGHT_DEFAULT_KG
-  return Math.min(CARB_WEIGHT_MAX_KG, Math.max(CARB_WEIGHT_MIN_KG, Math.round(value)))
+  const rounded = Math.round(value * 10) / 10
+  return Math.min(CARB_WEIGHT_MAX_KG, Math.max(CARB_WEIGHT_MIN_KG, rounded))
+}
+
+const RICE_CARB_G = 68
+const BANANA_CARB_G = 25
+const BREAD_CARB_G = 15
+
+function riceBowlsLabel(grams: number): string {
+  const bowls = Math.round((grams / RICE_CARB_G) * 10) / 10
+  return `밥 ${bowls.toFixed(1)}공기`
+}
+
+/** 탄수화물 g을 밥·바나나·식빵으로 바꿔 보여 준다. */
+export function carbFoodGuide(grams: number): string {
+  if (!Number.isFinite(grams) || grams <= 0) return ''
+  const rounded = Math.round(grams)
+  if (rounded < 20) {
+    const slices = Math.max(1, Math.round(rounded / BREAD_CARB_G))
+    return `≒ 식빵 ${slices}장`
+  }
+  if (rounded < 48) {
+    const bananas = Math.max(1, Math.round(rounded / BANANA_CARB_G))
+    return bananas === 1 ? '≒ 바나나 1개' : `≒ 바나나 ${bananas}개`
+  }
+
+  const bowls = Math.floor(rounded / RICE_CARB_G)
+  const remainder = rounded - bowls * RICE_CARB_G
+  if (bowls >= 1 && remainder >= 20 && remainder <= 32) {
+    return bowls === 1 ? '≒ 밥 1공기 + 바나나 1개' : `≒ 밥 ${bowls}공기 + 바나나 1개`
+  }
+  if (bowls >= 1 && remainder >= 12 && remainder <= 18) {
+    return bowls === 1 ? '≒ 밥 1공기 + 식빵 1장' : `≒ 밥 ${bowls}공기 + 식빵 1장`
+  }
+  return `≒ ${riceBowlsLabel(rounded)}`
+}
+
+export function carbFoodGuideRange(minGrams: number, maxGrams: number): string {
+  if (minGrams === maxGrams) return carbFoodGuide(minGrams)
+  return carbFoodGuide((minGrams + maxGrams) / 2)
 }
 
 export function parseCarbHeight(value: string): number | null {
@@ -325,13 +364,14 @@ export function formatCarbResultText(settings: CarbSettings): string {
   lines.push(
     `운동 강도: ${intensityLabel(settings.intensity)}`,
     `다이어트 중이에요: ${settings.diet ? '켜짐' : '꺼짐'}`,
-    `탄수화물 ${carbs.min}–${carbs.max}g/일 (${coefficient.min}–${coefficient.max}g/kg)`,
+    `탄수화물 ${carbs.min}–${carbs.max}g/일 (${coefficient.min}–${coefficient.max}g/kg) ${carbFoodGuideRange(carbs.min, carbs.max)}`,
     `단백질 참고 ${protein.min}–${protein.max}g/일 (${PROTEIN_G_PER_KG.min}–${PROTEIN_G_PER_KG.max}g/kg)`,
     '',
     `러닝 시간대: ${runTimeLabel(settings.runTime)}`,
     `식사: ${mealPlanLabel(settings.meals)}`,
     ...portions.map(
-      (slot) => `${slot.label} ${slot.minGrams}–${slot.maxGrams}g (${slot.ratio}%)`,
+      (slot) =>
+        `${slot.label} ${slot.minGrams}–${slot.maxGrams}g (${slot.ratio}%) ${carbFoodGuideRange(slot.minGrams, slot.maxGrams)}`,
     ),
     '',
     CARB_DISCLAIMER,

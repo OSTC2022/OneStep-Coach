@@ -15,8 +15,12 @@ import {
   isSessionPackageTrashEnabled,
   sumSessionPackageRevenue,
 } from '@/lib/actions/sessions'
+import { getKstDateKey } from '@/lib/date'
 import {
+  isMonthlyPlanPackage,
+  isMonthlyRecurringPlan,
   listPackageExtensionPayments,
+  parseMonthlyPlanMonthsFromNote,
   rewritePackageExtensionPayments,
 } from '@/lib/session-package-utils'
 
@@ -48,6 +52,8 @@ export type MonthlyRevenueLine = {
   paymentMethod: string | null
   paymentMethodCode: string | null
   sessions: number | null
+  /** 결제 상세 표시용 — 수업권 회차 또는 월정액 기간 */
+  planLabel: string
 }
 
 export type MonthlyRevenueBucket = {
@@ -102,18 +108,36 @@ function formatMonthLabel(year: number, month: number): string {
   return `${year}년 ${month}월`
 }
 
+function kstYearMonthDay(date = new Date()): { year: number; month: number; day: number } {
+  const key = getKstDateKey(date)
+  return {
+    year: Number(key.slice(0, 4)),
+    month: Number(key.slice(5, 7)),
+    day: Number(key.slice(8, 10)),
+  }
+}
+
 function parseMonthKey(monthKey?: string | null): { year: number; month: number } {
-  const now = new Date()
+  const current = kstYearMonthDay()
   const match = monthKey?.trim().match(/^(\d{4})-(\d{2})$/)
   if (!match) {
-    return { year: now.getFullYear(), month: now.getMonth() + 1 }
+    return { year: current.year, month: current.month }
   }
   const year = Number(match[1])
   const month = Number(match[2])
   if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
-    return { year: now.getFullYear(), month: now.getMonth() + 1 }
+    return { year: current.year, month: current.month }
   }
   return { year, month }
+}
+
+function revenuePlanLabel(sessions: number | null, note: string | null | undefined): string {
+  if (isMonthlyRecurringPlan(note)) return '월정액 · 매월'
+  const months = parseMonthlyPlanMonthsFromNote(note)
+  if (months != null) return `월정액 · ${months}개월`
+  if (isMonthlyPlanPackage(note) || sessions === 0) return '월정액'
+  if (sessions != null) return `${sessions}회`
+  return '월정액'
 }
 
 function getMonthRange(year: number, month: number) {
@@ -137,8 +161,7 @@ export async function getReportDashboardData(
   monthKey?: string | null,
 ): Promise<ReportDashboardData> {
   const supabase = await createClient()
-  const now = new Date()
-  const current = { year: now.getFullYear(), month: now.getMonth() + 1 }
+  const current = kstYearMonthDay()
   const selected = parseMonthKey(monthKey)
   const previous = shiftMonth(selected.year, selected.month, -1)
 
@@ -148,7 +171,7 @@ export async function getReportDashboardData(
     selected.year === current.year && selected.month === current.month
 
   const daysInSelectedMonth = isCurrentMonth
-    ? Math.max(1, now.getDate())
+    ? Math.max(1, current.day)
     : selectedRange.dayCount
 
   const trendMonths = Array.from({ length: 12 }, (_, index) => {
@@ -445,6 +468,7 @@ export async function getMonthlyRevenueDetail(
       paymentMethod: paymentMethodLabel(row.payment_method),
       paymentMethodCode: row.payment_method,
       sessions: row.total_sessions,
+      planLabel: revenuePlanLabel(row.total_sessions, row.note),
     })
   }
 
@@ -463,6 +487,7 @@ export async function getMonthlyRevenueDetail(
         paymentMethod: paymentMethodLabel(row.payment_method),
         paymentMethodCode: row.payment_method,
         sessions: null,
+        planLabel: '월정액',
       })
     })
   }

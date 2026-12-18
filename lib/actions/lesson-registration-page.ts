@@ -1,6 +1,6 @@
 'use server'
 
-import { format, subDays } from 'date-fns'
+import { getKstDateKey, shiftDateKey } from '@/lib/date'
 import { getMembers } from '@/lib/actions/members'
 import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
 import { LIST_PAGE_SIZE } from '@/lib/list-pagination'
@@ -8,10 +8,10 @@ import { LIST_PAGE_SIZE } from '@/lib/list-pagination'
 const RECENT_LESSON_DAYS = 7
 
 function getRecentLessonDateRange() {
-  const today = new Date()
+  const today = getKstDateKey()
   return {
-    dateFrom: format(subDays(today, RECENT_LESSON_DAYS - 1), 'yyyy-MM-dd'),
-    dateTo: format(today, 'yyyy-MM-dd'),
+    dateFrom: shiftDateKey(today, -(RECENT_LESSON_DAYS - 1)),
+    dateTo: today,
   }
 }
 

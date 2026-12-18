@@ -40,7 +40,7 @@ export function sumMileageLogsKm(
     if (isOfflineClassAttendanceLog(row)) return sum
     return sum + Number(row.distance_km ?? 0)
   }, 0)
-  return Math.round(total * 10) / 10
+  return roundMileageKm(total)
 }
 
 /**
@@ -61,7 +61,7 @@ export function aggregateMonthlyMileageByMember(
   }
 
   for (const [memberId, km] of totals) {
-    totals.set(memberId, Math.round(km * 10) / 10)
+    totals.set(memberId, roundMileageKm(km))
   }
 
   return totals
@@ -73,8 +73,14 @@ export function compareMileageDistanceDesc(kmA: number, kmB: number): number {
   return 0
 }
 
+/** 랭킹·하이라이트 공통 — 소수 첫째 자리 반올림 */
+export function roundMileageKm(km: number): number {
+  if (!Number.isFinite(km)) return 0
+  return Math.round(km * 10) / 10
+}
+
 export function formatMileageKmDisplay(km: number): string {
-  return `${km.toFixed(1)}km`
+  return `${roundMileageKm(km).toFixed(1)}km`
 }
 
 function assignMileageRanks(

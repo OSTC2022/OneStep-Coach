@@ -101,21 +101,21 @@ export const ATTENDANCE_LESSON_SELECT = `
 
 export const LESSON_CALENDAR_SELECT_LEGACY = `
   ${LESSON_CORE_SELECT},
-  member:members(id, name, sport, age, birth_date, height_cm),
+  member:members(id, name, sport, age, birth_date),
   instructor:instructors(id, name, calendar_color)
 `
 
 export const LESSON_CALENDAR_SELECT_NO_DRINK = `
   ${LESSON_CORE_SELECT},
   ${LESSON_RECURRENCE_SELECT},
-  member:members(id, name, sport, age, birth_date, height_cm),
+  member:members(id, name, sport, age, birth_date),
   instructor:instructors(id, name, calendar_color)
 `
 
 export const LESSON_CALENDAR_SELECT = `
   ${LESSON_CORE_SELECT},
   ${LESSON_RECURRENCE_SELECT},
-  member:members(id, name, sport, age, birth_date, height_cm, drink_preference),
+  member:members(id, name, sport, age, birth_date),
   instructor:instructors(id, name, calendar_color)
 `
 

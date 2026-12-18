@@ -1,18 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import {
-  Black_Han_Sans,
-  Caveat,
-  Dancing_Script,
-  Do_Hyeon,
-  Gaegu,
-  Geist,
-  Geist_Mono,
-  Nanum_Pen_Script,
-  Noto_Sans_KR,
-  Noto_Serif_KR,
-  Orbitron,
-  Pacifico,
-} from 'next/font/google'
+import { Geist, Noto_Sans_KR } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { Toaster } from '@/components/ui/sonner'
 import { OnestepSplashLayer } from '@/components/brand/onestep-splash-layer'
@@ -30,86 +17,14 @@ const geistSans = Geist({
   variable: '--font-geist-sans',
   display: 'swap',
 })
-const geistMono = Geist_Mono({
-  subsets: ['latin'],
-  variable: '--font-geist-mono',
-  display: 'swap',
-})
 const notoSansKr = Noto_Sans_KR({
   subsets: ['latin'],
-  weight: ['400', '500', '700', '900'],
+  weight: ['400', '500', '700'],
   variable: '--font-noto-sans-kr',
   display: 'swap',
 })
-const notoSerifKr = Noto_Serif_KR({
-  subsets: ['latin'],
-  weight: ['400', '600', '700'],
-  variable: '--font-noto-serif-kr',
-  display: 'swap',
-})
-const blackHanSans = Black_Han_Sans({
-  subsets: ['latin'],
-  weight: '400',
-  variable: '--font-black-han-sans',
-  display: 'swap',
-})
-const doHyeon = Do_Hyeon({
-  subsets: ['latin'],
-  weight: '400',
-  variable: '--font-do-hyeon',
-  display: 'swap',
-})
-const orbitron = Orbitron({
-  subsets: ['latin'],
-  weight: ['500', '700', '800'],
-  variable: '--font-orbitron',
-  display: 'swap',
-})
-const nanumPen = Nanum_Pen_Script({
-  subsets: ['latin'],
-  weight: '400',
-  variable: '--font-nanum-pen',
-  display: 'swap',
-})
-const gaegu = Gaegu({
-  subsets: ['latin'],
-  weight: ['400', '700'],
-  variable: '--font-gaegu',
-  display: 'swap',
-})
-const pacifico = Pacifico({
-  subsets: ['latin'],
-  weight: '400',
-  variable: '--font-pacifico',
-  display: 'swap',
-})
-const dancingScript = Dancing_Script({
-  subsets: ['latin'],
-  weight: ['500', '700'],
-  variable: '--font-dancing-script',
-  display: 'swap',
-})
-const caveat = Caveat({
-  subsets: ['latin'],
-  weight: ['500', '700'],
-  variable: '--font-caveat',
-  display: 'swap',
-})
 
-const portalFontVariables = [
-  geistSans.variable,
-  geistMono.variable,
-  notoSansKr.variable,
-  notoSerifKr.variable,
-  blackHanSans.variable,
-  doHyeon.variable,
-  orbitron.variable,
-  nanumPen.variable,
-  gaegu.variable,
-  pacifico.variable,
-  dancingScript.variable,
-  caveat.variable,
-].join(' ')
+const portalFontVariables = [geistSans.variable, notoSansKr.variable].join(' ')
 
 const SITE_DESCRIPTION =
   '원스텝 트레이닝센터 — 러닝과 트레이닝을 함께하는 공간. OneStep Training Center'

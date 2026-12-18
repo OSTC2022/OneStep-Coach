@@ -11,6 +11,7 @@ import {
   DEFAULT_ADULT_RUNNING_PORTAL_LEAGUE_LABEL,
   DEFAULT_ADULT_RUNNING_PORTAL_TITLE,
 } from '@/lib/running-league/adult-running-portal-defaults'
+import { toKstDateKey } from '@/lib/date'
 import { resolvePortalRankingCycleStartDate } from '@/lib/running-league/portal-ranking-cycle'
 import type {
   AdultRunningPortalHeaderStyle,
@@ -72,7 +73,7 @@ function mapDisplayFromCenter(
     portalTitle: center.adult_running_portal_title?.trim() || DEFAULT_ADULT_RUNNING_PORTAL_TITLE,
     notice: center.adult_running_portal_notice?.trim() || null,
     beatRivalMemberId,
-    rankingReferenceDate: center.adult_running_portal_ranking_reference_date ?? null,
+    rankingReferenceDate: toKstDateKey(center.adult_running_portal_ranking_reference_date),
     rankingCycleStartDate: resolvePortalRankingCycleStartDate(
       center.adult_running_portal_ranking_cycle_start_date,
     ),

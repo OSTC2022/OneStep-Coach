@@ -32,7 +32,7 @@ export function PortalRouletteParticipantList({
       memberColorMap,
       beatRivalMemberId,
     })
-    const title = mode === 'beat_rival' ? '이겨라 참가자' : '마일리지왕 참가자'
+    const title = mode === 'beat_rival' ? '행운 룰렛 참가자' : '마일리지왕 참가자'
     const emptyMessage =
       mode === 'beat_rival'
         ? `이번 달 ${MILEAGE_KM_PER_ROULETTE_SLOT}km 이상 기록이 있는 회원이 없습니다.`

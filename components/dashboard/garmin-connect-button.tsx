@@ -103,6 +103,31 @@ function useGarminConnection(initial?: GarminConnectionPublic) {
   return { status, loading, pending, connect, disconnect }
 }
 
+function GarminStatusLight({
+  connected,
+  loading,
+}: {
+  connected: boolean
+  loading: boolean
+}) {
+  const label = loading ? '가민 연동 확인 중' : connected ? '가민 연동됨' : '가민 미연동'
+
+  return (
+    <span
+      className={cn(
+        'h-2.5 w-2.5 shrink-0 rounded-full',
+        loading
+          ? 'bg-zinc-500'
+          : connected
+            ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]'
+            : 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.95)]',
+      )}
+      title={label}
+      aria-hidden
+    />
+  )
+}
+
 /** 상단 헤더용 콤팩트 버튼 */
 export function GarminHeaderButton({
   className,
@@ -114,6 +139,11 @@ export function GarminHeaderButton({
   const { status, loading, pending, connect, disconnect } = useGarminConnection(initial)
 
   const label = status.connected ? '가민 연동됨' : '가민 연동하기'
+  const statusLabel = loading
+    ? '가민 연동 확인 중'
+    : status.connected
+      ? '가민 연동됨'
+      : '가민 미연동'
 
   function handleHeaderClick() {
     if (status.connected) {
@@ -135,8 +165,8 @@ export function GarminHeaderButton({
       )}
       disabled={loading || pending}
       onClick={handleHeaderClick}
-      aria-label={label}
-      title={label}
+      aria-label={`${label}, ${statusLabel}`}
+      title={statusLabel}
     >
       {loading || pending ? (
         <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#AAFF00]" />
@@ -144,6 +174,7 @@ export function GarminHeaderButton({
         <Watch className="h-4 w-4 shrink-0 text-[#AAFF00]" />
       )}
       <span>{label}</span>
+      <GarminStatusLight connected={status.connected} loading={loading} />
     </Button>
   )
 }
@@ -169,6 +200,7 @@ export function GarminConnectCard({
         <p className="flex items-center gap-1.5 text-sm font-semibold">
           <Watch className="h-4 w-4 shrink-0 text-[#AAFF00]" />
           {status.connected ? '가민 연동됨' : '가민(Garmin) 연동'}
+          <GarminStatusLight connected={status.connected} loading={loading} />
         </p>
         <p className="text-[11px] leading-relaxed text-muted-foreground">
           {status.connected

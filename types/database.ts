@@ -69,6 +69,8 @@ export interface Member {
   duplicate_of_member_id?: string | null
   duplicate_match_reason?: string | null
   linked_at?: string | null
+  last_lesson_at?: string | null
+  last_payment_at?: string | null
   // Joined relations
   primary_instructor?: Instructor
 }

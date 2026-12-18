@@ -15,6 +15,7 @@ import {
   startOfMonth,
 } from 'date-fns'
 import { ko } from 'date-fns/locale'
+import { getKstDateKey } from '@/lib/date'
 import { Lesson, Instructor, AttendanceStatus } from '@/types/database'
 import { getLessonsForStatusView, updateLesson } from '@/lib/actions/lessons'
 import { pullGoogleCalendarChanges } from '@/lib/actions/google-calendar-sync'
@@ -48,6 +49,7 @@ import {
   parseGroupAttendanceCheckedInAt,
 } from '@/lib/group-lesson-attendance'
 import { toast } from 'sonner'
+import { LessonAftercareButton } from '@/components/lesson-aftercare/lesson-aftercare-button'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { TimeInput24 } from '@/components/ui/time-input-24'
@@ -569,7 +571,20 @@ const AthleteTile = memo(function AthleteTile({
             compact={!expanded}
           />
         </div>
-      ) : (
+      ) : null}
+      {isMemberLinked && lesson.member_id ? (
+        <LessonAftercareButton
+          memberId={lesson.member_id}
+          memberName={lesson.member?.name?.trim() || display.name}
+          lessonId={lesson.id}
+          lessonDate={lesson.lesson_date}
+          lessonType={lesson.lesson_type}
+          startTime={lesson.start_time}
+          sport={lesson.member?.sport}
+          compact={!expanded}
+        />
+      ) : null}
+      {!(isMemberLinked && lesson.member_id) ? (
         <>
           <button
             type="button"
@@ -615,7 +630,7 @@ const AthleteTile = memo(function AthleteTile({
             </button>
           ) : null}
         </>
-      )}
+      ) : null}
 
       {!isMemberLinked && !isAthleticsGroup ? (
         <LessonMemberLinkDialog
@@ -1446,7 +1461,7 @@ export function LessonStatusView({
   )
 
   const dateObj = parseISO(currentDate)
-  const today = format(new Date(), 'yyyy-MM-dd')
+  const today = getKstDateKey()
   const isToday =
     viewMode === 'day'
       ? currentDate === today
@@ -1665,7 +1680,7 @@ export function LessonStatusView({
 
   useEffect(() => {
     if (searchParams.has('date')) return
-    const targetDate = format(new Date(), 'yyyy-MM-dd')
+    const targetDate = getKstDateKey()
     syncUrl(targetDate, initialViewMode)
     if (selectedDate === targetDate) return
     setCurrentDate(targetDate)

@@ -30,7 +30,7 @@ type PortalRouletteGameProps = {
 
 const MODE_TABS: Array<{ value: PortalRouletteMode; label: string }> = [
   { value: 'mileage', label: '마일리지왕' },
-  { value: 'beat_rival', label: '이겨라' },
+  { value: 'beat_rival', label: '행운 룰렛' },
   { value: 'attendance', label: '출석왕' },
 ]
 
@@ -39,7 +39,7 @@ function modeHint(mode: PortalRouletteMode): string {
     return `마일리지왕 참가자만 표시됩니다. 마일리지는 ${MILEAGE_KM_PER_ROULETTE_SLOT}km당 돌림판 1칸씩 추가됩니다.`
   }
   if (mode === 'beat_rival') {
-    return `이겨라 참가자만 표시됩니다. 마일리지는 ${MILEAGE_KM_PER_ROULETTE_SLOT}km당 돌림판 1칸씩 추가됩니다.`
+    return `행운 룰렛 참가자만 표시됩니다. 마일리지는 ${MILEAGE_KM_PER_ROULETTE_SLOT}km당 돌림판 1칸씩 추가됩니다.`
   }
   return '출석왕 참가자만 표시됩니다. 출석 1회마다 칸이 하나씩 늘어납니다.'
 }

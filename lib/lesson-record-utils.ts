@@ -1,4 +1,5 @@
 import { format, parseISO } from 'date-fns'
+import { getKstDateKey } from '@/lib/date'
 
 export type LessonNumberingRow = {
   id: string
@@ -213,11 +214,11 @@ function parseLessonStartMinutes(startTime: string | null | undefined): number |
 }
 
 export function formatLocalDateKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  return getKstDateKey(date)
 }
 
 export function getTodayDateKey(asOf: Date = new Date()) {
-  return formatLocalDateKey(asOf)
+  return getKstDateKey(asOf)
 }
 
 /** 수업 시작 시각이 기준 시각 이전(또는 같음)인지 */

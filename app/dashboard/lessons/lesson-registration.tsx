@@ -1,8 +1,10 @@
 'use client'
 
+import { getKstDateKey, shiftDateKey } from '@/lib/date'
+
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
-import { format, parseISO, subDays } from 'date-fns'
+import { format, parseISO } from 'date-fns'
 import { ko } from 'date-fns/locale'
 import { createClient } from '@/lib/supabase/client'
 import {
@@ -84,10 +86,10 @@ interface LessonRegistrationProps {
 const RECENT_LESSON_DAYS = 7
 
 function getRecentLessonDateRange() {
-  const today = new Date()
+  const today = getKstDateKey()
   return {
-    dateFrom: format(subDays(today, RECENT_LESSON_DAYS - 1), 'yyyy-MM-dd'),
-    dateTo: format(today, 'yyyy-MM-dd'),
+    dateFrom: shiftDateKey(today, -(RECENT_LESSON_DAYS - 1)),
+    dateTo: today,
   }
 }
 
@@ -142,7 +144,7 @@ export function LessonRegistration({
 
   const [formData, setFormData] = useState({
     instructor_id: '',
-    lesson_date: new Date().toISOString().split('T')[0],
+    lesson_date: getKstDateKey(),
     start_time: '',
     end_time: '',
     lesson_type: '개인레슨',
@@ -347,7 +349,7 @@ export function LessonRegistration({
     setSignatureData(null)
     setFormData({
       instructor_id: '',
-      lesson_date: new Date().toISOString().split('T')[0],
+      lesson_date: getKstDateKey(),
       start_time: '',
       end_time: '',
       lesson_type: '개인레슨',

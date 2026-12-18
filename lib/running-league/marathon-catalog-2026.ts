@@ -25,7 +25,7 @@ export type MarathonCatalogItem = {
 }
 
 export const MARATHON_CATALOG_SOURCE = {
-  label: '마라톤온라인 대회일정',
+  label: '마라톤온라인 대회 일정',
   href: 'http://www.marathon.pe.kr/schedule_index.html',
   dataHref: 'http://www.roadrun.co.kr/schedule/list.php?syear_key=2026',
 } as const

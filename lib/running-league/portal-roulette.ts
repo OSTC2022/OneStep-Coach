@@ -16,12 +16,12 @@ export type PortalRouletteSlot = {
   weight: number
 }
 
-/** 마일리지왕·이겨라 룰렛 — 10km당 칸 1개 */
+/** 마일리지왕·행운 룰렛 — 10km당 칸 1개 */
 export const MILEAGE_KM_PER_ROULETTE_SLOT = 10
 
 export function portalRouletteModeLabel(mode: PortalRouletteMode): string {
   if (mode === 'mileage') return '마일리지왕'
-  if (mode === 'beat_rival') return '이겨라'
+  if (mode === 'beat_rival') return '행운 룰렛'
   return '출석왕'
 }
 
@@ -70,7 +70,7 @@ function pushMileageMemberSlots(
   kind: 'mileage' | 'beat_rival' = 'mileage',
 ) {
   const sliceCount = mileageKmToRouletteSlotCount(row.mileageKm)
-  const label = kind === 'beat_rival' ? '이겨라' : '마일리지왕'
+  const label = kind === 'beat_rival' ? '행운 룰렛' : '마일리지왕'
   for (let index = 0; index < sliceCount; index += 1) {
     slots.push({
       id: `${kind}-${row.memberId}-${index}`,
@@ -154,7 +154,7 @@ export function buildPortalRouletteMileageSlots(input: {
   return equalizeSlotWeights(slots)
 }
 
-/** 이겨라 룰렛 — 기간 마일리지 기준, 10km당 1칸 */
+/** 행운 룰렛 — 기간 마일리지 기준, 10km당 1칸 */
 export function buildPortalRouletteBeatRivalSlots(input: {
   mileageRows: ReadonlyArray<MileageDistanceRankRow>
   memberColorMap: Map<string, string>
@@ -169,7 +169,7 @@ export function buildPortalRouletteBeatRivalSlots(input: {
     slots.push({
       id: 'beat_rival-empty',
       kind: 'beat_rival',
-      label: '이겨라',
+      label: '행운 룰렛',
       sublabel: '10km 미만',
       color: '#64748b',
       weight: 0,
@@ -230,7 +230,7 @@ export function formatPortalRouletteResult(slot: PortalRouletteSlot): string {
 
 export function formatPortalRouletteResultKindLabel(slot: PortalRouletteSlot): string {
   if (slot.kind === 'mileage') return '마일리지왕'
-  if (slot.kind === 'beat_rival') return '이겨라'
+  if (slot.kind === 'beat_rival') return '행운 룰렛'
   if (slot.kind === 'attendance') return '출석왕'
   return slot.label
 }
@@ -246,7 +246,7 @@ export function formatPortalRouletteHint(slots: ReadonlyArray<PortalRouletteSlot
       .filter((memberId): memberId is string => Boolean(memberId)),
   )
   if (beatRivalMemberIds.size > 0) {
-    return `총 ${slots.length}칸 · 이겨라 ${beatRivalMemberIds.size}명`
+    return `총 ${slots.length}칸 · 행운 룰렛 ${beatRivalMemberIds.size}명`
   }
 
   const mileageMemberIds = new Set(

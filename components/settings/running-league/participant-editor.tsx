@@ -16,6 +16,7 @@ import {
   upsertRunningLeagueRecord,
 } from '@/lib/actions/running-league'
 import { ParticipantGoalForm } from '@/components/settings/running-league/participant-goal-form'
+import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import {
   RUNNING_LEAGUE_MEMBER_LEVELS,
   participantToGoalForm,
@@ -84,7 +85,7 @@ export function ParticipantEditor({
   onUpdated,
   onRemoved,
 }: ParticipantEditorProps) {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = getKstDateKey()
   const participantRecoveries = useMemo(
     () => dailyRecoveries.filter((row) => row.participant_id === participant.id),
     [dailyRecoveries, participant.id],

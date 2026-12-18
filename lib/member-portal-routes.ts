@@ -9,7 +9,10 @@ export function isMemberPortalRole(role: UserRole | string | null | undefined): 
 }
 
 export function isMemberPortalPath(pathname: string): boolean {
-  return pathname === '/dashboard/my' || pathname.startsWith('/dashboard/my/')
+  if (pathname === '/dashboard/my' || pathname.startsWith('/dashboard/my/')) return true
+  if (pathname === '/dashboard/running-portal') return true
+  if (pathname === '/dashboard/profile') return true
+  return false
 }
 
 /** 회원 역할·종목에 맞는 포털 홈 경로 */

@@ -53,6 +53,18 @@ export const SIDEBAR_MENU_ITEMS: SidebarMenuItemDef[] = [
     roles: ['admin'],
   },
   {
+    id: '/dashboard/applications',
+    title: '신청/상담 관리',
+    url: '/dashboard/applications',
+    roles: ['admin'],
+  },
+  {
+    id: '/dashboard/shop-admin',
+    title: '굿즈/주문 관리',
+    url: '/dashboard/shop-admin',
+    roles: ['admin'],
+  },
+  {
     id: '/dashboard/sessions',
     title: '세션/결제',
     url: '/dashboard/sessions',

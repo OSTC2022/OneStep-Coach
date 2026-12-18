@@ -1,3 +1,4 @@
+import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import type {
   RunningLeagueDailyRecovery,
   RecoveryCoachCompliance,
@@ -6,6 +7,14 @@ import type {
   RecoveryPain,
   RecoveryStretching,
 } from '@/lib/types'
+
+function shiftKstDateKeyDays(dateKey: string, deltaDays: number): string {
+  const year = Number(dateKey.slice(0, 4))
+  const month = Number(dateKey.slice(5, 7))
+  const day = Number(dateKey.slice(8, 10))
+  const shifted = new Date(Date.UTC(year, month - 1, day + deltaDays))
+  return shifted.toISOString().slice(0, 10)
+}
 
 export type RecoveryAlertType = 'pain_severe' | 'overtraining' | 'coach_overtraining'
 
@@ -209,9 +218,7 @@ export function collectRecoveryAlerts(
   options?: { days?: number },
 ): RecoveryAlert[] {
   const days = options?.days ?? 14
-  const cutoff = new Date()
-  cutoff.setDate(cutoff.getDate() - days)
-  const cutoffIso = cutoff.toISOString().slice(0, 10)
+  const cutoffIso = shiftKstDateKeyDays(getKstDateKey(), -days)
 
   const alerts: RecoveryAlert[] = []
   for (const entry of entries) {

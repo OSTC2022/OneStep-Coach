@@ -13,6 +13,7 @@ import {
   CENTER_INFO,
   COACHES,
   FACILITY_FEATURES,
+  FUNNEL_LINKS,
   FAQ_ITEMS,
   MEMBERSHIP_TIERS,
   METHOD_STEPS,
@@ -33,7 +34,7 @@ export function BrandHomePage() {
       <BrandNav />
 
       {/* SECTION 01 — HERO */}
-      <section className="relative flex min-h-[100dvh] flex-col justify-end overflow-hidden pb-16 pt-24 sm:pb-20 sm:pt-28">
+      <section className="relative flex min-h-[100dvh] flex-col justify-end overflow-hidden pb-16 pt-36 sm:pb-20 sm:pt-40">
         <div className="absolute inset-0">
           <BrandMedia
             src="/brand/hero-placeholder.svg"
@@ -64,12 +65,15 @@ export function BrandHomePage() {
             당신의 다음 목표를 함께 만들어갑니다.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <a href="#contact" className="bs-btn bs-btn-primary">
-              체험 수업 신청
-            </a>
-            <a href="#programs" className="bs-btn bs-btn-ghost">
-              프로그램 알아보기
-            </a>
+            {FUNNEL_LINKS.map((item, index) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={index === 1 ? 'bs-btn bs-btn-primary' : 'bs-btn bs-btn-ghost'}
+              >
+                {item.label}
+              </Link>
+            ))}
           </div>
         </div>
 
@@ -629,6 +633,9 @@ export function BrandHomePage() {
               </a>
             </div>
             <div className="space-y-2">
+              <Link href="/shop" className="block text-white/80 no-underline">
+                굿즈 샵
+              </Link>
               <Link href={BRAND.loginHref} className="block text-white/80 no-underline">
                 회원 로그인
               </Link>

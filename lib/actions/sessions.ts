@@ -1,5 +1,7 @@
 'use server'
 
+import { getKstDateKey, shiftDateKey } from '@/lib/date'
+
 import { requireRole } from '@/lib/actions/auth'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
@@ -30,7 +32,6 @@ import {
   preservePackageExtensionMarkers,
   sumPackageExtensionAmounts,
 } from '@/lib/session-package-utils'
-import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import {
   pickSessionPackageIdForDeduction,
   type SessionPackageDeductionCandidate,
@@ -670,8 +671,7 @@ export async function reconcileSessionPackageRemaining(
 }
 
 function getCurrentMonthStartKey() {
-  const now = new Date()
-  return new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
+  return `${getKstDateKey().slice(0, 7)}-01`
 }
 
 export type RecentSessionPayment = {
@@ -1288,7 +1288,7 @@ export async function pauseSessionPackage(
     return { error: '이미 일시정지된 수업권입니다.' }
   }
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = getKstDateKey()
   const { data, error } = await supabase
     .from('session_packages')
     .update({ paused_at: today })
@@ -1344,7 +1344,7 @@ export async function resumeSessionPackage(
     return { error: '일시정지 상태가 아닙니다.' }
   }
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = getKstDateKey()
   const pausedDays = diffCalendarDays(pkg.paused_at!, today)
   if (pausedDays == null || pausedDays < 0) {
     return { error: '일시정지 기간을 계산할 수 없습니다.' }
@@ -1606,14 +1606,13 @@ export async function getExpiringPackages(days: number = 7): Promise<SessionPack
   const supabase = await createClient()
   const trashEnabled = await isSessionPackageTrashEnabled()
 
-  const futureDate = new Date()
-  futureDate.setDate(futureDate.getDate() + days)
+  const futureDate = shiftDateKey(getKstDateKey(), days)
 
   let query = supabase
     .from('session_packages')
     .select(`${SESSION_PACKAGE_LIST_SELECT}, member:members(id, name, phone)`)
     .eq('is_active', true)
-    .lte('expires_at', futureDate.toISOString().split('T')[0])
+    .lte('expires_at', futureDate)
     .order('expires_at', { ascending: true })
     .limit(50)
 

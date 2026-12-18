@@ -68,6 +68,7 @@ import {
   MEMBER_PORTAL_SHELL_CLASS,
 } from '@/lib/running-league/member-portal-layout'
 import { MarathonEventLabels } from '@/components/dashboard/marathon-event-labels'
+import { MARATHON_REGIONS } from '@/lib/running-league/marathon-catalog-2026'
 
 type MemberMarathonScheduleProps = {
   bundle: CenterMarathonScheduleBundle
@@ -108,6 +109,8 @@ export function MemberMarathonSchedule({
   const [activeEvent, setActiveEvent] = useState<MarathonEventView | null>(null)
   const [sectionOpen, setSectionOpen] = useState(contentOnly)
   const [distanceFilters, setDistanceFilters] = useState<MarathonDistanceFilter[]>([])
+  const [regionFilter, setRegionFilter] = useState('전체')
+  const [openOnly, setOpenOnly] = useState(false)
   const [mySignupsOnly, setMySignupsOnly] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [refreshing, setRefreshing] = useState(false)
@@ -254,6 +257,8 @@ export function MemberMarathonSchedule({
     const query = searchQuery.trim()
     const list = events.filter((event) => {
       if (!marathonEventMatchesDistanceFilters(event, distanceFilters)) return false
+      if (regionFilter !== '전체' && event.region !== regionFilter) return false
+      if (openOnly && event.status !== 'open' && !event.registration_open_active) return false
       if (mySignupsOnly) {
         if (!(signupDraft[event.id] ?? event.is_signed_up)) return false
       }
@@ -286,7 +291,7 @@ export function MemberMarathonSchedule({
         is_pinned: pinDraft[event.id] ?? event.is_pinned,
       }))
       .sort(compareMarathonEventsForDisplay)
-  }, [events, distanceFilters, mySignupsOnly, signupDraft, pinDraft, searchQuery])
+  }, [events, distanceFilters, regionFilter, openOnly, mySignupsOnly, signupDraft, pinDraft, searchQuery])
 
   const signedUpCount = filteredEvents.filter(
     (event) => signupDraft[event.id] ?? event.is_signed_up,
@@ -723,6 +728,31 @@ export function MemberMarathonSchedule({
         >
           내 참여{mySignupTotal > 0 ? ` ${mySignupTotal}` : ''}
         </button>
+        <Select value={regionFilter} onValueChange={setRegionFilter}>
+          <SelectTrigger className="h-7 w-[6.5rem] border-zinc-700 bg-black/40 px-2 text-[11px] text-zinc-200">
+            <SelectValue placeholder="지역" />
+          </SelectTrigger>
+          <SelectContent>
+            {MARATHON_REGIONS.map((region) => (
+              <SelectItem key={region} value={region}>
+                {region}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <button
+          type="button"
+          onClick={() => setOpenOnly((value) => !value)}
+          className={cn(
+            'rounded-md border px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-colors',
+            openOnly
+              ? 'border-lime-400/50 bg-lime-500/20 text-lime-100'
+              : 'border-zinc-700 bg-black/40 text-zinc-400 hover:border-lime-500/30 hover:text-zinc-200',
+          )}
+          aria-pressed={openOnly}
+        >
+          접수중인 대회만 보기
+        </button>
         {MARATHON_DISTANCE_FILTERS.map((filter) => {
           const active = distanceFilters.includes(filter.id)
           return (
@@ -754,8 +784,12 @@ export function MemberMarathonSchedule({
             ? '검색 결과가 없습니다.'
             : mySignupsOnly
               ? '참여 신청한 대회가 없습니다.'
-              : distanceFilters.length > 0
-                ? '선택한 종목이 포함된 대회가 없습니다.'
+              : openOnly
+                ? '접수중인 대회가 없습니다.'
+                : regionFilter !== '전체'
+                  ? '선택한 지역의 대회가 없습니다.'
+                  : distanceFilters.length > 0
+                    ? '선택한 종목이 포함된 대회가 없습니다.'
                 : monthKey === MARATHON_SCHEDULE_ALL_KEY
                   ? '등록된 대회 일정이 없습니다.'
                   : '이 달 등록된 대회 일정이 없습니다.'}
@@ -1161,6 +1195,7 @@ function MarathonEventRow({
               eventDate={event.event_date}
               registrationEndDate={event.registration_end_date}
               customLabels={event.custom_labels}
+              status={event.status}
             />
           </span>
           {event.location_label || event.region ? (
@@ -1181,7 +1216,7 @@ function MarathonEventRow({
                 onClick={(clickEvent) => clickEvent.stopPropagation()}
                 className="inline-flex items-center gap-0.5 rounded-full border border-lime-500/25 px-2 py-0.5 text-[10px] text-lime-200 hover:bg-lime-500/10"
               >
-                참가신청
+                공식 신청
                 <ExternalLink className="h-3 w-3" />
               </a>
             ) : null}
@@ -1345,6 +1380,7 @@ function ParticipantsDialog({
                     eventDate={event.event_date}
                     registrationEndDate={event.registration_end_date}
                     customLabels={event.custom_labels}
+                    status={event.status}
                     size="md"
                   />
                 </div>
@@ -1487,7 +1523,7 @@ function ParticipantsDialog({
                   <Button asChild variant="outline" size="sm" className="border-lime-500/25">
                     <a href={event.registration_href} target="_blank" rel="noopener noreferrer">
                       <ExternalLink className="mr-1 h-3.5 w-3.5" />
-                      참가신청
+                      공식 신청
                     </a>
                   </Button>
                 ) : null}

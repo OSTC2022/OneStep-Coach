@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { FeaturedRunningBadgeMark } from '@/components/dashboard/featured-running-badge'
 import { formatPbDistanceLabel } from '@/lib/running-league/pb-distance-labels'
 import type {
   PbDistanceLeaderboard,
@@ -448,8 +449,9 @@ export function PbHallOfFameWidget({
                         {row.rank <= 3 ? accent.label : row.rank}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-zinc-50">
-                          {row.memberName}
+                        <p className="flex min-w-0 items-center gap-1 truncate text-sm font-semibold text-zinc-50">
+                          <span className="truncate">{row.memberName}</span>
+                          <FeaturedRunningBadgeMark memberId={row.memberId} />
                           {isMe ? (
                             <span className="ml-1.5 text-[10px] font-medium text-lime-300">
                               ME

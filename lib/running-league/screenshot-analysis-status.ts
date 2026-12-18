@@ -1,3 +1,4 @@
+import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import type { RunningScreenshotExtraction } from '@/lib/running-league/screenshot-extraction'
 import {
   hasFullScreenshotExtraction,
@@ -31,7 +32,7 @@ export type ScreenshotAnalysisClassification = {
 }
 
 function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10)
+  return getKstDateKey()
 }
 
 export function countCoreExtractionFields(

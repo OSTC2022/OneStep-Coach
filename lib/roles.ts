@@ -69,6 +69,8 @@ export const ADMIN_PATHS = [
   '/dashboard/instructors',
   '/dashboard/reports',
   '/dashboard/settings',
+  '/dashboard/applications',
+  '/dashboard/shop-admin',
 ]
 
 export function isAdminPath(pathname: string): boolean {
@@ -139,7 +141,11 @@ export const MEMBER_PORTAL_PATHS = ['/dashboard/my', '/my'] as const
 
 export function isMemberPortalPath(pathname: string): boolean {
   if (pathname === '/my' || pathname.startsWith('/my/')) return true
-  return pathname === '/dashboard/my' || pathname.startsWith('/dashboard/my/')
+  if (pathname === '/dashboard/my' || pathname.startsWith('/dashboard/my/')) return true
+  // 하단 탭이 가리키는 회원 러닝 포털·프로필. 관리 경로는 스태프만.
+  if (pathname === '/dashboard/running-portal') return true
+  if (pathname === '/dashboard/profile') return true
+  return false
 }
 
 export function canAccessPath(role: AppRole, pathname: string): boolean {

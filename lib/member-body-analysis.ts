@@ -1,4 +1,5 @@
 import { differenceInDays, format, parseISO, startOfWeek, subDays } from 'date-fns'
+import { getKstDateKey } from '@/lib/date'
 import { ko } from 'date-fns/locale'
 import type { MemberBodyRecord } from '@/lib/actions/member-body-records'
 import type { BodyPeriodMode, BodyPeriodRange } from '@/lib/member-body-period-settings'
@@ -739,7 +740,7 @@ export function shouldShowChartTrendNotice(records: MemberBodyRecord[]): boolean
 /** 기록 이력·최근성에 따른 코치 체크 하단 멘트 */
 export function buildRecordHistoryNote(
   records: MemberBodyRecord[],
-  referenceDate: string = format(new Date(), 'yyyy-MM-dd'),
+  referenceDate: string = getKstDateKey(),
 ): string {
   const realRecords = getRealRecords(records)
   if (realRecords.length === 0) return '기록이 없습니다'
@@ -1525,7 +1526,7 @@ function buildCoachRecommendation(
 /** 코치·부모님 안내 리포트 — 오늘·최근 기록 중심 */
 export function buildCoachCheckReport(
   records: MemberBodyRecord[],
-  referenceDate: string = format(new Date(), 'yyyy-MM-dd'),
+  referenceDate: string = getKstDateKey(),
 ): CoachCheckReport {
   const ctx = buildCoachAnalysisContext(records, referenceDate)
   const overallStatus = determineCoachStatus(ctx)

@@ -72,11 +72,15 @@ function buildMonthDays(year: number, monthIndex: number): Array<string | null> 
 function pickDefaultInstructorId(
   instructors: Instructor[],
   currentInstructorId?: string | null,
+  currentUserName?: string | null,
 ): string {
-  const jang = instructors.find((i) => i.name.trim() === '장지용')
-  if (jang) return jang.id
   if (currentInstructorId && instructors.some((i) => i.id === currentInstructorId)) {
     return currentInstructorId
+  }
+  const name = currentUserName?.trim()
+  if (name) {
+    const byName = instructors.find((i) => i.name.trim() === name)
+    if (byName) return byName.id
   }
   return instructors[0]?.id ?? ''
 }
@@ -84,11 +88,13 @@ function pickDefaultInstructorId(
 export function CoachDayShareToolbarButton({
   instructors,
   currentInstructorId,
+  currentUserName,
   triggerClassName,
   defaultOpen = false,
 }: {
   instructors: Instructor[]
   currentInstructorId?: string | null
+  currentUserName?: string | null
   triggerClassName?: string
   defaultOpen?: boolean
 }) {
@@ -96,7 +102,7 @@ export function CoachDayShareToolbarButton({
   const [open, setOpen] = useState(false)
   const didAutoOpenRef = useRef(false)
   const [instructorId, setInstructorId] = useState(() =>
-    pickDefaultInstructorId(instructors, currentInstructorId),
+    pickDefaultInstructorId(instructors, currentInstructorId, currentUserName),
   )
   const [selectedDates, setSelectedDates] = useState<string[]>([today])
   const [viewMonth, setViewMonth] = useState(() => {
@@ -131,12 +137,17 @@ export function CoachDayShareToolbarButton({
 
   useEffect(() => {
     if (!instructors.length) return
-    setInstructorId((prev) =>
-      prev && instructors.some((item) => item.id === prev)
-        ? prev
-        : pickDefaultInstructorId(instructors, currentInstructorId),
-    )
-  }, [instructors, currentInstructorId])
+    setInstructorId((prev) => {
+      if (
+        currentInstructorId &&
+        instructors.some((item) => item.id === currentInstructorId)
+      ) {
+        return currentInstructorId
+      }
+      if (prev && instructors.some((item) => item.id === prev)) return prev
+      return pickDefaultInstructorId(instructors, currentInstructorId, currentUserName)
+    })
+  }, [instructors, currentInstructorId, currentUserName])
 
   useEffect(() => {
     if (!defaultOpen || didAutoOpenRef.current) return

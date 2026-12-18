@@ -171,7 +171,7 @@ export function MemberCenterContactCard({
 
   const coachCardHint = unassigned ? COACH_UNASSIGNED_HINT : COACH_INQUIRY_HINT
   const coachCardSubtitle = unassigned
-    ? '담당 코치: 자율배정'
+    ? '담당 코치: 센터 배정 (문의 시 안내)'
     : `담당 코치: ${formatCoachDisplayName(coach.name)}`
 
   const unavailableNotice = useMemo(

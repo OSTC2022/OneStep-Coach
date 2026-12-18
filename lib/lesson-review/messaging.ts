@@ -84,12 +84,12 @@ export function resolveSendMode(input: SendModeInput): {
   reason: string
 } {
   if (!input.liveFlag) {
-    return { mode: 'mock', reason: '실제 발송 스위치(LESSON_REVIEW_LIVE_SEND_ENABLED)가 꺼져 있어 모의 발송합니다.' }
+    return { mode: 'mock', reason: '실제 발송이 꺼져 있어 모의 발송합니다.' }
   }
   if (!input.templateId?.trim()) {
     return {
       mode: 'mock',
-      reason: '승인된 템플릿 ID(SOLAPI_KAKAO_LESSON_REVIEW_TEMPLATE_ID)가 없어 모의 발송합니다.',
+      reason: '승인된 알림톡 템플릿이 없어 모의 발송합니다.',
     }
   }
   return { mode: 'live', reason: '실제 발송 가능 상태입니다.' }

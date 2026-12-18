@@ -1,6 +1,6 @@
 'use server'
 
-import { format } from 'date-fns'
+import { getKstDateKey } from '@/lib/date'
 import { revalidatePath } from 'next/cache'
 import { requireRole } from '@/lib/actions/auth'
 import { getRunningPortalMemberForCurrentUser } from '@/lib/actions/staff-running-portal-member'
@@ -19,6 +19,7 @@ import {
   isMarathonRegistrationOpenActive,
   compareMarathonEventsForDisplay,
   normalizeMarathonDistances,
+  normalizeMarathonRegistrationStatus,
   resolveMarathonEventDistanceOptions,
   MARATHON_SCHEDULE_ALL_KEY,
   type MarathonCustomLabel,
@@ -28,6 +29,7 @@ import {
   type MarathonEventView,
 } from '@/lib/running-league/marathon-schedule'
 import { fetchLatestMarathonCatalog } from '@/lib/running-league/marathon-catalog-fetch'
+import { syncMarathonEvents, type MarathonSyncResult } from '@/lib/marathon-sync'
 import {
   filterMarathonCatalog,
   listMarathonCatalogYear,
@@ -39,6 +41,9 @@ import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 
 const EVENT_SELECT =
+  'id, title, event_date, location_label, registration_url, notes, is_hidden, region, is_featured, registration_open, registration_end_date, is_pinned, custom_labels, catalog_key, source_key, distances, registration_period, status, homepage_url, detail_url, organizer, is_manual, synced_at, created_at, updated_at'
+
+const EVENT_SELECT_BEFORE_SYNC =
   'id, title, event_date, location_label, registration_url, notes, is_hidden, region, is_featured, registration_open, registration_end_date, is_pinned, custom_labels, catalog_key, created_at, updated_at'
 
 const EVENT_SELECT_NO_PIN =
@@ -71,6 +76,11 @@ type MarathonEventRow = {
   is_pinned?: boolean | null
   custom_labels?: unknown
   catalog_key?: string | null
+  distances?: unknown
+  registration_period?: string | null
+  status?: string | null
+  homepage_url?: string | null
+  detail_url?: string | null
 }
 
 type MarathonSignupRow = {
@@ -131,10 +141,16 @@ function mapEventView(
 ): MarathonEventView {
   const eventDate = normalizeMarathonDate(row.event_date) ?? row.event_date
   const { day_label, days_until } = formatMarathonDayLabel(eventDate)
-  const registrationUrl = row.registration_url?.trim() || null
+  const homepageUrl = row.homepage_url?.trim() || null
+  const registrationUrl = homepageUrl || row.registration_url?.trim() || null
   const notes = row.notes?.trim() || ''
   const title = row.title?.trim() || ''
-  const availableDistances = resolveMarathonEventDistanceOptions({ notes, title })
+  const distances = Array.isArray(row.distances)
+    ? row.distances.map((item) => String(item ?? '').trim()).filter(Boolean)
+    : []
+  const availableDistances = resolveMarathonEventDistanceOptions({ notes, title, distances })
+  const status = normalizeMarathonRegistrationStatus(row.status)
+  const registrationOpen = status === 'open' || (status === 'unknown' && Boolean(row.registration_open))
   const mySignup = viewerMemberId
     ? signups.find((signup) => signup.member_id === viewerMemberId)
     : undefined
@@ -154,16 +170,25 @@ function mapEventView(
     is_hidden: Boolean(row.is_hidden),
     region: row.region?.trim() || '',
     is_featured: Boolean(row.is_featured),
-    registration_open: Boolean(row.registration_open),
+    registration_open: registrationOpen,
     registration_end_date: normalizeMarathonDate(row.registration_end_date),
-    registration_open_active: isMarathonRegistrationOpenActive({
-      registration_open: row.registration_open,
-      event_date: eventDate,
-      registration_end_date: row.registration_end_date,
-    }),
+    registration_open_active:
+      status === 'cancelled'
+        ? false
+        : status === 'open' ||
+          isMarathonRegistrationOpenActive({
+            registration_open: registrationOpen,
+            event_date: eventDate,
+            registration_end_date: row.registration_end_date,
+          }),
     is_pinned: Boolean(row.is_pinned),
     custom_labels: normalizeMarathonCustomLabels(row.custom_labels),
     catalog_key: row.catalog_key?.trim() || null,
+    status,
+    registration_period: row.registration_period?.trim() || null,
+    homepage_url: homepageUrl,
+    detail_url: row.detail_url?.trim() || null,
+    distances,
     signup_count: signups.length,
     signups,
     is_signed_up: Boolean(mySignup),
@@ -211,7 +236,7 @@ async function fetchCenterMarathonSchedule(
   const includeAll = isMarathonScheduleAllKey(monthKey)
   const includeHidden = options?.includeHidden === true
   const includePast = options?.includePast === true
-  const todayKey = format(new Date(), 'yyyy-MM-dd')
+  const todayKey = getKstDateKey()
 
   const empty: CenterMarathonScheduleBundle = {
     monthKey,
@@ -249,7 +274,10 @@ async function fetchCenterMarathonSchedule(
 
     let { data: eventRows, error: eventError } = await queryEvents(EVENT_SELECT)
 
-    // 컬럼 누락은 테이블 누락보다 먼저 폴백 (is_pinned / custom_labels 등)
+    // 컬럼 누락은 테이블 누락보다 먼저 폴백 (동기화 컬럼 / is_pinned / custom_labels 등)
+    if (eventError && isMissingColumnError(eventError)) {
+      ;({ data: eventRows, error: eventError } = await queryEvents(EVENT_SELECT_BEFORE_SYNC))
+    }
     if (eventError && isMissingColumnError(eventError)) {
       ;({ data: eventRows, error: eventError } = await queryEvents(EVENT_SELECT_NO_PIN))
     }
@@ -399,6 +427,7 @@ export async function saveMarathonEvent(
     is_pinned: Boolean(input.is_pinned),
     custom_labels: customLabels,
     catalog_key: catalogKey,
+    is_manual: true,
     updated_at: new Date().toISOString(),
   }
 
@@ -407,10 +436,18 @@ export async function saveMarathonEvent(
     const existingId = input.id?.trim() || null
 
     if (existingId) {
-      const { error } = await supabase
+      let { error } = await supabase
         .from('center_marathon_events')
         .update(payload)
         .eq('id', existingId)
+
+      if (error && isMissingColumnError(error) && 'is_manual' in payload) {
+        const { is_manual: _manual, ...legacyPayload } = payload
+        ;({ error } = await supabase
+          .from('center_marathon_events')
+          .update(legacyPayload)
+          .eq('id', existingId))
+      }
 
       if (isMissingTableError(error)) {
         return {
@@ -432,11 +469,20 @@ export async function saveMarathonEvent(
       return { ok: true, id: existingId }
     }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('center_marathon_events')
       .insert(payload)
       .select('id')
       .single()
+
+    if (error && isMissingColumnError(error) && 'is_manual' in payload) {
+      const { is_manual: _manual, ...legacyPayload } = payload
+      ;({ data, error } = await supabase
+        .from('center_marathon_events')
+        .insert(legacyPayload)
+        .select('id')
+        .single())
+    }
 
     if (isMissingTableError(error)) {
       return {
@@ -1268,4 +1314,12 @@ export async function toggleMarathonEventPinned(
     console.error('toggleMarathonEventPinned', error)
     return { ok: false, error: '고정 처리에 실패했습니다.' }
   }
+}
+
+/** 관리자 — 마라톤 일정 즉시 동기화 */
+export async function syncMarathonScheduleNow(): Promise<MarathonSyncResult> {
+  await requireRole(['admin'])
+  const result = await syncMarathonEvents()
+  if (result.ok) revalidateMarathonPaths()
+  return result
 }

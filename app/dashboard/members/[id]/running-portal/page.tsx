@@ -56,6 +56,8 @@ export default async function MemberRunningPortalPreviewPage({
         canStaffManageAttendance={canPin}
         canPinMarathonEvents={canPin}
         canExtendMonthlyPlan={viewer.role === 'admin'}
+        canManageTeamBattle={viewer.role === 'admin'}
+        surface="portal"
       />
     </div>
   )

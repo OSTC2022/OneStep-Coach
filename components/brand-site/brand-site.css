@@ -17,7 +17,7 @@
 }
 
 .brand-site .bs-display {
-  font-family: var(--font-orbitron), var(--font-black-han-sans), sans-serif;
+  font-family: var(--font-geist-sans), var(--font-noto-sans-kr), sans-serif;
   letter-spacing: -0.02em;
   text-transform: uppercase;
   font-weight: 800;
@@ -25,7 +25,7 @@
 }
 
 .brand-site .bs-ko-display {
-  font-family: var(--font-black-han-sans), var(--font-noto-sans-kr), sans-serif;
+  font-family: var(--font-noto-sans-kr), var(--font-geist-sans), sans-serif;
   letter-spacing: -0.03em;
   line-height: 1.15;
   font-weight: 400;

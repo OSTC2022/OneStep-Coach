@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { getDashboardProfile } from '@/lib/auth/dashboard-user'
 import {
+  getAdminControlTowerCounts,
   getDashboardStats,
   getInstructorDashboardStats,
   getRecentActivity,
@@ -13,6 +14,10 @@ import { getInstructorForCurrentUser } from '@/lib/actions/instructors'
 import { StaffSnsCard } from '@/components/instructors/staff-sns-card'
 import { DashboardQuickLinks } from '@/components/dashboard/dashboard-quick-links'
 import { DashboardRecentPayments } from './dashboard-recent-payments'
+import { countNewPublicApplications } from '@/lib/actions/public-applications'
+import { countPendingShopOrders } from '@/lib/actions/shop-admin'
+import { DashboardControlTower } from '@/components/dashboard/dashboard-control-tower'
+import Link from 'next/link'
 
 export default async function DashboardPage() {
   const profile = await getDashboardProfile()
@@ -25,21 +30,55 @@ export default async function DashboardPage() {
   const appRole = profileRoleToAppRole(profile.role)
   const isAdmin = appRole === 'admin'
 
-  const [stats, recentActivity, centerSettings, linkedInstructor] = await Promise.all([
-    isAdmin ? getDashboardStats() : getInstructorDashboardStats(),
-    isAdmin ? getRecentActivity(6) : Promise.resolve([]),
-    getCenterSettings(),
-    isAdmin ? Promise.resolve(null) : getInstructorForCurrentUser(),
-  ])
+  const [stats, recentActivity, centerSettings, linkedInstructor, newApplicationCount, controlTower, pendingShopOrders] =
+    await Promise.all([
+      isAdmin ? getDashboardStats() : getInstructorDashboardStats(),
+      isAdmin ? getRecentActivity(6) : Promise.resolve([]),
+      getCenterSettings(),
+      isAdmin ? Promise.resolve(null) : getInstructorForCurrentUser(),
+      isAdmin ? countNewPublicApplications() : Promise.resolve(0),
+      isAdmin
+        ? getAdminControlTowerCounts()
+        : Promise.resolve({ todayLessons: 0, lowSessionMembers: 0 }),
+      isAdmin ? countPendingShopOrders() : Promise.resolve(0),
+    ])
 
   const quickLinkRole = isAdmin ? 'admin' : 'instructor'
 
   return (
     <div className="space-y-6">
+      {isAdmin ? (
+        <DashboardControlTower
+          todayLessons={controlTower.todayLessons}
+          lowSessionMembers={controlTower.lowSessionMembers}
+          newApplications={newApplicationCount}
+          pendingShopOrders={pendingShopOrders}
+        />
+      ) : null}
+
       <div>
         <h1 className="text-2xl font-bold">대시보드</h1>
         <p className="text-muted-foreground">OneStep Coach 센터 관리</p>
       </div>
+
+      {isAdmin ? (
+        <Link
+          href="/dashboard/applications"
+          className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3"
+        >
+          <div>
+            <p className="text-sm font-semibold">신청/상담 관리</p>
+            <p className="text-xs text-muted-foreground">공개 신청 페이지로 들어온 요청을 확인합니다.</p>
+          </div>
+          {newApplicationCount > 0 ? (
+            <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
+              신규 {newApplicationCount}
+            </span>
+          ) : (
+            <span className="text-xs text-muted-foreground">바로가기</span>
+          )}
+        </Link>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card>
@@ -49,7 +88,7 @@ export default async function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold">{stats.todayLessons}</p>
+            <p className="text-2xl font-bold">{isAdmin ? controlTower.todayLessons : stats.todayLessons}</p>
           </CardContent>
         </Card>
 

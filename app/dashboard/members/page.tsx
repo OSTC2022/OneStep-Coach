@@ -1,6 +1,6 @@
 import { getMembers } from '@/lib/actions/members'
 import { requireMemberViewer } from '@/lib/auth/member-access'
-import { LIST_PAGE_SIZE } from '@/lib/list-pagination'
+import { LIST_PAGE_SIZE, MEMBER_LIST_LOAD_LIMIT } from '@/lib/list-pagination'
 import Link from 'next/link'
 import { UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -17,7 +17,7 @@ export default async function MembersPage({
   const { data: members, count: totalCount } = await getMembers({
     orderBy: 'recent_lesson',
     orderAsc: false,
-    limit: LIST_PAGE_SIZE,
+    limit: MEMBER_LIST_LOAD_LIMIT,
     offset: 0,
   })
 
@@ -43,7 +43,7 @@ export default async function MembersPage({
       </div>
 
       <MemberList
-        initialMembers={members}
+        initialMembers={members as Parameters<typeof MemberList>[0]['initialMembers']}
         totalCount={totalCount}
         pageSize={LIST_PAGE_SIZE}
         initialTrashCount={0}

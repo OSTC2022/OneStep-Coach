@@ -20,6 +20,24 @@ function formatBookingDate(date: string, time: string): string {
   return `${d.getMonth() + 1}/${d.getDate()}(${week}) ${time}`
 }
 
+function calendarNotificationHref(input: {
+  date?: string | null
+  memberId?: string | null
+  memberName?: string | null
+}): string {
+  const params = new URLSearchParams()
+  const date = input.date?.trim().slice(0, 10)
+  if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) params.set('date', date)
+  const memberId = input.memberId?.trim()
+  if (memberId) params.set('member', memberId)
+  else {
+    const name = input.memberName?.trim()
+    if (name) params.set('q', name)
+  }
+  const query = params.toString()
+  return query ? `/dashboard/calendar?${query}` : '/dashboard/calendar'
+}
+
 export async function getDashboardNotifications(): Promise<DashboardNotification[]> {
   const user = await getCurrentUser()
   if (!user) return []
@@ -33,7 +51,7 @@ export async function getDashboardNotifications(): Promise<DashboardNotification
       const { data: reservations, error } = await supabase
         .from('booking_offer_reservations')
         .select(
-          'id, booked_name, booked_age, booked_phone, booked_at, booking_offer_slots(slot_date, start_time)',
+          'id, booked_name, booked_age, booked_phone, booked_at, lesson_id, booking_offer_slots(slot_date, start_time)',
         )
         .gte('booked_at', since)
         .order('booked_at', { ascending: false })
@@ -42,23 +60,42 @@ export async function getDashboardNotifications(): Promise<DashboardNotification
       if (error) {
         console.error('getDashboardNotifications bookings:', error)
       } else {
+        const lessonIds = (reservations ?? [])
+          .map((row) => (row.lesson_id ? String(row.lesson_id) : ''))
+          .filter(Boolean)
+        const memberByLessonId = new Map<string, string>()
+        if (lessonIds.length > 0) {
+          const { data: lessonRows } = await supabase
+            .from('lessons')
+            .select('id, member_id')
+            .in('id', lessonIds)
+          for (const lesson of lessonRows ?? []) {
+            if (lesson.member_id) memberByLessonId.set(String(lesson.id), String(lesson.member_id))
+          }
+        }
+
         for (const row of reservations ?? []) {
           const slotRaw = row.booking_offer_slots
           const slot = Array.isArray(slotRaw) ? slotRaw[0] : slotRaw
-          const date = slot?.slot_date ? String(slot.slot_date) : ''
+          const date = slot?.slot_date ? String(slot.slot_date).slice(0, 10) : ''
           const time = slot?.start_time
             ? String(slot.start_time).slice(0, 5)
             : '--:--'
           const age =
             typeof row.booked_age === 'number' ? `만${row.booked_age}세` : null
           const when = date ? formatBookingDate(date, time) : time
+          const lessonId = row.lesson_id ? String(row.lesson_id) : ''
           notifications.push({
             id: `booking-offer:${row.id}`,
             title: '예약 링크 신청',
             description: [when, row.booked_name, age, row.booked_phone]
               .filter(Boolean)
               .join(' · '),
-            href: '/dashboard/calendar',
+            href: calendarNotificationHref({
+              date,
+              memberId: lessonId ? memberByLessonId.get(lessonId) : null,
+              memberName: row.booked_name,
+            }),
             createdAt: row.booked_at,
           })
         }
@@ -85,7 +122,11 @@ export async function getDashboardNotifications(): Promise<DashboardNotification
         id: `google-sync-pending:${lesson.id}`,
         title: '구글 캘린더 회원 미연결',
         description: `${lesson.title ?? '제목 없음'} · ${lesson.lesson_date} ${timeLabel}`,
-        href: '/dashboard/calendar',
+        href: calendarNotificationHref({
+          date: lesson.lesson_date,
+          memberId: lesson.member_id,
+          memberName: lesson.title,
+        }),
         createdAt: lesson.created_at,
       })
     }

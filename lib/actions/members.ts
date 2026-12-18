@@ -466,15 +466,14 @@ export async function getMembers(options?: {
   const needsMemorySort = sortFieldUsesMemorySort(orderBy)
   if (needsMemorySort) {
     const memberIds = data.map((member) => member.id)
-    const lastLessonByMember =
-      orderBy === 'recent_lesson'
-        ? await fetchLastLessonDateByMember(supabase, memberIds)
-        : new Map<string, string>()
-    const lastPaymentByMember =
-      orderBy === 'recent_payment'
-        ? await fetchLastPaymentAtByMember(supabase, memberIds)
-        : new Map<string, string>()
-    data = await sortMembersForList(
+    const lastLessonByMember = await fetchLastLessonDateByMember(supabase, memberIds)
+    const lastPaymentByMember = await fetchLastPaymentAtByMember(supabase, memberIds)
+    data = data.map((member) => ({
+      ...member,
+      last_lesson_at: lastLessonByMember.get(member.id) ?? null,
+      last_payment_at: lastPaymentByMember.get(member.id) ?? null,
+    }))
+    data = sortMembersForList(
       data,
       orderBy,
       orderAsc,

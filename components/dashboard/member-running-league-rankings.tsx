@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Crown, Search } from 'lucide-react'
 import { MemberMileageLogDialog } from '@/components/dashboard/member-mileage-log-dialog'
 import { GarminHeaderButton } from '@/components/dashboard/garmin-connect-button'
+import { TeamBattlePanel } from '@/components/dashboard/team-battle-panel'
+import { FeaturedRunningBadgeMark, FeaturedRunningBadgeProvider } from '@/components/dashboard/featured-running-badge'
 import { MemberLeagueMomentumStrip } from '@/components/dashboard/member-league-momentum-strip'
 import { MemberRunningLeagueRankingsSkeleton } from '@/components/dashboard/member-running-league-rankings-skeleton'
 import { MemberRunningPbDialog } from '@/components/dashboard/member-running-pb-panel'
@@ -733,6 +735,10 @@ interface MemberRunningLeagueRankingsProps {
   portalRankingCaptionStyle?: PortalTextStyleConfig
   /** 관리자·강사 — 회원 그래프 날짜 클릭으로 출석 수정 */
   canStaffManageAttendance?: boolean
+  /** 관리자 — 이겨라 팀전 회차·코치편 설정 */
+  canManageTeamBattle?: boolean
+  /** 이겨라 팀전 탭으로 분리했을 때 랭킹 카드 안의 패널을 숨김 */
+  hideTeamBattle?: boolean
 }
 
 type MemberRankSummary =
@@ -985,6 +991,7 @@ function RankingMemberQuickActionsSlot({
   const canShowSelf = isSelf && !selfActionsDisabled
   const canShowStaff = canStaffManageAttendance
   if (!canShowSelf && !canShowStaff) return null
+  if (!isSelf && !canShowStaff) return null
 
   const memberName = memberNameById.get(selectedMemberId) ?? '회원'
   const status = statusByMemberId.get(selectedMemberId)
@@ -1058,6 +1065,8 @@ function RankingPreview({
   selfActionsDisabled = false,
   canStaffManageAttendance = false,
   showGarminConnect = false,
+  canManageTeamBattle = false,
+  hideTeamBattle = false,
   onAddMileage,
   onAddPb,
   onStaffManageRecords,
@@ -1085,6 +1094,8 @@ function RankingPreview({
   selfActionsDisabled?: boolean
   canStaffManageAttendance?: boolean
   showGarminConnect?: boolean
+  canManageTeamBattle?: boolean
+  hideTeamBattle?: boolean
   onAddMileage?: () => void
   onAddPb?: () => void
   onStaffManageRecords?: (
@@ -1094,6 +1105,10 @@ function RankingPreview({
   ) => void
   onStaffAttendance?: (memberId: string, memberName: string) => void
 }) {
+  const [beatTab, setBeatTab] = useState<'team' | 'personal'>(
+    hideTeamBattle ? 'personal' : 'team',
+  )
+  const activeBeatTab = hideTeamBattle ? 'personal' : beatTab
   const allRows = usesAttendanceLeaderboard(rankingView)
     ? attendanceLeaderboard
     : usesPbLeaderboard(rankingView)
@@ -1245,6 +1260,7 @@ function RankingPreview({
           row={row as AttendanceKingRow}
           isMe={isMe}
           onMemberSelect={onMemberSelect}
+          allowSelectAny={canStaffManageAttendance}
           isSelected={selectedMemberId === row.memberId}
           rankingStatus={statusByMemberId.get(row.memberId) ?? null}
         />
@@ -1259,6 +1275,7 @@ function RankingPreview({
         showDistanceLabel={false}
         rankChangeDelta={resolveRankChangeDelta(row.memberId)}
         onMemberSelect={onMemberSelect}
+        allowSelectAny={canStaffManageAttendance}
         isSelected={selectedMemberId === row.memberId}
         beatRivalMemberId={beatRivalMemberId}
         showBeatRivalLabel={showBeatRivalLabel}
@@ -1271,6 +1288,7 @@ function RankingPreview({
         isMe={isMe}
         rankChangeDelta={resolveRankChangeDelta(row.memberId)}
         onMemberSelect={onMemberSelect}
+        allowSelectAny={canStaffManageAttendance}
         isSelected={selectedMemberId === row.memberId}
         beatRivalMemberId={beatRivalMemberId}
         showBeatRivalLabel={showBeatRivalLabel}
@@ -1330,6 +1348,36 @@ function RankingPreview({
         caption={rankingCaption}
         captionStyle={rankingCaptionStyle}
       />
+      {rankingView === 'beat_rival' && !hideTeamBattle ? (
+        <div className="grid grid-cols-2 gap-1 border-b border-lime-500/10 px-2.5 py-1.5">
+          <button
+            type="button"
+            className={cn(
+              'rounded-md px-2 py-1 text-[11px] font-medium',
+              activeBeatTab === 'team' ? 'bg-lime-500/20 text-lime-100' : 'text-zinc-400',
+            )}
+            onClick={() => setBeatTab('team')}
+          >
+            이겨라 팀전
+          </button>
+          <button
+            type="button"
+            className={cn(
+              'rounded-md px-2 py-1 text-[11px] font-medium',
+              activeBeatTab === 'personal' ? 'bg-lime-500/20 text-lime-100' : 'text-zinc-400',
+            )}
+            onClick={() => setBeatTab('personal')}
+          >
+            개인 이겨라
+          </button>
+        </div>
+      ) : null}
+      {rankingView === 'beat_rival' && activeBeatTab === 'team' ? (
+        <TeamBattlePanel
+          highlightMemberId={highlightMemberId}
+          canManage={canManageTeamBattle}
+        />
+      ) : (
       <div className="space-y-1.5 p-2.5">
         {rankingsError ? (
           <RankingsLoadErrorState onRetry={onRetry} />
@@ -1342,7 +1390,23 @@ function RankingPreview({
               aria-label="랭킹 미리보기"
             >
               {firstRow ? (
-                <PortalFirstPlaceFrame>{renderPreviewRow(firstRow)}</PortalFirstPlaceFrame>
+                <div className="space-y-1.5" data-rank-member={firstRow.memberId}>
+                  <PortalFirstPlaceFrame>{renderPreviewRow(firstRow)}</PortalFirstPlaceFrame>
+                  {selectedMemberId === firstRow.memberId ? (
+                    <RankingMemberQuickActionsSlot
+                      selectedMemberId={selectedMemberId}
+                      highlightMemberId={highlightMemberId}
+                      statusByMemberId={statusByMemberId}
+                      memberNameById={memberNameById}
+                      selfActionsDisabled={selfActionsDisabled}
+                      canStaffManageAttendance={canStaffManageAttendance}
+                      onAddMileage={onAddMileage}
+                      onAddPb={onAddPb}
+                      onStaffManageRecords={onStaffManageRecords}
+                      onStaffAttendance={onStaffAttendance}
+                    />
+                  ) : null}
+                </div>
               ) : null}
 
               <div
@@ -1354,24 +1418,26 @@ function RankingPreview({
                 )}
               >
                 {restRows.map((row) => (
-                  <div key={row.memberId} data-rank-member={row.memberId}>
+                  <div key={row.memberId} data-rank-member={row.memberId} className="space-y-1.5">
                     {renderPreviewRow(row)}
+                    {selectedMemberId === row.memberId ? (
+                      <RankingMemberQuickActionsSlot
+                        selectedMemberId={selectedMemberId}
+                        highlightMemberId={highlightMemberId}
+                        statusByMemberId={statusByMemberId}
+                        memberNameById={memberNameById}
+                        selfActionsDisabled={selfActionsDisabled}
+                        canStaffManageAttendance={canStaffManageAttendance}
+                        onAddMileage={onAddMileage}
+                        onAddPb={onAddPb}
+                        onStaffManageRecords={onStaffManageRecords}
+                        onStaffAttendance={onStaffAttendance}
+                      />
+                    ) : null}
                   </div>
                 ))}
               </div>
             </div>
-            <RankingMemberQuickActionsSlot
-              selectedMemberId={selectedMemberId}
-              highlightMemberId={highlightMemberId}
-              statusByMemberId={statusByMemberId}
-              memberNameById={memberNameById}
-              selfActionsDisabled={selfActionsDisabled}
-              canStaffManageAttendance={canStaffManageAttendance}
-              onAddMileage={onAddMileage}
-              onAddPb={onAddPb}
-              onStaffManageRecords={onStaffManageRecords}
-              onStaffAttendance={onStaffAttendance}
-            />
             {canScrollRanks ? (
               <p className="text-center text-[10px] text-zinc-500">
                 1위 고정 · 휠로 이어서 스크롤 / {allRows.length}명
@@ -1414,6 +1480,7 @@ function RankingPreview({
           />
         )}
       </div>
+      )}
     </div>
   )
 }
@@ -1464,9 +1531,12 @@ function resolveMemberCurrentRank(
   return pbLeaderboard.ranked.find((row) => row.memberId === memberId)?.rank ?? null
 }
 
-function rankingRowClass(isSelected: boolean) {
+function rankingRowClass(isSelected: boolean, clickable = true) {
   if (isSelected) {
     return 'border-lime-400/55 bg-lime-500/14 ring-2 ring-lime-400/40 shadow-[0_0_16px_rgba(163,230,53,0.12)]'
+  }
+  if (!clickable) {
+    return 'border-white/5 bg-black/20'
   }
   return 'border-white/5 bg-black/20 hover:bg-black/30 hover:ring-1 hover:ring-lime-500/15'
 }
@@ -1487,6 +1557,7 @@ function PbRankingRow({
   rankChangeDelta = null,
   onMemberSelect,
   isSelected,
+  allowSelectAny = false,
   scrollAnchor = false,
   showDistanceLabel = true,
   beatRivalMemberId,
@@ -1499,6 +1570,7 @@ function PbRankingRow({
   rankChangeDelta?: RankChangeDelta | null
   onMemberSelect?: (memberId: string, memberName: string) => void
   isSelected?: boolean
+  allowSelectAny?: boolean
   scrollAnchor?: boolean
   showDistanceLabel?: boolean
   beatRivalMemberId?: string | null
@@ -1506,13 +1578,18 @@ function PbRankingRow({
   rankingStatus?: RankingStatusDisplay | null
 }) {
   const isRowSelected = Boolean(isSelected)
+  const canSelect = Boolean(onMemberSelect) && (isMe || allowSelectAny)
 
   return (
     <button
       type="button"
       id={scrollAnchor ? `rank-row-${row.memberId}` : undefined}
-      onClick={() => onMemberSelect?.(row.memberId, row.memberName)}
-      aria-pressed={isSelected}
+      aria-disabled={!canSelect}
+      onClick={() => {
+        if (!canSelect) return
+        onMemberSelect?.(row.memberId, row.memberName)
+      }}
+      aria-pressed={canSelect ? isSelected : undefined}
       aria-current={isSelected ? 'true' : undefined}
       data-selected-member={isSelected ? 'true' : undefined}
       className={cn(
@@ -1521,7 +1598,8 @@ function PbRankingRow({
           isSelected: isRowSelected,
         }),
         'rounded-lg border px-3 py-2.5 text-left text-sm transition-all duration-200',
-        rankingRowClass(isRowSelected),
+        rankingRowClass(isRowSelected, canSelect),
+        !canSelect && 'cursor-default',
         !isRowSelected && topRankRowAccent(row.rank),
       )}
     >
@@ -1557,6 +1635,7 @@ function MileageRankingRow({
   rankChangeDelta = null,
   onMemberSelect,
   isSelected,
+  allowSelectAny = false,
   scrollAnchor = false,
   beatRivalMemberId,
   showBeatRivalLabel = false,
@@ -1569,6 +1648,7 @@ function MileageRankingRow({
   rankChangeDelta?: RankChangeDelta | null
   onMemberSelect?: (memberId: string, memberName: string) => void
   isSelected?: boolean
+  allowSelectAny?: boolean
   scrollAnchor?: boolean
   beatRivalMemberId?: string | null
   showBeatRivalLabel?: boolean
@@ -1577,19 +1657,25 @@ function MileageRankingRow({
   rankingStatus?: RankingStatusDisplay | null
 }) {
   const isRowSelected = Boolean(isSelected)
+  const canSelect = Boolean(onMemberSelect) && (isMe || allowSelectAny)
 
   return (
     <button
       type="button"
       id={scrollAnchor ? `rank-row-${row.memberId}` : undefined}
-      onClick={() => onMemberSelect?.(row.memberId, row.memberName)}
-      aria-pressed={isSelected}
+      aria-disabled={!canSelect}
+      onClick={() => {
+        if (!canSelect) return
+        onMemberSelect?.(row.memberId, row.memberName)
+      }}
+      aria-pressed={canSelect ? isSelected : undefined}
       aria-current={isSelected ? 'true' : undefined}
       data-selected-member={isSelected ? 'true' : undefined}
       className={cn(
         resolveRankingRowGridClass({ isSelected: isRowSelected }),
         'rounded-lg border px-3 py-2.5 text-left text-sm transition-all duration-200',
-        rankingRowClass(isRowSelected),
+        rankingRowClass(isRowSelected, canSelect),
+        !canSelect && 'cursor-default',
         !isRowSelected && topRankRowAccent(row.rank),
       )}
     >
@@ -1633,6 +1719,7 @@ function AttendanceRankingRow({
   isMe,
   onMemberSelect,
   isSelected,
+  allowSelectAny = false,
   scrollAnchor = false,
   rankingStatus = null,
 }: {
@@ -1640,23 +1727,30 @@ function AttendanceRankingRow({
   isMe: boolean
   onMemberSelect?: (memberId: string, memberName: string) => void
   isSelected?: boolean
+  allowSelectAny?: boolean
   scrollAnchor?: boolean
   rankingStatus?: RankingStatusDisplay | null
 }) {
   const isRowSelected = Boolean(isSelected)
+  const canSelect = Boolean(onMemberSelect) && (isMe || allowSelectAny)
 
   return (
     <button
       type="button"
       id={scrollAnchor ? `rank-row-${row.memberId}` : undefined}
-      onClick={() => onMemberSelect?.(row.memberId, row.memberName)}
-      aria-pressed={isSelected}
+      aria-disabled={!canSelect}
+      onClick={() => {
+        if (!canSelect) return
+        onMemberSelect?.(row.memberId, row.memberName)
+      }}
+      aria-pressed={canSelect ? isSelected : undefined}
       aria-current={isSelected ? 'true' : undefined}
       data-selected-member={isSelected ? 'true' : undefined}
       className={cn(
         resolveRankingRowGridClass({ isSelected: isRowSelected }),
         'rounded-lg border px-3 py-2.5 text-left text-sm transition-all duration-200',
-        rankingRowClass(isRowSelected),
+        rankingRowClass(isRowSelected, canSelect),
+        !canSelect && 'cursor-default',
         !isRowSelected && topRankRowAccent(row.rank),
       )}
     >
@@ -1688,6 +1782,8 @@ function PbRankingList({
   highlightMemberId,
   onMemberSelect,
   selectedMemberId,
+  selectedExtra,
+  allowSelectAny = false,
   showAllRanks = false,
   pbDistance,
   rankingBundle = null,
@@ -1700,6 +1796,8 @@ function PbRankingList({
   highlightMemberId?: string | null
   onMemberSelect?: (memberId: string, memberName: string) => void
   selectedMemberId?: string | null
+  selectedExtra?: ReactNode
+  allowSelectAny?: boolean
   showAllRanks?: boolean
   pbDistance: PbLeaderboardDistance
   rankingBundle?: MemberRunningLeagueRankingBundle | null
@@ -1781,7 +1879,7 @@ function PbRankingList({
           const showSeparator =
             showSelfRow && isMe && index === displayRows.length - 1
           return (
-            <div key={row.participantId} className={showSeparator ? 'space-y-2' : undefined}>
+            <div key={row.participantId} className="space-y-1.5">
               {showSeparator ? <MyRankSeparator /> : null}
               <PbRankingRow
                 row={row}
@@ -1789,6 +1887,7 @@ function PbRankingList({
                 distanceLabel={distanceLabel}
                 rankChangeDelta={resolveRankChangeDelta(row.memberId)}
                 onMemberSelect={onMemberSelect}
+                allowSelectAny={allowSelectAny}
                 isSelected={selectedMemberId === row.memberId}
                 scrollAnchor={isMe}
                 showDistanceLabel={showDistanceLabel}
@@ -1796,6 +1895,7 @@ function PbRankingList({
                 showBeatRivalLabel={showBeatRivalLabel}
                 rankingStatus={statusByMemberId.get(row.memberId) ?? null}
               />
+              {selectedExtra && selectedMemberId === row.memberId ? selectedExtra : null}
             </div>
           )
         })}
@@ -1811,10 +1911,13 @@ function PbRankingList({
                 key={row.participantId}
                 className="flex items-center justify-between rounded-lg border border-dashed border-zinc-700/80 bg-black/10 px-3 py-2 text-sm text-zinc-500"
               >
-                <p className="truncate font-medium">
-                  {formatRankingMemberName(row.memberName, {
-                    isMe: highlightMemberId != null && row.memberId === highlightMemberId,
-                  })}
+                <p className="flex min-w-0 items-center gap-1 truncate font-medium">
+                  <span className="truncate">
+                    {formatRankingMemberName(row.memberName, {
+                      isMe: highlightMemberId != null && row.memberId === highlightMemberId,
+                    })}
+                  </span>
+                  <FeaturedRunningBadgeMark memberId={row.memberId} />
                 </p>
                 <span className="shrink-0 text-xs">기록 없음</span>
               </div>
@@ -1838,17 +1941,21 @@ function MileageRankingList({
   highlightMemberId,
   onMemberSelect,
   selectedMemberId,
+  allowSelectAny = false,
   showAllRanks = false,
   beatRivalMemberId,
   showBeatRivalLabel = false,
   rankingBundle = null,
   genderFilter = 'all',
   rankingView = 'mileage',
+  selectedExtra,
 }: {
   leaderboard: MileageDistanceLeaderboard
   highlightMemberId?: string | null
   onMemberSelect?: (memberId: string, memberName: string) => void
   selectedMemberId?: string | null
+  allowSelectAny?: boolean
+  selectedExtra?: ReactNode
   showAllRanks?: boolean
   beatRivalMemberId?: string | null
   showBeatRivalLabel?: boolean
@@ -1961,13 +2068,14 @@ function MileageRankingList({
           const showSeparator =
             showSelfRow && isMe && index === displayRows.length - 1
           return (
-            <div key={row.participantId} className={showSeparator ? 'space-y-2' : undefined}>
+            <div key={row.participantId} className="space-y-1.5">
               {showSeparator ? <MyRankSeparator /> : null}
               <MileageRankingRow
                 row={row}
                 isMe={isMe}
                 rankChangeDelta={resolveRankChangeDelta(row.memberId)}
                 onMemberSelect={onMemberSelect}
+                allowSelectAny={allowSelectAny}
                 isSelected={selectedMemberId === row.memberId}
                 scrollAnchor={isMe}
                 beatRivalMemberId={beatRivalMemberId}
@@ -1976,6 +2084,7 @@ function MileageRankingList({
                 beatRivalGapAccent={beatRivalGap?.accentClass}
                 rankingStatus={statusByMemberId.get(row.memberId) ?? null}
               />
+              {selectedExtra && selectedMemberId === row.memberId ? selectedExtra : null}
             </div>
           )
         })}
@@ -1991,10 +2100,13 @@ function MileageRankingList({
                 key={row.participantId}
                 className="flex items-center justify-between rounded-lg border border-dashed border-zinc-700/80 bg-black/10 px-3 py-2 text-sm text-zinc-500"
               >
-                <p className="truncate font-medium">
-                  {formatRankingMemberName(row.memberName, {
-                    isMe: highlightMemberId != null && row.memberId === highlightMemberId,
-                  })}
+                <p className="flex min-w-0 items-center gap-1 truncate font-medium">
+                  <span className="truncate">
+                    {formatRankingMemberName(row.memberName, {
+                      isMe: highlightMemberId != null && row.memberId === highlightMemberId,
+                    })}
+                  </span>
+                  <FeaturedRunningBadgeMark memberId={row.memberId} />
                 </p>
                 <span className="shrink-0 text-xs tabular-nums">{formatMileageKmDisplay(0)}</span>
               </div>
@@ -2392,6 +2504,49 @@ function FullRankingDialog({
               highlightMemberId={highlightMemberId}
               onMemberSelect={onMemberSelect}
               selectedMemberId={selectedMemberId}
+              allowSelectAny={canStaffManageAttendance}
+              selectedExtra={
+                <RankingMemberQuickActionsSlot
+                  selectedMemberId={selectedMemberId}
+                  highlightMemberId={highlightMemberId}
+                  statusByMemberId={statusByMemberId}
+                  memberNameById={memberNameById}
+                  selfActionsDisabled={selfActionsDisabled}
+                  canStaffManageAttendance={canStaffManageAttendance}
+                  onAddMileage={
+                    onAddMileage
+                      ? () => {
+                          onAddMileage()
+                          onOpenChange(false)
+                        }
+                      : undefined
+                  }
+                  onAddPb={
+                    onAddPb
+                      ? () => {
+                          onAddPb()
+                          onOpenChange(false)
+                        }
+                      : undefined
+                  }
+                  onStaffManageRecords={
+                    onStaffManageRecords
+                      ? (memberId, memberName, options) => {
+                          onStaffManageRecords(memberId, memberName, options)
+                          onOpenChange(false)
+                        }
+                      : undefined
+                  }
+                  onStaffAttendance={
+                    onStaffAttendance
+                      ? (memberId, memberName) => {
+                          onStaffAttendance(memberId, memberName)
+                          onOpenChange(false)
+                        }
+                      : undefined
+                  }
+                />
+              }
               showAllRanks
               pbDistance={pbDistance}
               rankingBundle={rankingBundle}
@@ -2405,15 +2560,59 @@ function FullRankingDialog({
               {(paginatedRanked as AttendanceKingRow[]).map((row) => {
                 const isMe = highlightMemberId != null && row.memberId === highlightMemberId
                 return (
+                  <div key={row.memberId} className="space-y-1.5">
                   <AttendanceRankingRow
-                    key={row.memberId}
                     row={row}
                     isMe={isMe}
                     onMemberSelect={onMemberSelect}
+                    allowSelectAny={canStaffManageAttendance}
                     isSelected={selectedMemberId === row.memberId}
                     scrollAnchor={selectedMemberId === row.memberId}
                     rankingStatus={statusByMemberId.get(row.memberId) ?? null}
                   />
+                  {selectedMemberId === row.memberId ? (
+                    <RankingMemberQuickActionsSlot
+                      selectedMemberId={selectedMemberId}
+                      highlightMemberId={highlightMemberId}
+                      statusByMemberId={statusByMemberId}
+                      memberNameById={memberNameById}
+                      selfActionsDisabled={selfActionsDisabled}
+                      canStaffManageAttendance={canStaffManageAttendance}
+                      onAddMileage={
+                        onAddMileage
+                          ? () => {
+                              onAddMileage()
+                              onOpenChange(false)
+                            }
+                          : undefined
+                      }
+                      onAddPb={
+                        onAddPb
+                          ? () => {
+                              onAddPb()
+                              onOpenChange(false)
+                            }
+                          : undefined
+                      }
+                      onStaffManageRecords={
+                        onStaffManageRecords
+                          ? (memberId, memberName, options) => {
+                              onStaffManageRecords(memberId, memberName, options)
+                              onOpenChange(false)
+                            }
+                          : undefined
+                      }
+                      onStaffAttendance={
+                        onStaffAttendance
+                          ? (memberId, memberName) => {
+                              onStaffAttendance(memberId, memberName)
+                              onOpenChange(false)
+                            }
+                          : undefined
+                      }
+                    />
+                  ) : null}
+                  </div>
                 )
               })}
             </div>
@@ -2423,6 +2622,49 @@ function FullRankingDialog({
               highlightMemberId={highlightMemberId}
               onMemberSelect={onMemberSelect}
               selectedMemberId={selectedMemberId}
+              allowSelectAny={canStaffManageAttendance}
+              selectedExtra={
+                <RankingMemberQuickActionsSlot
+                  selectedMemberId={selectedMemberId}
+                  highlightMemberId={highlightMemberId}
+                  statusByMemberId={statusByMemberId}
+                  memberNameById={memberNameById}
+                  selfActionsDisabled={selfActionsDisabled}
+                  canStaffManageAttendance={canStaffManageAttendance}
+                  onAddMileage={
+                    onAddMileage
+                      ? () => {
+                          onAddMileage()
+                          onOpenChange(false)
+                        }
+                      : undefined
+                  }
+                  onAddPb={
+                    onAddPb
+                      ? () => {
+                          onAddPb()
+                          onOpenChange(false)
+                        }
+                      : undefined
+                  }
+                  onStaffManageRecords={
+                    onStaffManageRecords
+                      ? (memberId, memberName, options) => {
+                          onStaffManageRecords(memberId, memberName, options)
+                          onOpenChange(false)
+                        }
+                      : undefined
+                  }
+                  onStaffAttendance={
+                    onStaffAttendance
+                      ? (memberId, memberName) => {
+                          onStaffAttendance(memberId, memberName)
+                          onOpenChange(false)
+                        }
+                      : undefined
+                  }
+                />
+              }
               showAllRanks
               beatRivalMemberId={beatRivalMemberId}
               showBeatRivalLabel={showBeatRivalLabel}
@@ -2431,54 +2673,6 @@ function FullRankingDialog({
               rankingView={rankingView}
             />
           )}
-          {selectedMemberId &&
-          ((highlightMemberId != null &&
-            selectedMemberId === highlightMemberId &&
-            !selfActionsDisabled) ||
-            canStaffManageAttendance) ? (
-            <div className="sticky bottom-0 mt-3 bg-gradient-to-t from-zinc-950 via-zinc-950/95 to-transparent pt-2 pb-1">
-              <RankingMemberQuickActionsSlot
-                selectedMemberId={selectedMemberId}
-                highlightMemberId={highlightMemberId}
-                statusByMemberId={statusByMemberId}
-                memberNameById={memberNameById}
-                selfActionsDisabled={selfActionsDisabled}
-                canStaffManageAttendance={canStaffManageAttendance}
-                onAddMileage={
-                  onAddMileage
-                    ? () => {
-                        onAddMileage()
-                        onOpenChange(false)
-                      }
-                    : undefined
-                }
-                onAddPb={
-                  onAddPb
-                    ? () => {
-                        onAddPb()
-                        onOpenChange(false)
-                      }
-                    : undefined
-                }
-                onStaffManageRecords={
-                  onStaffManageRecords
-                    ? (memberId, memberName, options) => {
-                        onStaffManageRecords(memberId, memberName, options)
-                        onOpenChange(false)
-                      }
-                    : undefined
-                }
-                onStaffAttendance={
-                  onStaffAttendance
-                    ? (memberId, memberName) => {
-                        onStaffAttendance(memberId, memberName)
-                        onOpenChange(false)
-                      }
-                    : undefined
-                }
-              />
-            </div>
-          ) : null}
         </ScrollArea>
 
         {showPagination ? (
@@ -2546,6 +2740,8 @@ export function MemberRunningLeagueRankings({
   portalHeaderStyle,
   portalRankingCaptionStyle,
   canStaffManageAttendance = false,
+  canManageTeamBattle = false,
+  hideTeamBattle = false,
 }: MemberRunningLeagueRankingsProps) {
   const [genderFilter, setGenderFilter] = useState<RankingGenderFilter>('all')
   const [rankingView, setRankingView] = useState<RankingView>('mileage')
@@ -2784,16 +2980,15 @@ export function MemberRunningLeagueRankings({
   }
 
   function handleMemberSelect(memberId: string, memberName: string) {
+    // 일반 회원은 본인 카드만, 관리자·강사는 모든 회원을 누를 수 있다
+    if (!canStaffManageAttendance && (!highlightMemberId || memberId !== highlightMemberId)) {
+      return
+    }
     if (selectedMember?.id === memberId) {
       setSelectedMember(null)
       return
     }
     setSelectedMember({ id: memberId, name: memberName })
-    // 자기 행 클릭 시에는 출석/상태메시지 버튼을 보여 주고, 그래프로는 스크롤하지 않음
-    if (memberId === highlightMemberId) return
-    window.requestAnimationFrame(() => {
-      graphPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    })
   }
 
   function handlePbUpdateSelect(item: LeagueMomentumMember) {
@@ -2937,6 +3132,7 @@ export function MemberRunningLeagueRankings({
   }
 
   return (
+    <FeaturedRunningBadgeProvider>
     <section
       className={cn(
         showPortalShell && MEMBER_PORTAL_SHELL_CLASS,
@@ -2982,6 +3178,8 @@ export function MemberRunningLeagueRankings({
           selfActionsDisabled={readOnly}
           canStaffManageAttendance={canStaffManageAttendance}
           showGarminConnect={!readOnly}
+          canManageTeamBattle={canManageTeamBattle}
+          hideTeamBattle={hideTeamBattle}
           onAddMileage={canShowRecordActions ? openMileageDialog : undefined}
           onAddPb={canShowRecordActions ? () => setPbDialogOpen(true) : undefined}
           onStaffManageRecords={
@@ -3036,10 +3234,7 @@ export function MemberRunningLeagueRankings({
         attendanceLeaderboard={attendanceLeaderboard}
         highlightMemberId={highlightMemberId}
         selectedMemberId={panelMember?.id ?? null}
-        onMemberSelect={(memberId, memberName) => {
-          handleMemberSelect(memberId, memberName)
-          setFullRankingOpen(false)
-        }}
+        onMemberSelect={handleMemberSelect}
         rankingBundle={rankingBundle}
         genderFilterBlocked={genderFilterBlocked}
         unclassifiedCount={unclassifiedCount}
@@ -3133,5 +3328,6 @@ export function MemberRunningLeagueRankings({
         />
       ) : null}
     </section>
+    </FeaturedRunningBadgeProvider>
   )
 }

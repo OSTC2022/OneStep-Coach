@@ -263,7 +263,7 @@ export function CalendarSearch({
           const isActive = index === activeIndex
 
           return (
-            <li key={`${result.member.id}-${result.targetLesson?.id ?? 'none'}`}>
+            <li key={result.member.id}>
               <button
                 type="button"
                 className={cn(
@@ -286,7 +286,11 @@ export function CalendarSearch({
                     {result.member.name}
                   </span>
                   <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                    {formatMemberSearchSubtitle(result.member, result.targetLesson)}
+                    {formatMemberSearchSubtitle(
+                      result.member,
+                      result.targetLesson,
+                      result.lessonCount,
+                    )}
                   </span>
                 </span>
               </button>
