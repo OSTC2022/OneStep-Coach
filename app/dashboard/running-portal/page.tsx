@@ -15,7 +15,6 @@ import { isAdultGeneralSport, isAdultRunningSport } from '@/lib/adult-member-pro
 import { isYouthAthleticsClassSport } from '@/lib/youth-athletics-class'
 import { isMemberPortalRole } from '@/lib/member-portal-routes'
 import { MemberMyPage } from '@/app/dashboard/my/member-my-page'
-import { WatchConnectSection } from '@/components/dashboard/watch-connect-section'
 
 export default async function StaffRunningPortalPage() {
   const profile = await requireDashboardProfile()
@@ -62,7 +61,6 @@ export default async function StaffRunningPortalPage() {
           marathonSchedule={marathonSchedule}
           portalDisplay={portalDisplay}
           runningLeagueHref="/dashboard/my/running-league"
-          garminConnectSlot={<WatchConnectSection />}
           surface="portal"
         />
       </div>
@@ -135,7 +133,6 @@ export default async function StaffRunningPortalPage() {
       showMarathonManageLink={profile.role === 'admin'}
       canPinMarathonEvents={profile.role === 'admin' || profile.role === 'instructor'}
       canManageTeamBattle={profile.role === 'admin'}
-      garminConnectSlot={<WatchConnectSection />}
       surface="portal"
     />
   )

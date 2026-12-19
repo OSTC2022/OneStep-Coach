@@ -1,12 +1,11 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Crown, Search } from 'lucide-react'
 import { MemberMileageLogDialog } from '@/components/dashboard/member-mileage-log-dialog'
-import { GarminHeaderButton } from '@/components/dashboard/garmin-connect-button'
-import { StravaHeaderButton } from '@/components/dashboard/strava-connect-button'
+import { PortalHeaderWatchConnect } from '@/components/dashboard/portal-header-watch-connect'
 import { TeamBattlePanel } from '@/components/dashboard/team-battle-panel'
 import { FeaturedRunningBadgeMark, FeaturedRunningBadgeProvider } from '@/components/dashboard/featured-running-badge'
 import { MemberLeagueMomentumStrip } from '@/components/dashboard/member-league-momentum-strip'
@@ -881,6 +880,7 @@ function MemberPortalBrandHeader({
   leagueLabel = DEFAULT_ADULT_RUNNING_PORTAL_LEAGUE_LABEL,
   portalTitle = DEFAULT_ADULT_RUNNING_PORTAL_TITLE,
   headerStyle,
+  showWatchConnect = false,
 }: {
   action?: ReactNode
   roulette?: ReactNode
@@ -891,6 +891,7 @@ function MemberPortalBrandHeader({
   leagueLabel?: string
   portalTitle?: string
   headerStyle?: AdultRunningPortalHeaderStyle
+  showWatchConnect?: boolean
 }) {
   const leagueLabelPresentation = resolvePortalTextPresentation(headerStyle?.leagueLabel, {
     className:
@@ -915,7 +916,7 @@ function MemberPortalBrandHeader({
     <MemberPortalHeroShell idPrefix="adult-running-portal">
       <div
         className={cn(
-          'flex items-start justify-between gap-3 overflow-visible',
+          'flex flex-col gap-3 overflow-visible sm:flex-row sm:items-start sm:justify-between',
           resolveContainerAlignClass(headerStyle?.containerAlign),
         )}
       >
@@ -947,7 +948,8 @@ function MemberPortalBrandHeader({
           {action}
         </div>
 
-        <div className="flex shrink-0 items-start gap-2 self-start pt-0.5">
+        <div className="flex shrink-0 items-start justify-end gap-1.5 self-end pt-0.5 sm:self-start sm:gap-2">
+          {showWatchConnect ? <PortalHeaderWatchConnect /> : null}
           <PortalHeaderEvent />
           {resolvedRoulette}
         </div>
@@ -1065,7 +1067,6 @@ function RankingPreview({
   rankingCaptionStyle,
   selfActionsDisabled = false,
   canStaffManageAttendance = false,
-  showGarminConnect = false,
   canManageTeamBattle = false,
   hideTeamBattle = false,
   onAddMileage,
@@ -1094,7 +1095,6 @@ function RankingPreview({
   rankingCaptionStyle?: PortalTextStyleConfig
   selfActionsDisabled?: boolean
   canStaffManageAttendance?: boolean
-  showGarminConnect?: boolean
   canManageTeamBattle?: boolean
   hideTeamBattle?: boolean
   onAddMileage?: () => void
@@ -1327,14 +1327,6 @@ function RankingPreview({
           beatRivalGapLabel={showBeatRivalLabel ? beatRivalHeader?.gapLabel : null}
         />
         <div className="flex shrink-0 items-center gap-1.5">
-          {showGarminConnect ? (
-            <Suspense fallback={null}>
-              <div className="flex shrink-0 items-center gap-1">
-                <GarminHeaderButton className="h-7 px-2 text-[11px]" />
-                <StravaHeaderButton className="h-7 px-2 text-[11px]" />
-              </div>
-            </Suspense>
-          ) : null}
           {onOpenList && !rankingsError ? (
             <Button
               type="button"
@@ -3190,6 +3182,7 @@ export function MemberRunningLeagueRankings({
           rankingReferenceDate={portalRankingReferenceDate}
           rankingCycleStartDate={portalRankingCycleStartDate}
           beatRivalMemberId={beatRivalMemberId}
+          showWatchConnect={!readOnly}
         />
       ) : null}
       {brandHeaderBelow}
@@ -3217,7 +3210,6 @@ export function MemberRunningLeagueRankings({
           rankingCaptionStyle={portalRankingCaptionStyle}
           selfActionsDisabled={readOnly}
           canStaffManageAttendance={canStaffManageAttendance}
-          showGarminConnect={!readOnly}
           canManageTeamBattle={canManageTeamBattle}
           hideTeamBattle={hideTeamBattle}
           onAddMileage={canShowRecordActions ? openMileageDialog : undefined}

@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ExtendMonthlyPlanButton } from '@/components/sessions/extend-monthly-plan-button'
 import { MemberRunningLeagueRankings, MemberPortalBrandHeader } from '@/components/dashboard/member-running-league-rankings'
+import { PortalHeaderWatchConnect } from '@/components/dashboard/portal-header-watch-connect'
 import { MemberPortalNoticePanel } from '@/components/dashboard/member-portal-notice-panel'
 import { MemberPortalAccordionMenus } from '@/components/dashboard/member-portal-accordion-menus'
 import { RunningPortalManageLink } from '@/components/dashboard/running-portal-manage-link'
@@ -83,8 +84,6 @@ interface MemberMyPageProps {
   canPinMarathonEvents?: boolean
   /** 관리자만 — 회원 포털에서 월정액 1개월 추가 */
   canExtendMonthlyPlan?: boolean
-  /** 가민 연동 카드 (서버 슬롯) */
-  garminConnectSlot?: ReactNode
   /** 관리자 — 이겨라 팀전 설정 */
   canManageTeamBattle?: boolean
   /** home: 회원 홈. portal: 러닝 포털 탭 */
@@ -189,7 +188,6 @@ export function MemberMyPage({
   showMarathonManageLink = false,
   canPinMarathonEvents = false,
   canExtendMonthlyPlan = false,
-  garminConnectSlot,
   canManageTeamBattle = false,
   surface = 'portal',
 }: MemberMyPageProps) {
@@ -260,11 +258,11 @@ export function MemberMyPage({
               runningLeagueHome?.league?.beat_rival_member_id ??
               null
             }
+            showWatchConnect={!adminPreview}
             action={
               canManageRunningPortal ? <RunningPortalManageLink compact /> : undefined
             }
           />
-          {garminConnectSlot}
           <Suspense fallback={null}>
             <RunningOnboardingBanner memberId={member.id} />
           </Suspense>
@@ -352,7 +350,11 @@ export function MemberMyPage({
         </RunningStoryCardProvider>
       ) : null}
 
-      {isAdultMember && surface === 'home' && garminConnectSlot ? garminConnectSlot : null}
+      {isAdultMember && surface === 'home' && !adminPreview ? (
+        <div className="flex justify-end">
+          <PortalHeaderWatchConnect />
+        </div>
+      ) : null}
 
       {isAdultMember && surface === 'home' ? (
         <FeaturedRunningBadgeProvider>

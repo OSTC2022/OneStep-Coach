@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { requireDashboardProfile } from '@/lib/auth/dashboard-user'
 import { ProfileEditPage } from '@/components/dashboard/profile-edit-page'
-import { WatchConnectSection } from '@/components/dashboard/watch-connect-section'
+import { PortalHeaderWatchConnect } from '@/components/dashboard/portal-header-watch-connect'
 
 export default async function DashboardProfilePage() {
   const profile = await requireDashboardProfile()
@@ -19,7 +19,11 @@ export default async function DashboardProfilePage() {
         user={profile}
         backHref="/dashboard"
         backLabel="대시보드"
-        garminConnectSlot={<WatchConnectSection />}
+        garminConnectSlot={
+          <div className="flex justify-end">
+            <PortalHeaderWatchConnect />
+          </div>
+        }
       />
     </div>
   )

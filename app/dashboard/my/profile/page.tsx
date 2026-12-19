@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import { getDashboardProfile } from '@/lib/auth/dashboard-user'
 import { getMyProfileSettings } from '@/lib/actions/profile-settings'
 import { ProfileEditPage } from '@/components/dashboard/profile-edit-page'
-import { WatchConnectSection } from '@/components/dashboard/watch-connect-section'
+import { PortalHeaderWatchConnect } from '@/components/dashboard/portal-header-watch-connect'
 
 export default async function MemberProfilePage() {
   const profile = await getDashboardProfile()
@@ -19,7 +19,11 @@ export default async function MemberProfilePage() {
       showMemberGender={profile.role === 'adult_member'}
       memberRankingStatusMessage={settings?.ranking_status_message ?? ''}
       memberRankingStatusMessageColor={settings?.ranking_status_message_color}
-      garminConnectSlot={<WatchConnectSection />}
+      garminConnectSlot={
+        <div className="flex justify-end">
+          <PortalHeaderWatchConnect />
+        </div>
+      }
     />
   )
 }

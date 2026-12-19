@@ -2,11 +2,10 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Suspense, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { ProfileSettingsForm } from '@/components/dashboard/profile-settings-form'
-import { GarminConnectCard } from '@/components/dashboard/garmin-connect-button'
-import { StravaConnectCard } from '@/components/dashboard/strava-connect-button'
+import { PortalHeaderWatchConnect } from '@/components/dashboard/portal-header-watch-connect'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { MemberGender } from '@/lib/running-league/ranking-gender'
@@ -54,12 +53,9 @@ export function ProfileEditPage({
       </div>
 
       {garminConnectSlot ?? (
-        <Suspense fallback={null}>
-          <div className="grid gap-2 lg:grid-cols-2">
-            <GarminConnectCard />
-            <StravaConnectCard />
-          </div>
-        </Suspense>
+        <div className="flex justify-end">
+          <PortalHeaderWatchConnect />
+        </div>
       )}
 
       <Card>

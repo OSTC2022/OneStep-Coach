@@ -185,16 +185,19 @@ export function StravaHeaderButton({
 export function StravaConnectCard({
   initial,
   className,
+  compact = false,
 }: {
   initial?: StravaConnectionPublic
   className?: string
+  compact?: boolean
 }) {
   const { status, loading, pending, connect, disconnect } = useStravaConnection(initial)
 
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3',
+        'flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-3',
+        compact ? null : 'sm:flex-row sm:items-center sm:justify-between sm:gap-3',
         className,
       )}
     >
@@ -204,14 +207,18 @@ export function StravaConnectCard({
           {status.connected ? 'Strava 연동됨' : 'Strava 연동 (애플·갤럭시·NRC)'}
           <StravaStatusLight connected={status.connected} loading={loading} />
         </p>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          {status.connected
-            ? '연동 이후 새로 기록한 러닝이 마일리지 챌린지·랭킹에 자동 반영됩니다.'
-            : STRAVA_CONNECT_HINT}
-        </p>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">{STRAVA_DUPLICATE_HINT}</p>
+        {compact ? null : (
+          <>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              {status.connected
+                ? '연동 이후 새로 기록한 러닝이 마일리지 챌린지·랭킹에 자동 반영됩니다.'
+                : STRAVA_CONNECT_HINT}
+            </p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">{STRAVA_DUPLICATE_HINT}</p>
+          </>
+        )}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className={cn('flex shrink-0 items-center gap-2', compact && 'justify-end')}>
         {loading ? (
           <Button type="button" variant="outline" size="sm" className="h-8" disabled>
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -230,7 +237,7 @@ export function StravaConnectCard({
           </Button>
         ) : (
           <Button type="button" size="sm" className="h-8 text-xs" onClick={connect}>
-            Strava 연동 (애플·갤럭시·NRC)
+            {compact ? 'Strava 연동하기' : 'Strava 연동 (애플·갤럭시·NRC)'}
           </Button>
         )}
       </div>

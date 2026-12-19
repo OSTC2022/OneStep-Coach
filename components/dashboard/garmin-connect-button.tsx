@@ -183,16 +183,19 @@ export function GarminHeaderButton({
 export function GarminConnectCard({
   initial,
   className,
+  compact = false,
 }: {
   initial?: GarminConnectionPublic
   className?: string
+  compact?: boolean
 }) {
   const { status, loading, pending, connect, disconnect } = useGarminConnection(initial)
 
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3',
+        'flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-3',
+        compact ? null : 'sm:flex-row sm:items-center sm:justify-between sm:gap-3',
         className,
       )}
     >
@@ -208,7 +211,7 @@ export function GarminConnectCard({
             : '가민 커넥트를 연결하면 러닝 기록이 자동으로 반영됩니다.'}
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className={cn('flex shrink-0 items-center gap-2', compact && 'justify-end')}>
         {loading ? (
           <Button type="button" variant="outline" size="sm" className="h-8" disabled>
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
