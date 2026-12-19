@@ -105,16 +105,11 @@ WHERE logs.id = '83f71cf9-1f84-4116-8346-a65c62778923'
   )::date;
 
 -- 보정된 참가자의 포털 기간 마일리지를 오늘(KST)까지 다시 합산한다.
+-- 운영 center_settings에는 랭킹 기간 시작일 컬럼이 없을 수 있다.
+-- 앱도 그 컬럼이 없으면 한국 시간 기준 당월 1일부터 오늘까지를 쓴다.
 WITH bounds AS (
   SELECT
-    COALESCE(
-      (
-        SELECT adult_running_portal_ranking_cycle_start_date
-        FROM public.center_settings
-        LIMIT 1
-      ),
-      date_trunc('month', (timezone('Asia/Seoul', now()))::date)::date
-    ) AS start_date,
+    date_trunc('month', (timezone('Asia/Seoul', now()))::date)::date AS start_date,
     (timezone('Asia/Seoul', now()))::date AS end_date
 ),
 affected AS (
