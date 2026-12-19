@@ -14,7 +14,7 @@ function timeToMinutes(value: string | null | undefined): number | null {
 }
 
 /**
- * 가민·스트라바를 같이 쓰는 회원의 동일 러닝이 두 번 쌓이지 않게,
+ * 같은 러닝이 두 번 쌓이지 않게,
  * 같은 날짜·같은 거리이고 시작 시각이 10분 이내면 중복으로 봅니다.
  */
 export async function findNearbyDuplicateMileage(input: {

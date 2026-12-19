@@ -118,21 +118,6 @@ export function RunningOnboardingBanner({ memberId }: { memberId: string }) {
                     {step.action}
                   </Button>
                 )}
-                {step.key === 'garmin' ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-8 border-[#FC4C02]/60 px-2 text-[11px] font-bold text-[#FC4C02] hover:bg-[#FC4C02]/10"
-                    disabled={!status.canAct}
-                    onClick={() => {
-                      if (!status.canAct) return
-                      window.location.href = `/api/strava/connect?return=${encodeURIComponent('/dashboard/running-portal')}`
-                    }}
-                  >
-                    Strava 연동 (애플·갤럭시·NRC)
-                  </Button>
-                ) : null}
               </div>
             </li>
           ))}

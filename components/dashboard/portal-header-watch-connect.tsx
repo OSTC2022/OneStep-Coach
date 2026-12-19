@@ -4,11 +4,6 @@ import { Suspense, useEffect, useId, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { GarminConnectCard } from '@/components/dashboard/garmin-connect-button'
 import {
-  StravaConnectCard,
-  STRAVA_CONNECT_HINT,
-  STRAVA_DUPLICATE_HINT,
-} from '@/components/dashboard/strava-connect-button'
-import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -53,7 +48,7 @@ function WatchConnectQueryOpener({ onOpen }: { onOpen: () => void }) {
   const searchParams = useSearchParams()
 
   useEffect(() => {
-    if (searchParams.get('garmin') || searchParams.get('strava')) onOpen()
+    if (searchParams.get('garmin')) onOpen()
   }, [onOpen, searchParams])
 
   return null
@@ -94,16 +89,13 @@ export function PortalHeaderWatchConnect({ className }: { className?: string }) 
           <DialogHeader className="border-b border-lime-500/15 px-5 pb-3 pt-5 text-left">
             <DialogTitle className="text-lg text-lime-100">시계 연동</DialogTitle>
             <DialogDescription className="text-zinc-400">
-              가민과 Strava를 연결하면 러닝 기록이 마일리지 챌린지·랭킹에 자동 반영됩니다.
+              가민을 연결하면 러닝 기록이 마일리지 챌린지·랭킹에 자동 반영됩니다.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 px-4 py-4">
-            <p className="text-[11px] leading-relaxed text-zinc-400">{STRAVA_CONNECT_HINT}</p>
-            <p className="text-[11px] leading-relaxed text-zinc-400">{STRAVA_DUPLICATE_HINT}</p>
             {open ? (
               <Suspense fallback={<p className="text-sm text-zinc-400">연동 상태를 확인하는 중입니다.</p>}>
                 <GarminConnectCard compact />
-                <StravaConnectCard compact />
               </Suspense>
             ) : null}
           </div>
