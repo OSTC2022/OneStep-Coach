@@ -56,6 +56,7 @@ import {
 } from '@/lib/trial-lesson-pay'
 import { formatRunningLessonPayHint } from '@/lib/running-lesson-pay'
 import { CoachBriefingCard } from '@/components/lesson-status/coach-briefing-card'
+import { LessonAftercareButton } from '@/components/lesson-aftercare/lesson-aftercare-button'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -1425,6 +1426,27 @@ export function LessonCreateDialog({
         <CoachBriefingCard
           memberId={linkedMemberId || getLessonMemberId(lesson)}
           className="mb-1"
+        />
+      ) : null}
+      {isEditing && lesson && (linkedMemberId || getLessonMemberId(lesson)) ? (
+        <LessonAftercareButton
+          memberId={linkedMemberId || getLessonMemberId(lesson)}
+          memberName={
+            memberOptions.find(
+              (item) => item.id === (linkedMemberId || getLessonMemberId(lesson)),
+            )?.name ||
+            lesson.member?.name ||
+            '회원'
+          }
+          lessonId={lesson.id}
+          lessonDate={lesson.lesson_date}
+          lessonType={lesson.lesson_type}
+          startTime={lesson.start_time}
+          sport={
+            memberOptions.find(
+              (item) => item.id === (linkedMemberId || getLessonMemberId(lesson)),
+            )?.sport ?? lesson.member?.sport
+          }
         />
       ) : null}
       <LessonFormSection label="날짜" htmlFor="lesson-date" isPopup={isCompactForm}>

@@ -32,6 +32,14 @@ import {
   composeAftercareMessage,
   type AftercareParentTitle,
 } from '@/lib/lesson-aftercare/compose'
+import {
+  PARENT_COMMENT_PRESETS,
+  PARENT_CONDITIONS,
+  PARENT_HOMEWORK,
+  PARENT_TRAINING_AREAS,
+  commentsFromPresetIds,
+  composeParentFeedbackMessage,
+} from '@/lib/lesson-aftercare/parent-feedback'
 import { cn } from '@/lib/utils'
 
 export type AftercareOpenTarget = {
@@ -135,6 +143,12 @@ export function LessonAftercareDialog({
   const [includeNextLesson, setIncludeNextLesson] = useState(true)
   const [includeRace, setIncludeRace] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [areaIds, setAreaIds] = useState<string[]>([])
+  const [conditionId, setConditionId] = useState<string | null>(null)
+  const [commentIds, setCommentIds] = useState<string[]>([])
+  const [commentText, setCommentText] = useState('')
+  const [commentEdited, setCommentEdited] = useState(false)
+  const [homeworkId, setHomeworkId] = useState<string | null>(null)
 
   const memberId = target?.memberId || pickedMemberId
 
@@ -150,6 +164,12 @@ export function LessonAftercareDialog({
     setIncludeNextLesson(true)
     setIncludeRace(true)
     setParentTitle('어머님/아버님')
+    setAreaIds([])
+    setConditionId(null)
+    setCommentIds([])
+    setCommentText('')
+    setCommentEdited(false)
+    setHomeworkId(null)
     setContext(null)
     setError(null)
   }, [open, target?.memberId, target?.lessonId])
@@ -202,6 +222,17 @@ export function LessonAftercareDialog({
 
   const message = useMemo(() => {
     if (!context) return ''
+    if (tone === 'youth') {
+      return composeParentFeedbackMessage({
+        memberName: context.memberName,
+        parentTitle,
+        areaIds,
+        conditionId,
+        commentText,
+        homeworkId,
+        nextLessonLabel: context.nextLessonLabel,
+      })
+    }
     return composeAftercareMessage({
       memberName: context.memberName,
       sportLabel: context.sportLabel,
@@ -228,6 +259,10 @@ export function LessonAftercareDialog({
     memo,
     includeNextLesson,
     includeRace,
+    areaIds,
+    conditionId,
+    commentText,
+    homeworkId,
   ])
 
   async function persistHistory() {
@@ -240,16 +275,26 @@ export function LessonAftercareDialog({
       sportLabel: context.sportLabel,
       tone,
       message,
-      selections: {
-        parentTitle,
-        strengthIds,
-        homeworkIds,
-        recoveryIds,
-        nutritionIds,
-        memo,
-        includeNextLesson,
-        includeRace,
-      },
+      selections:
+        tone === 'youth'
+          ? {
+              parentTitle,
+              areaIds,
+              conditionId,
+              commentIds,
+              commentText,
+              homeworkId,
+            }
+          : {
+              parentTitle,
+              strengthIds,
+              homeworkIds,
+              recoveryIds,
+              nutritionIds,
+              memo,
+              includeNextLesson,
+              includeRace,
+            },
     })
     if (!saved.ok) {
       toast.warning(saved.missingTable ? '문구는 복사됐지만 이력은 아직 저장되지 않았습니다' : '이력 저장 실패', {
@@ -312,9 +357,11 @@ export function LessonAftercareDialog({
         className="flex max-h-[92vh] flex-col gap-3 overflow-hidden sm:max-w-3xl"
       >
         <DialogHeader>
-          <DialogTitle>레슨 애프터케어 카톡</DialogTitle>
+          <DialogTitle>{tone === 'youth' ? '학부모 피드백' : '레슨 애프터케어 카톡'}</DialogTitle>
           <DialogDescription>
-            칩만 눌러 맞춤 피드백을 만들고, 복사하거나 카톡으로 넘기면 됩니다.
+            {tone === 'youth'
+              ? '칩만 눌러 학부모님께 보낼 카톡 문구를 바로 만듭니다.'
+              : '칩만 눌러 맞춤 피드백을 만들고, 복사하거나 카톡으로 넘기면 됩니다.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -411,12 +458,106 @@ export function LessonAftercareDialog({
                 ) : null}
               </div>
 
+              {tone === 'youth' ? (
+                <>
+                  <ChipGroup
+                    title="오늘 훈련 영역"
+                    chips={PARENT_TRAINING_AREAS.map((item) => ({
+                      id: item.id,
+                      label: item.label,
+                      adult: item.phrase,
+                      youth: item.phrase,
+                    }))}
+                    selected={areaIds}
+                    onToggle={(id) => setAreaIds((prev) => toggleId(prev, id))}
+                  />
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold text-muted-foreground">집중도/컨디션</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PARENT_CONDITIONS.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() =>
+                            setConditionId((prev) => (prev === item.id ? null : item.id))
+                          }
+                          className={cn(
+                            'rounded-full border px-2.5 py-1.5 text-[11px]',
+                            conditionId === item.id
+                              ? 'border-primary bg-primary/15 text-primary'
+                              : 'border-border bg-muted/30 hover:bg-muted',
+                          )}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <ChipGroup
+                    title="잘한 점 / 코멘트"
+                    chips={PARENT_COMMENT_PRESETS.map((item) => ({
+                      id: item.id,
+                      label: item.label,
+                      adult: item.phrase,
+                      youth: item.phrase,
+                    }))}
+                    selected={commentIds}
+                    onToggle={(id) => {
+                      const next = toggleId(commentIds, id)
+                      setCommentIds(next)
+                      if (!commentEdited) setCommentText(commentsFromPresetIds(next))
+                    }}
+                  />
+                  <textarea
+                    value={commentText}
+                    onChange={(event) => {
+                      setCommentEdited(true)
+                      setCommentText(event.target.value)
+                    }}
+                    placeholder="선택한 코멘트를 바로 고칠 수 있습니다"
+                    rows={3}
+                    className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs"
+                  />
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold text-muted-foreground">
+                      홈트/보강 숙제 · 선택
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PARENT_HOMEWORK.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() =>
+                            setHomeworkId((prev) => (prev === item.id ? null : item.id))
+                          }
+                          className={cn(
+                            'rounded-full border px-2.5 py-1.5 text-[11px]',
+                            homeworkId === item.id
+                              ? 'border-primary bg-primary/15 text-primary'
+                              : 'border-border bg-muted/30 hover:bg-muted',
+                          )}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {context.nextLessonLabel ? (
+                    <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs">
+                      다음 수업 · {context.nextLessonLabel}
+                    </p>
+                  ) : null}
+                </>
+              ) : (
               <ChipGroup
                 title="오늘 잘한 점 / 핵심 포인트"
                 chips={AFTERCARE_STRENGTH_CHIPS}
                 selected={strengthIds}
                 onToggle={(id) => setStrengthIds((prev) => toggleId(prev, id))}
               />
+              )}
+              {tone === 'adult' ? (
+              <>
               <ChipGroup
                 title="남은 한 주 숙제 & 추천 운동"
                 chips={AFTERCARE_HOMEWORK_CHIPS}
@@ -472,6 +613,8 @@ export function LessonAftercareDialog({
                   />
                 </label>
               </div>
+              </>
+              ) : null}
 
               {context.recentMessages.length > 0 ? (
                 <div className="space-y-1.5">
@@ -502,7 +645,7 @@ export function LessonAftercareDialog({
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Button type="button" className="flex-1" onClick={() => void handleCopy()} disabled={saving || !message}>
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" />}
-                  카톡 문구 복사하기
+                  [카톡 문구 복사하기]
                 </Button>
                 <Button
                   type="button"
