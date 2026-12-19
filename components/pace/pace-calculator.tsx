@@ -238,12 +238,7 @@ export function PaceCalculator({
       >
         <header className="space-y-3">
           {isPortal ? (
-            <>
-              <p className="text-[11px] font-semibold tracking-[0.28em] text-[#A3E635]">
-                RUNNING PORTAL
-              </p>
-              <h2 className="text-2xl font-black tracking-tight sm:text-3xl">VDOT 페이스 계산</h2>
-            </>
+            <h2 className="text-2xl font-black tracking-tight sm:text-3xl">VDOT 페이스 계산</h2>
           ) : (
             <>
               <Link href="/" className="text-[11px] font-semibold tracking-[0.28em] text-[#A3E635]">
@@ -253,8 +248,7 @@ export function PaceCalculator({
             </>
           )}
           <p className="max-w-xl text-sm leading-relaxed text-white/65">
-            전 국가대표 이교직 코치의 VDOT 기반 페이스 계산기입니다. 대회 기록으로 예상 완주 시간과 훈련
-            페이스 존을 계산합니다.
+            VDOT 기반 페이스 계산기입니다. 대회 기록으로 예상 완주 시간과 훈련 페이스 존을 계산합니다.
           </p>
         </header>
 
