@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { getPublicSupabaseEnv } from '@/lib/supabase/env'
 import {
-  applyRememberMeToSupabaseCookieOptions,
+  SUPABASE_AUTH_COOKIE_OPTIONS,
   getRememberMeFromCookieList,
 } from '@/lib/auth/remember-me'
 
@@ -23,13 +23,16 @@ export async function createClient() {
       setAll(cookiesToSet) {
         try {
           const rememberMe = getRememberMeFromCookieList(cookieStore.getAll())
-          cookiesToSet.forEach(({ name, value, options }) =>
+          cookiesToSet.forEach(({ name, value, options }) => {
+            const { domain: _domain, ...cookieOptions } = options ?? {}
             cookieStore.set(
               name,
               value,
-              applyRememberMeToSupabaseCookieOptions(name, options ?? {}, rememberMe),
-            ),
-          )
+              rememberMe && name.startsWith('sb-')
+                ? { ...cookieOptions, ...SUPABASE_AUTH_COOKIE_OPTIONS }
+                : cookieOptions,
+            )
+          })
         } catch (error) {
           if (process.env.NODE_ENV === 'development') {
             console.warn('[supabase/server] cookie set skipped:', error)

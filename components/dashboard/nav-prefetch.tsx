@@ -1,9 +1,8 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { preloadRouteChunk } from '@/lib/chunk-preload'
-import { shouldBackgroundPrefetch } from '@/lib/navigation-prefetch'
 
 const DESKTOP_PREFETCH_ROUTES = [
   '/dashboard/lesson-status',
@@ -16,47 +15,12 @@ const DESKTOP_PREFETCH_ROUTES = [
   '/dashboard/settings/center-contact',
 ] as const
 
-const MOBILE_LIGHT_ROUTES = [
-  '/dashboard/lesson-status',
-  '/dashboard/attendance',
-  '/dashboard/members',
-] as const
-
-const HEAVY_ROUTES = new Set([
-  '/dashboard/calendar',
-  '/dashboard/lessons',
-  '/dashboard/members',
-  '/dashboard/sessions',
-])
-
-function isSaveDataMode() {
-  const connection = (
-    navigator as Navigator & {
-      connection?: { saveData?: boolean; effectiveType?: string }
-    }
-  ).connection
-  return Boolean(connection?.saveData)
-}
-
-function isSlowConnection() {
-  const connection = (
-    navigator as Navigator & { connection?: { effectiveType?: string } }
-  ).connection
-  const type = connection?.effectiveType
-  return type === 'slow-2g' || type === '2g'
-}
+const PREFETCH_START_DELAY_MS = 15_000
+const PREFETCH_GAP_MS = 1_000
 
 function isMobileViewport() {
   if (typeof window === 'undefined') return false
   return window.matchMedia('(max-width: 767px)').matches
-}
-
-function scheduleIdle(task: () => void, timeoutMs: number) {
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(task, { timeout: timeoutMs })
-    return
-  }
-  window.setTimeout(task, Math.min(timeoutMs, 600))
 }
 
 function prefetchRoute(router: ReturnType<typeof useRouter>, href: string) {
@@ -64,40 +28,34 @@ function prefetchRoute(router: ReturnType<typeof useRouter>, href: string) {
   preloadRouteChunk(href)
 }
 
-/** 라우트·클라이언트 청크 선로딩 — 모바일·무거운 페이지에서는 지연·최소화 */
+/** 데스크톱에서만, 첫 진입 15초 뒤 1초 간격으로 메뉴를 미리 받는다. */
 export function NavPrefetch() {
   const router = useRouter()
   const pathname = usePathname()
-  const didPrefetchRef = useRef(false)
 
   useEffect(() => {
-    if (!shouldBackgroundPrefetch()) return
-    if (didPrefetchRef.current || isSaveDataMode() || isSlowConnection()) return
-    didPrefetchRef.current = true
+    if (isMobileViewport() || document.hidden) return
 
-    const mobile = isMobileViewport()
-    const onHeavyPage = HEAVY_ROUTES.has(pathname)
-    const idleDelay = mobile ? (onHeavyPage ? 5000 : 2000) : 1500
+    const timers: number[] = []
+    const startTimer = window.setTimeout(() => {
+      if (document.hidden || isMobileViewport()) return
 
-    scheduleIdle(() => {
-      if (onHeavyPage) return
-
-      const routes = mobile ? MOBILE_LIGHT_ROUTES : DESKTOP_PREFETCH_ROUTES
-      let delay = 0
-      const timers: number[] = []
-      for (const href of routes) {
-        if (href === pathname) continue
+      DESKTOP_PREFETCH_ROUTES.forEach((href, index) => {
+        if (href === pathname) return
         timers.push(
-          window.setTimeout(() => prefetchRoute(router, href), delay),
+          window.setTimeout(() => {
+            if (document.hidden || isMobileViewport()) return
+            prefetchRoute(router, href)
+          }, index * PREFETCH_GAP_MS),
         )
-        delay += 400
-      }
-      return () => {
-        for (const timer of timers) window.clearTimeout(timer)
-      }
-    }, idleDelay)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+      })
+    }, PREFETCH_START_DELAY_MS)
+
+    return () => {
+      window.clearTimeout(startTimer)
+      for (const timer of timers) window.clearTimeout(timer)
+    }
+  }, [pathname, router])
 
   return null
 }

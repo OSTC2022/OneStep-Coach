@@ -1,11 +1,6 @@
-import { createServerClient, type SupabaseClient } from '@supabase/ssr'
+import { createServerClient } from '@supabase/ssr'
 import type { User } from '@supabase/supabase-js'
-import {
-  applySupabaseAuthCookieClears,
-  buildSupabaseAuthCookieKey,
-  getSafeSessionUser,
-  shouldSkipAuthLookup,
-} from '@/lib/supabase/auth-session'
+import { applySupabaseAuthCookieClears } from '@/lib/supabase/auth-session'
 import { NextResponse, type NextRequest } from 'next/server'
 import { isProtectedAdminAccount } from '@/lib/protected-admin'
 import {
@@ -20,10 +15,6 @@ import {
 } from '@/lib/roles'
 import type { ProfileApprovalStatus } from '@/lib/types'
 import { getPublicSupabaseEnv, hasPublicSupabaseEnv } from '@/lib/supabase/env'
-import {
-  applyRememberMeToSupabaseCookieOptions,
-  getRememberMeFromCookieList,
-} from '@/lib/auth/remember-me'
 import { buildLoginRedirectUrl, getSafeNextPath } from '@/lib/auth/safe-next-path'
 
 const AUTH_STATUS_PATHS = ['/auth/pending', '/auth/rejected'] as const
@@ -66,55 +57,8 @@ function isPublicPacePath(pathname: string) {
 function isPublicApplyPath(pathname: string) {
   return pathname === '/apply' || pathname.startsWith('/apply/')
 }
-const AUTH_CACHE_TTL_MS = process.env.NODE_ENV === 'development' ? 5000 : 8000
-
-let sessionAuthCache: {
-  cookieKey: string
-  user: User | null
-  staleSession: boolean
-  expiresAt: number
-} | null = null
-
 function isDevEnvironment() {
   return process.env.NODE_ENV === 'development'
-}
-
-function devCookieKey(request: NextRequest) {
-  return buildSupabaseAuthCookieKey(request)
-}
-
-async function getSessionUser(
-  supabase: SupabaseClient,
-  request: NextRequest,
-): Promise<{ user: User | null; staleSession: boolean }> {
-  const cookieKey = devCookieKey(request)
-  const now = Date.now()
-  if (!cookieKey) {
-    return { user: null, staleSession: false }
-  }
-  if (
-    sessionAuthCache &&
-    sessionAuthCache.cookieKey === cookieKey &&
-    sessionAuthCache.expiresAt > now
-  ) {
-    return {
-      user: sessionAuthCache.user,
-      staleSession: sessionAuthCache.staleSession,
-    }
-  }
-
-  const skipLookup = shouldSkipAuthLookup(request)
-  const { user, staleSession } = await getSafeSessionUser(supabase, {
-    cookieKey,
-    skipLookup,
-  })
-  sessionAuthCache = {
-    cookieKey,
-    user,
-    staleSession,
-    expiresAt: now + AUTH_CACHE_TTL_MS,
-  }
-  return { user, staleSession }
 }
 
 function resolveRoleFromMetadata(
@@ -266,6 +210,15 @@ function finalizeProxyResponse(
   return applySupabaseAuthCookieClears(request, response, staleSession)
 }
 
+function redirectWithSessionCookies(url: URL, supabaseResponse: NextResponse) {
+  const redirectResponse = NextResponse.redirect(url)
+  supabaseResponse.cookies.getAll().forEach((cookie) => {
+    const { name, value, domain: _domain, ...options } = cookie
+    redirectResponse.cookies.set(name, value, options)
+  })
+  return redirectResponse
+}
+
 export async function updateSession(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith('/_next')) {
     return NextResponse.next({ request })
@@ -303,25 +256,24 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll()
         },
         setAll(cookiesToSet) {
-          const rememberMe = getRememberMeFromCookieList(request.cookies.getAll())
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value),
           )
           supabaseResponse = NextResponse.next({
             request,
           })
-          cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(
-              name,
-              value,
-              applyRememberMeToSupabaseCookieOptions(name, options ?? {}, rememberMe),
-            ),
-          )
+          cookiesToSet.forEach(({ name, value, options }) => {
+            const { domain: _domain, ...cookieOptions } = options ?? {}
+            supabaseResponse.cookies.set(name, value, cookieOptions)
+          })
         },
       },
     })
 
-    const { user, staleSession } = await getSessionUser(supabase, request)
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    const staleSession = false
 
     if (
       isPublicCarbCalculatorPath(request.nextUrl.pathname) ||
@@ -340,18 +292,15 @@ export async function updateSession(request: NextRequest) {
       request.nextUrl.pathname.startsWith('/dashboard') &&
       !user
     ) {
-      return finalizeProxyResponse(
-        request,
-        NextResponse.redirect(
-          new URL(
-            buildLoginRedirectUrl(
-              request.nextUrl.pathname,
-              request.nextUrl.search,
-            ),
-            request.nextUrl.origin,
+      return redirectWithSessionCookies(
+        new URL(
+          buildLoginRedirectUrl(
+            request.nextUrl.pathname,
+            request.nextUrl.search,
           ),
+          request.nextUrl.origin,
         ),
-        staleSession || shouldSkipAuthLookup(request),
+        supabaseResponse,
       )
     }
 
@@ -362,11 +311,7 @@ export async function updateSession(request: NextRequest) {
       const url = request.nextUrl.clone()
       url.pathname = '/auth/login'
       url.search = ''
-      return finalizeProxyResponse(
-        request,
-        NextResponse.redirect(url),
-        staleSession || shouldSkipAuthLookup(request),
-      )
+      return redirectWithSessionCookies(url, supabaseResponse)
     }
 
     if (user) {
@@ -401,11 +346,7 @@ export async function updateSession(request: NextRequest) {
         const url = request.nextUrl.clone()
         url.pathname =
           approvalStatus === 'rejected' ? '/auth/rejected' : '/auth/pending'
-        return finalizeProxyResponse(
-          request,
-          NextResponse.redirect(url),
-          staleSession,
-        )
+        return redirectWithSessionCookies(url, supabaseResponse)
       }
 
       if (
@@ -415,11 +356,7 @@ export async function updateSession(request: NextRequest) {
         const role = await resolveUserSessionRole(supabase, user)
         const url = request.nextUrl.clone()
         url.pathname = getDefaultDashboardPath(role)
-        return finalizeProxyResponse(
-          request,
-          NextResponse.redirect(url),
-          staleSession,
-        )
+        return redirectWithSessionCookies(url, supabaseResponse)
       }
     }
 
@@ -439,11 +376,7 @@ export async function updateSession(request: NextRequest) {
         } else {
           url.pathname = getDefaultDashboardPath(role)
         }
-        return finalizeProxyResponse(
-          request,
-          NextResponse.redirect(url),
-          staleSession,
-        )
+        return redirectWithSessionCookies(url, supabaseResponse)
       }
     }
 
@@ -460,11 +393,7 @@ export async function updateSession(request: NextRequest) {
       const [pathname, search = ''] = nextPath.split('?')
       url.pathname = pathname
       url.search = search ? `?${search}` : ''
-      return finalizeProxyResponse(
-        request,
-        NextResponse.redirect(url),
-        staleSession,
-      )
+      return redirectWithSessionCookies(url, supabaseResponse)
     }
 
     return finalizeProxyResponse(request, supabaseResponse, staleSession)

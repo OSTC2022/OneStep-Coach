@@ -25,7 +25,7 @@ import {
 import { cn } from '@/lib/utils'
 import './brand-site.css'
 
-export function BrandHomePage() {
+export function BrandHomePage({ signedIn = false }: { signedIn?: boolean }) {
   useBrandReveal()
   const [openCoach, setOpenCoach] = useState<string | null>(null)
 
@@ -48,7 +48,7 @@ export function BrandHomePage() {
 
   return (
     <div className="brand-site min-h-[100dvh]" id="top">
-      <BrandNav />
+      <BrandNav signedIn={signedIn} />
 
       {/* SECTION 01 — HERO */}
       <section className="relative flex min-h-[100dvh] flex-col justify-end overflow-hidden pb-16 pt-36 sm:pb-20 sm:pt-40">
@@ -272,8 +272,11 @@ export function BrandHomePage() {
                   </li>
                 ))}
               </ul>
-              <Link href={BRAND.loginHref} className="bs-btn bs-btn-dark mt-8 inline-flex">
-                회원 로그인 · 앱 이용
+              <Link
+                href={signedIn ? '/dashboard' : BRAND.loginHref}
+                className="bs-btn bs-btn-dark mt-8 inline-flex"
+              >
+                {signedIn ? '대시보드' : '회원 로그인 · 앱 이용'}
               </Link>
             </div>
           </div>
@@ -561,8 +564,8 @@ export function BrandHomePage() {
                 전화 문의
               </a>
             ) : null}
-            <Link href={BRAND.loginHref} className="bs-btn bs-btn-ghost">
-              회원 로그인
+            <Link href={signedIn ? '/dashboard' : BRAND.loginHref} className="bs-btn bs-btn-ghost">
+              {signedIn ? '대시보드' : '회원 로그인'}
             </Link>
           </div>
         </div>
@@ -653,8 +656,11 @@ export function BrandHomePage() {
               <Link href="/shop" className="block text-white/80 no-underline">
                 굿즈 샵
               </Link>
-              <Link href={BRAND.loginHref} className="block text-white/80 no-underline">
-                회원 로그인
+              <Link
+                href={signedIn ? '/dashboard' : BRAND.loginHref}
+                className="block text-white/80 no-underline"
+              >
+                {signedIn ? '대시보드' : '회원 로그인'}
               </Link>
               <a href="#programs" className="block text-white/80 no-underline">
                 프로그램

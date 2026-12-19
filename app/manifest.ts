@@ -10,8 +10,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: '원스텝',
     description: 'OneStep Training Center',
     scope: '/',
-    // 모바일 설치 앱도 PC와 같은 / 진입 → 동일 HTML 스플래시
-    start_url: '/?source=pwa',
+    start_url: '/dashboard',
     display: 'standalone',
     display_override: ['standalone', 'fullscreen', 'minimal-ui'],
     background_color: '#070d18',

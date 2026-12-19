@@ -183,6 +183,7 @@ export function MemberPortalBottomNav({
             <Link
               key={item.label}
               href={item.href}
+              prefetch={false}
               scroll={false}
               className={cn(
                 'flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-medium transition-colors',

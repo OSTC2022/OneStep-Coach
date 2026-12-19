@@ -7,7 +7,9 @@ import { BrandPulseAppIcon } from '@/components/brand/brand-pulse-mark'
 import { BRAND, FUNNEL_LINKS, NAV_ITEMS } from '@/lib/brand-site/content'
 import { cn } from '@/lib/utils'
 
-export function BrandNav() {
+export function BrandNav({ signedIn = false }: { signedIn?: boolean }) {
+  const accountHref = signedIn ? '/dashboard' : BRAND.loginHref
+  const accountLabel = signedIn ? '대시보드' : '회원 로그인'
   const [solid, setSolid] = useState(false)
   const [open, setOpen] = useState(false)
 
@@ -74,10 +76,10 @@ export function BrandNav() {
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <Link
-            href={BRAND.loginHref}
+            href={accountHref}
             className="bs-btn bs-btn-ghost !min-h-8 !px-2.5 !py-0 text-[11px] whitespace-nowrap sm:!min-h-[2.75rem] sm:!px-[1.35rem] sm:!py-[0.7rem] sm:text-[0.8125rem]"
           >
-            회원 로그인
+            {accountLabel}
           </Link>
           <button
             type="button"

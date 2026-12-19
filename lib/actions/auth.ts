@@ -31,7 +31,7 @@ import {
 import {
   REMEMBER_ME_COOKIE,
   REMEMBER_ME_MAX_AGE_SECONDS,
-  applyRememberMeToSupabaseCookieOptions,
+  SUPABASE_AUTH_COOKIE_OPTIONS,
 } from '@/lib/auth/remember-me'
 
 async function applyRememberMeCookies(rememberMe: boolean) {
@@ -48,20 +48,10 @@ async function applyRememberMeCookies(rememberMe: boolean) {
     })
     for (const cookie of cookieStore.getAll()) {
       if (!cookie.name.startsWith('sb-')) continue
-      cookieStore.set(
-        cookie.name,
-        cookie.value,
-        applyRememberMeToSupabaseCookieOptions(
-          cookie.name,
-          {
-            path: '/',
-            sameSite: 'lax' as const,
-            secure,
-            maxAge: REMEMBER_ME_MAX_AGE_SECONDS,
-          },
-          true,
-        ),
-      )
+      cookieStore.set(cookie.name, cookie.value, {
+        ...SUPABASE_AUTH_COOKIE_OPTIONS,
+        secure,
+      })
     }
     return
   }

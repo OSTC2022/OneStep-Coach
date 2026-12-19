@@ -351,7 +351,7 @@ export function DashboardSidebar({ user }: DashboardSidebarProps) {
           >
             <Link
               href={item.url}
-              prefetch={shouldLinkPrefetch()}
+              prefetch={false}
               onPointerEnter={() => prefetchMenuRoute(item.url)}
               onPointerDown={() => prefetchMenuRoute(item.url)}
               onTouchStart={() => prefetchMenuRoute(item.url)}

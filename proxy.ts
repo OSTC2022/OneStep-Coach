@@ -17,7 +17,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // HMR·청크·RSC 내부 요청은 proxy 제외 — 코드 저장 후 먹통 방지
-    '/((?!_next|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|api/garmin/webhook|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff|woff2|ttf|otf|eot)$).*)',
   ],
 }

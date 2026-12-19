@@ -62,8 +62,10 @@ export function applyRememberMeToSupabaseCookieOptions<T extends CookieOptionBag
   return next as T
 }
 
+/** 서버·브라우저 Supabase 클라이언트가 같이 쓰는 인증 쿠키 옵션. Domain은 넣지 않는다. */
 export const SUPABASE_AUTH_COOKIE_OPTIONS = {
   path: '/',
   sameSite: 'lax' as const,
+  httpOnly: false,
   maxAge: REMEMBER_ME_MAX_AGE_SECONDS,
 }

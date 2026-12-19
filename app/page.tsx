@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { BrandHomePage } from '@/components/brand-site/brand-home-page'
+import { resolveHomeDestination } from '@/lib/home-destination'
 
 export const metadata: Metadata = {
   title: {
@@ -29,6 +30,7 @@ export const metadata: Metadata = {
   },
 }
 
-export default function Home() {
-  return <BrandHomePage />
+export default async function Home() {
+  const dashboardHref = await resolveHomeDestination()
+  return <BrandHomePage signedIn={Boolean(dashboardHref)} />
 }
