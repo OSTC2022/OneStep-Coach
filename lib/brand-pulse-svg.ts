@@ -14,9 +14,9 @@ export const BRAND_PULSE_APP_SYMBOL_SCALE = 0.52
 export const BRAND_PULSE_ARC_TOP = 'M3 12A9 9 0 0 1 21 12' as const
 export const BRAND_PULSE_ARC_BOTTOM = 'M3 12A9 9 0 0 0 21 12' as const
 
-/** Reference app-icon silhouette — edge-to-edge at 9↔3 o'clock */
+/** Pulse line runs past the circle so 9↔3 o'clock edges clip cleanly. */
 export const BRAND_PULSE_LINE =
-  'M3 12H6.25L7.1 6L8.65 12L12 18.5L15.35 9.5L16.9 12H21' as const
+  'M0 12H6.25L7.1 6L8.65 12L12 18.5L15.35 9.5L16.9 12H24' as const
 
 export const BRAND_PULSE_PATHS = [
   BRAND_PULSE_ARC_TOP,
@@ -26,11 +26,19 @@ export const BRAND_PULSE_PATHS = [
 
 const STROKE_ATTRS = 'fill="none" stroke-linecap="butt" stroke-linejoin="miter"'
 
-function pulsePathsMarkup(stroke: string, strokeWidth: number) {
-  return BRAND_PULSE_PATHS.map(
-    (d) =>
-      `<path d="${d}" ${STROKE_ATTRS} stroke="${stroke}" stroke-width="${strokeWidth}"/>`,
-  ).join('')
+function pulseClipId(suffix: string) {
+  return `onestep-brand-pulse-clip-${suffix}`
+}
+
+function pulsePathsMarkup(stroke: string, strokeWidth: number, clipId: string) {
+  const outerR = BRAND_PULSE_CIRCLE.r + strokeWidth / 2
+  const arcs = [BRAND_PULSE_ARC_TOP, BRAND_PULSE_ARC_BOTTOM]
+    .map(
+      (d) =>
+        `<path d="${d}" ${STROKE_ATTRS} stroke="${stroke}" stroke-width="${strokeWidth}"/>`,
+    )
+    .join('')
+  return `<defs><clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><circle cx="${BRAND_PULSE_CIRCLE.cx}" cy="${BRAND_PULSE_CIRCLE.cy}" r="${outerR}"/></clipPath></defs>${arcs}<path d="${BRAND_PULSE_LINE}" ${STROKE_ATTRS} stroke="${stroke}" stroke-width="${strokeWidth}" clip-path="url(#${clipId})"/>`
 }
 
 export function buildBrandPulseSvgMarkup(options?: {
@@ -38,19 +46,21 @@ export function buildBrandPulseSvgMarkup(options?: {
   strokeWidth?: number
   className?: string
   glow?: boolean
+  clipId?: string
 }) {
   const stroke = options?.stroke ?? 'currentColor'
   const strokeWidth = options?.strokeWidth ?? BRAND_PULSE_STROKE_WIDTH
   const className = options?.className ? ` class="${options.className}"` : ''
   const glow = options?.glow ?? false
+  const clipId = (options?.clipId ?? pulseClipId('mark')).replace(/[^a-zA-Z0-9_-]/g, '') || pulseClipId('mark')
 
   const glowFilter = glow
-    ? `<defs><filter id="onestep-pulse-glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="0.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`
+    ? `<defs><filter id="${clipId}-glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="0.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`
     : ''
 
-  const filterAttr = glow ? ' filter="url(#onestep-pulse-glow)"' : ''
+  const filterAttr = glow ? ` filter="url(#${clipId}-glow)"` : ''
 
-  return `<svg viewBox="${BRAND_PULSE_VIEWBOX}"${className}${filterAttr} aria-hidden="true" xmlns="http://www.w3.org/2000/svg">${glowFilter}${pulsePathsMarkup(stroke, strokeWidth)}</svg>`
+  return `<svg viewBox="${BRAND_PULSE_VIEWBOX}"${className}${filterAttr} aria-hidden="true" xmlns="http://www.w3.org/2000/svg">${glowFilter}${pulsePathsMarkup(stroke, strokeWidth, clipId)}</svg>`
 }
 
 /** PWA / app-icon — dark squircle + centered pulse symbol (reference image 1) */
@@ -84,10 +94,8 @@ export function buildBrandPulseAppIconSvg(options?: {
     </filter>
   </defs>
   <rect width="${size}" height="${size}" rx="${cornerRadius}" fill="url(#onestep-app-bg)"/>
-  <g filter="url(#onestep-app-glow)">
-    <svg x="${offset}" y="${offset}" width="${symbolSize}" height="${symbolSize}" viewBox="0 0 24 24">
-      ${pulsePathsMarkup(stroke, strokeWidth)}
-    </svg>
+  <g filter="url(#onestep-app-glow)" transform="translate(${offset} ${offset}) scale(${symbolSize / 24})">
+      ${pulsePathsMarkup(stroke, strokeWidth, pulseClipId('icon'))}
   </g>
 </svg>`
 }

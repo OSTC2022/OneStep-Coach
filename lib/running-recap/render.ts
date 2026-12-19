@@ -96,12 +96,9 @@ export async function renderMonthlyRecapCard(
   ctx.fillRect(0, 0, 18, RECAP_CARD_HEIGHT)
 
   drawOnestepPulseSymbol(ctx, 118, 128, 92, LIME)
-  ctx.fillStyle = LIME
-  ctx.font = `700 28px ${sans}`
-  ctx.fillText('ONE STEP', 180, 112)
   ctx.fillStyle = 'rgba(255,255,255,0.55)'
   ctx.font = `600 22px ${sans}`
-  ctx.fillText('MONTHLY RUNNING RECAP', 180, 148)
+  ctx.fillText('MONTHLY RUNNING RECAP', 180, 136)
 
   ctx.fillStyle = WHITE
   ctx.font = `800 64px ${sans}`
@@ -115,9 +112,11 @@ export async function renderMonthlyRecapCard(
   ctx.fillText('TOTAL DISTANCE', 72, 430)
   ctx.fillStyle = LIME
   ctx.font = `900 148px ${sans}`
-  ctx.fillText(formatRecapKm(recap.totalKm), 72, 575)
+  const distanceText = formatRecapKm(recap.totalKm)
+  const distanceWidth = ctx.measureText(distanceText).width
+  ctx.fillText(distanceText, 72, 575)
   ctx.font = `800 48px ${sans}`
-  ctx.fillText('km', 72 + ctx.measureText(formatRecapKm(recap.totalKm)).width + 18, 575)
+  ctx.fillText('km', 72 + distanceWidth + 14, 575)
 
   ctx.fillStyle = WHITE
   ctx.font = `700 36px ${sans}`
@@ -177,7 +176,7 @@ export async function renderMonthlyRecapCard(
   drawOnestepPulseSymbol(ctx, 118, 1768, 64, LIME)
   ctx.fillStyle = WHITE
   ctx.font = `800 32px ${sans}`
-  ctx.fillText('ONE STEP TRAINING CENTER', 168, 1760)
+  ctx.fillText('ONE STEP', 168, 1760)
   ctx.fillStyle = 'rgba(255,255,255,0.5)'
   ctx.font = `600 22px ${sans}`
   ctx.fillText('잘 뛰기 위해, 오늘도 한 걸음씩.', 168, 1798)

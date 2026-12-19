@@ -11,13 +11,14 @@
         <feMergeNode in="SourceGraphic"/>
       </feMerge>
     </filter>
+    <clipPath id="pulse-clip" clipPathUnits="userSpaceOnUse">
+      <circle cx="50" cy="50" r="21.5583"/>
+    </clipPath>
   </defs>
   <rect width="100" height="100" rx="22" fill="url(#bg)"/>
-  <g filter="url(#glow)">
-    <svg x="24" y="24" width="52" height="52" viewBox="0 0 24 24">
-      <path d="M3 12A9 9 0 0 1 21 12" stroke="#AAFF00" stroke-width="1.9" stroke-linecap="butt" stroke-linejoin="miter"/>
-      <path d="M3 12A9 9 0 0 0 21 12" stroke="#AAFF00" stroke-width="1.9" stroke-linecap="butt" stroke-linejoin="miter"/>
-      <path d="M3 12H6.25L7.1 6L8.65 12L12 18.5L15.35 9.5L16.9 12H21" stroke="#AAFF00" stroke-width="1.9" stroke-linecap="butt" stroke-linejoin="miter"/>
-    </svg>
+  <g filter="url(#glow)" fill="none" stroke="#AAFF00" stroke-width="4.1167" stroke-linecap="butt" stroke-linejoin="miter">
+    <path d="M30.5 50A19.5 19.5 0 0 1 69.5 50"/>
+    <path d="M30.5 50A19.5 19.5 0 0 0 69.5 50"/>
+    <path d="M24 50H37.5417L39.3833 37L42.7417 50L50 64.0833L57.2583 44.5833L60.6167 50H76" clip-path="url(#pulse-clip)"/>
   </g>
 </svg>

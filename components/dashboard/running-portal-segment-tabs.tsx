@@ -37,7 +37,7 @@ export function RunningPortalSegmentTabs({
     <div
       role="tablist"
       aria-label="러닝 포털 메뉴"
-      className="grid grid-cols-5 gap-1 rounded-2xl border border-lime-400/25 bg-zinc-950/80 p-1"
+      className="grid grid-cols-4 gap-1 rounded-2xl border border-lime-400/25 bg-zinc-950/80 p-1"
     >
       {RUNNING_PORTAL_TABS.map((item) => {
         const active = item.id === tab

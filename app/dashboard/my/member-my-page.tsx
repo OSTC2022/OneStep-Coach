@@ -268,7 +268,7 @@ export function MemberMyPage({
           <MemberPortalAccordionMenus
             trainingUpdateIds={trainingUpdateIds}
             hasNotice={Boolean(portalDisplay?.notice?.trim())}
-            hasMarathon={false}
+            hasMarathon
             notice={
               <MemberPortalNoticePanel notice={portalDisplay?.notice} contentOnly />
             }
@@ -287,6 +287,24 @@ export function MemberMyPage({
                 contentOnly
                 trackPortalReads
               />
+            }
+            marathon={
+              marathonSchedule ? (
+                <MemberMarathonSchedule
+                  bundle={marathonSchedule}
+                  canParticipate={!adminPreview}
+                  readOnly={adminPreview}
+                  embedded
+                  contentOnly
+                  showManageLink={showMarathonManageLink}
+                  canPinEvents={canPinMarathonEvents}
+                  canStaffAddParticipants={canPinMarathonEvents}
+                />
+              ) : (
+                <p className="rounded-xl border border-border/60 px-4 py-8 text-center text-sm text-muted-foreground">
+                  등록된 대회 일정이 없습니다.
+                </p>
+              )
             }
             weight={
               <RunningPortalWeightPanel
@@ -309,9 +327,6 @@ export function MemberMyPage({
               portalDisplay={portalDisplay}
               canManageTeamBattle={canManageTeamBattle}
               canStaffManageAttendance={canStaffManageAttendance}
-              marathonSchedule={marathonSchedule}
-              showMarathonManageLink={showMarathonManageLink}
-              canPinMarathonEvents={canPinMarathonEvents}
             />
           </Suspense>
         </section>
@@ -630,9 +645,6 @@ function AdultRunningPortalTabs({
   portalDisplay,
   canManageTeamBattle,
   canStaffManageAttendance,
-  marathonSchedule,
-  showMarathonManageLink,
-  canPinMarathonEvents,
 }: {
   memberId: string
   adminPreview: boolean
@@ -641,9 +653,6 @@ function AdultRunningPortalTabs({
   portalDisplay?: AdultRunningPortalDisplaySettings | null
   canManageTeamBattle: boolean
   canStaffManageAttendance: boolean
-  marathonSchedule: CenterMarathonScheduleBundle | null
-  showMarathonManageLink: boolean
-  canPinMarathonEvents: boolean
 }) {
   const { tab, setTab } = useRunningPortalTab()
   const searchParams = useSearchParams()
@@ -722,24 +731,6 @@ function AdultRunningPortalTabs({
           <RunningBadgeShelfSection memberId={memberId} celebrate={!adminPreview} />
           <MemberRunningShoesSection memberId={memberId} readOnly={adminPreview} />
         </div>
-      ) : null}
-      {tab === 'races' ? (
-        marathonSchedule ? (
-          <MemberMarathonSchedule
-            bundle={marathonSchedule}
-            canParticipate={!adminPreview}
-            readOnly={adminPreview}
-            embedded
-            contentOnly
-            showManageLink={showMarathonManageLink}
-            canPinEvents={canPinMarathonEvents}
-            canStaffAddParticipants={canPinMarathonEvents}
-          />
-        ) : (
-          <p className="rounded-xl border border-border/60 px-4 py-8 text-center text-sm text-muted-foreground">
-            등록된 대회 일정이 없습니다.
-          </p>
-        )
       ) : null}
     </>
   )
