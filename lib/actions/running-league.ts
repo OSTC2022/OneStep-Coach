@@ -4,6 +4,7 @@ import { requireRole, getCurrentUser } from '@/lib/actions/auth'
 import { getRunningPortalMemberForCurrentUser } from '@/lib/actions/staff-running-portal-member'
 import { OFFLINE_CLASS_ATTENDANCE_NOTE } from '@/lib/running-league/attendance-king'
 import { awardMemberBadgesQuietly } from '@/lib/running-badges/evaluate'
+import { findNearbyDuplicateMileage } from '@/lib/mileage/near-duplicate'
 import { resolveShoeIdForNewLog } from '@/lib/member-shoes/assign'
 import { isMissingShoeSchema } from '@/lib/member-shoes/mileage'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
@@ -2112,7 +2113,7 @@ export async function saveMemberMileageLog(input: {
   distance_km: number
   logged_at?: string
   notes?: string
-  source?: 'manual' | 'import' | 'lesson' | 'other'
+  source?: 'manual' | 'import' | 'lesson' | 'other' | 'garmin' | 'strava'
   duration?: string | null
   pace?: string | null
   heart_rate?: number | null
@@ -2264,13 +2265,14 @@ export async function saveSystemMileageLog(input: {
   distance_km: number
   logged_at: string
   notes?: string
-  source?: 'manual' | 'import' | 'lesson' | 'other'
+  source?: 'manual' | 'import' | 'lesson' | 'other' | 'garmin' | 'strava'
   duration?: string | null
   pace?: string | null
   heart_rate?: number | null
   calories?: number | null
   source_app?: string | null
   image_hash?: string | null
+  external_activity_id?: string | null
   verification_status?: 'pending' | 'confirmed' | 'manual' | 'rejected'
   activity_time?: string | null
 }): Promise<
@@ -2312,6 +2314,40 @@ export async function saveSystemMileageLog(input: {
     }
   }
 
+  const externalActivityId = input.external_activity_id?.trim() || null
+  const source = input.source ?? 'import'
+  if (externalActivityId) {
+    const { data: externalDuplicate } = await supabase
+      .from('running_league_mileage_logs')
+      .select('id')
+      .eq('source', source)
+      .eq('external_activity_id', externalActivityId)
+      .limit(1)
+      .maybeSingle()
+    if (externalDuplicate) {
+      return {
+        ok: false,
+        duplicate: true,
+        error: '이미 반영된 기록입니다.',
+      }
+    }
+  }
+
+  const nearbyDuplicate = await findNearbyDuplicateMileage({
+    supabase,
+    memberId: participant.member_id,
+    loggedAt,
+    distanceKm: roundedDistance,
+    activityTime: input.activity_time?.trim() || null,
+  })
+  if (nearbyDuplicate) {
+    return {
+      ok: false,
+      duplicate: true,
+      error: '같은 시간대의 비슷한 기록이 이미 있습니다.',
+    }
+  }
+
   const shoe = await resolveShoeIdForNewLog(
     supabase,
     participant.member_id,
@@ -2326,7 +2362,7 @@ export async function saveSystemMileageLog(input: {
     member_id: participant.member_id,
     distance_km: roundedDistance,
     logged_at: loggedAt,
-    source: input.source ?? 'import',
+    source,
     notes: input.notes?.trim() ?? '',
     duration: input.duration?.trim() || null,
     pace: input.pace?.trim() || null,
@@ -2336,6 +2372,7 @@ export async function saveSystemMileageLog(input: {
     source_app: input.source_app?.trim() || null,
     screenshot_url: null,
     image_hash: imageHash,
+    external_activity_id: externalActivityId,
     extraction_confidence: null,
     extraction_raw_json: null,
     verification_status: input.verification_status ?? 'confirmed',
@@ -2349,8 +2386,16 @@ export async function saveSystemMileageLog(input: {
     const retry = await supabase.from('running_league_mileage_logs').insert(insertPayload)
     error = retry.error
   }
+  if (error && String(error.message ?? '').includes('external_activity_id')) {
+    delete insertPayload.external_activity_id
+    const retry = await supabase.from('running_league_mileage_logs').insert(insertPayload)
+    error = retry.error
+  }
 
   if (error) {
+    if (error.code === '23505') {
+      return { ok: false, duplicate: true, error: '이미 반영된 기록입니다.' }
+    }
     if (isMissingTableError(error)) {
       return {
         ok: false,

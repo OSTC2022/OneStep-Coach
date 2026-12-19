@@ -11,7 +11,8 @@ export function getSafeNextPath(
   if (
     !raw.startsWith('/dashboard') &&
     !raw.startsWith('/carb-calculator') &&
-    !raw.startsWith('/api/garmin/connect')
+    !raw.startsWith('/api/garmin/connect') &&
+    !raw.startsWith('/api/strava/connect')
   ) {
     return fallback
   }

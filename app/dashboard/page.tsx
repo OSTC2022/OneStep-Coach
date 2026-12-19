@@ -64,6 +64,7 @@ export default async function DashboardPage() {
       {isAdmin ? (
         <Link
           href="/dashboard/applications"
+          prefetch={false}
           className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3"
         >
           <div>
@@ -119,7 +120,7 @@ export default async function DashboardPage() {
                 <p className="text-sm">
                   만료 임박 <strong>{stats.expiringPackages}</strong>건
                 </p>
-                <Link href="/dashboard/sessions?filter=low" className="text-sm text-muted-foreground hover:text-foreground">
+                <Link href="/dashboard/sessions?filter=low" prefetch={false} className="text-sm text-muted-foreground hover:text-foreground">
                   잔여 3회 이하 <strong>{stats.lowSessionMembers}</strong>건
                 </Link>
               </CardContent>

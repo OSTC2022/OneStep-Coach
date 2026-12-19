@@ -971,8 +971,6 @@ const AthleteTile = memo(function AthleteTile({
             )
           })}
         </div>
-      ) : compact ? (
-        <p className="mt-0.5 text-[10px] font-medium text-primary/90">{statusLabel}</p>
       ) : null}
 
       {showActions && !inInstructorGroup && isInstructorUnassigned ? (
@@ -1117,25 +1115,6 @@ function groupLessonsByInstructor<
   return Array.from(groups.values())
 }
 
-function getMobileAthleteFlexClass(
-  lessonId: string,
-  expandedAthleteId: string | null,
-  useScrollRow: boolean,
-) {
-  if (expandedAthleteId == null) {
-    return useScrollRow
-      ? // 태블릿·폰: 체중/키·BMI·시속 두 줄이 잘리지 않을 최소 폭
-        'min-w-[11rem] shrink-0 flex-[0_0_auto]'
-      : 'min-w-[10.5rem] flex-1 basis-0'
-  }
-  if (expandedAthleteId === lessonId) {
-    return 'z-[1] min-w-[12.5rem] flex-[2.7] basis-0 shadow-md ring-1 ring-primary/30'
-  }
-  return useScrollRow
-    ? 'min-w-[6.5rem] shrink-0 flex-[0_0_auto] opacity-85'
-    : 'min-w-[5.5rem] flex-[0.65] basis-0 opacity-85'
-}
-
 const TimeSlotsPanel = memo(function TimeSlotsPanel({
   lessons,
   instructors,
@@ -1210,9 +1189,6 @@ const TimeSlotsPanel = memo(function TimeSlotsPanel({
       <div className="space-y-2 md:hidden">
         {timeSlots.map((slot) => {
           const slotLessons = allLessonsInSlot(slot)
-          // 3명 이상이면 가로 스크롤 — 카드가 줄어 체중/키가 잘리는 것 방지
-          const useScrollRow = slotLessons.length >= 3
-
           return (
             <div
               key={slot.start || 'none'}
@@ -1244,12 +1220,7 @@ const TimeSlotsPanel = memo(function TimeSlotsPanel({
                 )}
               </div>
 
-              <div
-                className={cn(
-                  'flex min-w-0 gap-2',
-                  useScrollRow && 'overflow-x-auto overscroll-x-contain',
-                )}
-              >
+              <div className="grid min-w-0 grid-cols-1 gap-2">
                 {slotLessons.map((lesson) => {
                   const expanded = expandedAthleteId === lesson.id
                   const color = resolveLessonInstructorColor(lesson, instructorLookup)
@@ -1261,11 +1232,8 @@ const TimeSlotsPanel = memo(function TimeSlotsPanel({
                       aria-pressed={expanded}
                       className={cn(
                         'min-w-0 cursor-pointer overflow-hidden rounded-xl border-2 bg-card/60 transition-all duration-200 ease-out',
-                        getMobileAthleteFlexClass(
-                          lesson.id,
-                          expandedAthleteId,
-                          useScrollRow,
-                        ),
+                        'w-full min-w-0',
+                        expanded && 'shadow-md ring-1 ring-primary/30',
                       )}
                       style={{ borderColor: color }}
                       onClick={(event) => {
@@ -2500,7 +2468,7 @@ export function LessonStatusView({
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-start gap-2 sm:w-auto sm:justify-end">
           <LessonStatusMemoBoard
             initialNotes={staffMemoNotes}
             migrationWarning={memoMigrationWarning}

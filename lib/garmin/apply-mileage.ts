@@ -49,6 +49,7 @@ export async function applyGarminRunToMileage(input: {
     heart_rate: Number.isFinite(heartRate) && heartRate > 0 ? Math.round(heartRate) : null,
     calories: Number.isFinite(calories) && calories > 0 ? Math.round(calories) : null,
     image_hash: `garmin:${input.summaryId}`,
+    external_activity_id: input.summaryId,
     verification_status: 'confirmed',
     activity_time: garminActivityLocalTimeKey(input.activity),
   })

@@ -287,7 +287,7 @@ export function RunningStoryCardDialog({
     <Dialog open={Boolean(request)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         mobileSheet
-        className="max-h-[92dvh] overflow-y-auto border-[#A3E635]/25 bg-[#0A0F14] p-4 text-white sm:max-w-md"
+        className="max-h-[92dvh] w-full max-w-full overflow-x-hidden overflow-y-auto border-[#A3E635]/25 bg-[#0A0F14] p-4 text-white sm:max-w-md"
       >
         <DialogHeader>
           <DialogTitle className="text-base font-semibold tracking-tight text-white">
@@ -295,14 +295,14 @@ export function RunningStoryCardDialog({
           </DialogTitle>
         </DialogHeader>
 
-        <div className="flex gap-1.5">
+        <div className="flex w-full max-w-full flex-wrap gap-1.5 overflow-x-hidden">
           {THEMES.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTheme(item.id)}
               className={cn(
-                'flex-1 rounded-full border px-2 py-1.5 text-[11px] font-semibold',
+                'min-w-[4.5rem] flex-1 rounded-full border px-2 py-1.5 text-[11px] font-semibold',
                 theme === item.id
                   ? 'border-[#A3E635] bg-[#A3E635] text-[#0A0F14]'
                   : 'border-white/15 bg-white/5 text-white/80',
@@ -315,7 +315,7 @@ export function RunningStoryCardDialog({
 
         <div className="space-y-1.5">
           <p className="text-[11px] font-semibold tracking-wide text-white/55">레이아웃</p>
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+          <div className="flex w-full max-w-full flex-wrap gap-1.5 overflow-x-hidden pb-1">
             {LAYOUTS.filter((item) => item.id !== 'celebrate' || request?.kind === 'badge').map((item) => (
               <button
                 key={item.id}
@@ -336,7 +336,7 @@ export function RunningStoryCardDialog({
 
         <div className="space-y-1.5">
           <p className="text-[11px] font-semibold tracking-wide text-white/55">뱃지 추가</p>
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+          <div className="flex w-full max-w-full flex-wrap gap-1.5 overflow-x-hidden pb-1">
             <button
               type="button"
               onClick={() => {
@@ -376,7 +376,7 @@ export function RunningStoryCardDialog({
         {layout === 'sticker' ? (
           <div className="space-y-1.5">
             <p className="text-[11px] font-semibold tracking-wide text-white/55">스티커 색상</p>
-            <div className="flex gap-1.5">
+            <div className="flex w-full max-w-full flex-wrap gap-1.5 overflow-x-hidden">
               {STICKER_INKS.map((item) => (
                 <button
                   key={item.id}
@@ -407,7 +407,7 @@ export function RunningStoryCardDialog({
 
         <div
           className={cn(
-            'mx-auto w-[min(100%,240px)] overflow-hidden rounded-[1.4rem] border border-white/10 shadow-[0_20px_60px_rgba(0,0,0,0.45)]',
+            'mx-auto w-full max-w-[min(100%,240px)] overflow-hidden rounded-[1.4rem] border border-white/10 shadow-[0_20px_60px_rgba(0,0,0,0.45)]',
             layout === 'sticker'
               ? stickerInk === 'black'
                 ? 'bg-[length:16px_16px] bg-[linear-gradient(45deg,#d5dbe3_25%,transparent_25%),linear-gradient(-45deg,#d5dbe3_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#d5dbe3_75%),linear-gradient(-45deg,transparent_75%,#d5dbe3_75%)] bg-[#f4f6f8]'
@@ -419,7 +419,7 @@ export function RunningStoryCardDialog({
             ref={setCanvas}
             width={1080}
             height={1920}
-            className="block h-auto w-full bg-transparent"
+            className="block h-auto w-full max-w-full bg-transparent"
             aria-label="스토리 카드 미리보기"
           />
         </div>

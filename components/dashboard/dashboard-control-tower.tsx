@@ -68,6 +68,7 @@ export function DashboardControlTower({
             <Link
               key={cell.key}
               href={cell.href}
+              prefetch={false}
               className="rounded-xl border border-border bg-background px-3 py-3 no-underline transition-colors hover:border-lime-500/40 hover:bg-lime-500/5"
             >
               <div className="flex items-center gap-1.5 text-muted-foreground">

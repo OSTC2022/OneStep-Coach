@@ -317,7 +317,13 @@ export type RunningLeagueRecordPhase =
   | 'mid_month'
   | 'other'
   | 'pb_history'
-export type RunningLeagueMileageSource = 'manual' | 'lesson' | 'import' | 'other'
+export type RunningLeagueMileageSource =
+  | 'manual'
+  | 'lesson'
+  | 'import'
+  | 'other'
+  | 'garmin'
+  | 'strava'
 export type RunningLeagueRecoveryCheckType =
   | 'stretching'
   | 'pain_check'

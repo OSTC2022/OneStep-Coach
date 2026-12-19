@@ -103,20 +103,37 @@ export function RunningOnboardingBanner({ memberId }: { memberId: string }) {
                 {step.done ? <Check className="h-3.5 w-3.5" /> : index + 1}
               </span>
               <p className="min-w-0 flex-1 text-sm font-medium text-white">{step.title}</p>
-              {step.done ? (
-                <span className="text-[11px] font-semibold text-[#A3E635]">완료</span>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-8 bg-[#A3E635] px-2.5 text-[11px] font-bold text-[#0A0F14] hover:bg-[#A3E635]/90"
-                  disabled={step.key === 'garmin' && !status.canAct}
-                  onClick={step.onClick}
-                >
-                  {step.key === 'garmin' ? <Watch className="mr-1 h-3.5 w-3.5" /> : null}
-                  {step.action}
-                </Button>
-              )}
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                {step.done ? (
+                  <span className="text-[11px] font-semibold text-[#A3E635]">완료</span>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 bg-[#A3E635] px-2.5 text-[11px] font-bold text-[#0A0F14] hover:bg-[#A3E635]/90"
+                    disabled={step.key === 'garmin' && !status.canAct}
+                    onClick={step.onClick}
+                  >
+                    {step.key === 'garmin' ? <Watch className="mr-1 h-3.5 w-3.5" /> : null}
+                    {step.action}
+                  </Button>
+                )}
+                {step.key === 'garmin' ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 border-[#FC4C02]/60 px-2 text-[11px] font-bold text-[#FC4C02] hover:bg-[#FC4C02]/10"
+                    disabled={!status.canAct}
+                    onClick={() => {
+                      if (!status.canAct) return
+                      window.location.href = `/api/strava/connect?return=${encodeURIComponent('/dashboard/running-portal')}`
+                    }}
+                  >
+                    Strava 연동 (애플·갤럭시·NRC)
+                  </Button>
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>

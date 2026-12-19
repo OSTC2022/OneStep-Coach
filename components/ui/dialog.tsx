@@ -138,7 +138,7 @@ const DialogContent = React.forwardRef<
                   MOBILE_SHEET_ANIMATION_CLASSES,
                   panEnabled && 'max-lg:will-change-transform',
                 )
-              : 'top-[50%] left-[50%] translate-x-[-50%] translate-y-[-50%] gap-4 p-6 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:max-w-lg',
+              : 'inset-x-0 mx-auto top-[50%] translate-y-[-50%] gap-4 p-6 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:max-w-lg',
             className,
           )}
           style={{ ...style, ...sheetStyle }}

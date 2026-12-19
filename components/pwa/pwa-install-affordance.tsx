@@ -15,12 +15,19 @@ export function PwaInstallAffordance() {
   }
 
   const showShare = pathname.startsWith('/auth/login')
+  const pinBottomRight = pathname === '/apply' || pathname.startsWith('/apply/')
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-[70] flex justify-end gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-4">
+    <div
+      className={
+        pinBottomRight
+          ? 'pointer-events-none fixed bottom-20 right-4 z-[70] flex justify-end'
+          : 'pointer-events-none fixed inset-x-0 top-0 z-[70] flex justify-end gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-4'
+      }
+    >
       <div className="pointer-events-auto flex items-center gap-2">
         {showShare ? <ShareWebsiteButton /> : null}
-        <InstallAppButton showLabel className="shadow-sm" />
+        <InstallAppButton showLabel={!pinBottomRight} className="shadow-sm" />
       </div>
     </div>
   )

@@ -21,8 +21,7 @@ import { cn } from '@/lib/utils'
 const HALL_DISTANCES = ['full', 'half', '10km'] as const
 type HallDistance = (typeof HALL_DISTANCES)[number]
 
-const POSITION_STORAGE_PREFIX = 'running-portal:pb-hall-of-fame-pos'
-const LEGACY_POSITION_STORAGE_KEY = 'running-portal:pb-hall-of-fame-pos'
+const POSITION_STORAGE_PREFIX = 'running-portal:pb-hall-of-fame-pos-br'
 const DRAG_THRESHOLD_PX = 4
 const BUTTON_SIZE = 76
 
@@ -50,19 +49,15 @@ function storageKeyForMember(memberId?: string | null) {
     : `${POSITION_STORAGE_PREFIX}:guest`
 }
 
-/** 기본 위치: 돌림판·이벤트 아이콘 왼쪽 */
-function defaultPositionNearRoulette(): StoredPosition {
-  if (typeof window === 'undefined') return { x: 24, y: 72 }
-  const roulette = document.getElementById('portal-header-roulette')
-  if (roulette) {
-    const rect = roulette.getBoundingClientRect()
-    return clampPosition(
-      rect.left - BUTTON_SIZE - 78,
-      rect.top + rect.height / 2 - BUTTON_SIZE / 2,
-    )
-  }
-  // 돌림판이 아직 없으면 우측 상단(헤더 쪽) 근처
-  return clampPosition(window.innerWidth - BUTTON_SIZE - 96, 64)
+/** 기본 위치: 본문·입력칸을 가리지 않도록 우측 하단 */
+function defaultBottomRightPosition(): StoredPosition {
+  if (typeof window === 'undefined') return { x: 298, y: 640 }
+  const rightGap = 16
+  const bottomGap = 80
+  return clampPosition(
+    window.innerWidth - BUTTON_SIZE - rightGap,
+    window.innerHeight - BUTTON_SIZE - bottomGap,
+  )
 }
 
 function loadPosition(memberId?: string | null): StoredPosition {
@@ -81,27 +76,11 @@ function loadPosition(memberId?: string | null): StoredPosition {
       }
     }
 
-    // 회원 키가 없을 때만 예전 공통 키를 한 번 읽어 개인 키로 이전
-    if (memberId?.trim()) {
-      const legacy = window.localStorage.getItem(LEGACY_POSITION_STORAGE_KEY)
-      if (legacy) {
-        const parsed = JSON.parse(legacy) as Partial<StoredPosition>
-        if (
-          typeof parsed.x === 'number' &&
-          typeof parsed.y === 'number' &&
-          Number.isFinite(parsed.x) &&
-          Number.isFinite(parsed.y)
-        ) {
-          const next = clampPosition(parsed.x, parsed.y)
-          window.localStorage.setItem(key, JSON.stringify(next))
-          return next
-        }
-      }
-    }
+    // 예전 상단 좌표는 본문을 가리므로 새 기본 위치(우측 하단)를 씁니다.
   } catch {
     /* ignore */
   }
-  return defaultPositionNearRoulette()
+  return defaultBottomRightPosition()
 }
 
 function rankAccent(rank: number) {
@@ -141,7 +120,7 @@ export function PbHallOfFameWidget({
   const [distance, setDistance] = useState<HallDistance>('full')
   const [ready, setReady] = useState(false)
   const [dragging, setDragging] = useState(false)
-  const positionRef = useRef<StoredPosition>({ x: 24, y: 72 })
+  const positionRef = useRef<StoredPosition>({ x: 298, y: 640 })
   const dragRef = useRef<{
     pointerId: number
     startX: number
@@ -214,7 +193,7 @@ export function PbHallOfFameWidget({
     if (hasSaved) return
 
     const timer = window.setTimeout(() => {
-      const next = defaultPositionNearRoulette()
+      const next = defaultBottomRightPosition()
       applyDomPosition(next)
     }, 120)
     return () => window.clearTimeout(timer)

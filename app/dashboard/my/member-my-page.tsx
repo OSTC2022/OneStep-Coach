@@ -321,8 +321,22 @@ export function MemberMyPage({
               />
             }
             board={<MemberEventBoard />}
+            insertAfterButtons={
+              <Suspense fallback={<div className="h-12 animate-pulse rounded-2xl bg-muted/40" />}>
+                <AdultRunningPortalTabs
+                  memberId={member.id}
+                  adminPreview={adminPreview}
+                  runningLeagueHome={runningLeagueHome}
+                  runningLeagueHref={runningLeagueHref}
+                  portalDisplay={portalDisplay}
+                  canManageTeamBattle={canManageTeamBattle}
+                  canStaffManageAttendance={canStaffManageAttendance}
+                  part="tabs"
+                />
+              </Suspense>
+            }
           />
-          <Suspense fallback={<div className="h-12 animate-pulse rounded-2xl bg-muted/40" />}>
+          <Suspense fallback={null}>
             <AdultRunningPortalTabs
               memberId={member.id}
               adminPreview={adminPreview}
@@ -331,11 +345,14 @@ export function MemberMyPage({
               portalDisplay={portalDisplay}
               canManageTeamBattle={canManageTeamBattle}
               canStaffManageAttendance={canStaffManageAttendance}
+              part="panels"
             />
           </Suspense>
         </section>
         </RunningStoryCardProvider>
       ) : null}
+
+      {isAdultMember && surface === 'home' && garminConnectSlot ? garminConnectSlot : null}
 
       {isAdultMember && surface === 'home' ? (
         <FeaturedRunningBadgeProvider>
@@ -649,6 +666,7 @@ function AdultRunningPortalTabs({
   portalDisplay,
   canManageTeamBattle,
   canStaffManageAttendance,
+  part = 'both',
 }: {
   memberId: string
   adminPreview: boolean
@@ -657,14 +675,15 @@ function AdultRunningPortalTabs({
   portalDisplay?: AdultRunningPortalDisplaySettings | null
   canManageTeamBattle: boolean
   canStaffManageAttendance: boolean
+  part?: 'both' | 'tabs' | 'panels'
 }) {
   const { tab, setTab } = useRunningPortalTab()
   const searchParams = useSearchParams()
 
   return (
     <>
-      <RunningPortalSegmentTabs tab={tab} onTabChange={setTab} />
-      {tab === 'vdot' ? (
+      {part !== 'panels' ? <RunningPortalSegmentTabs tab={tab} onTabChange={setTab} /> : null}
+      {part === 'tabs' ? null : tab === 'vdot' ? (
         <div className="overflow-hidden rounded-2xl border border-lime-400/25 bg-[#0A0F14] px-3 py-3 sm:px-4 sm:py-4">
           <PaceCalculator
             variant="portal"
@@ -673,7 +692,7 @@ function AdultRunningPortalTabs({
           />
         </div>
       ) : null}
-      {tab === 'ranking' ? (
+      {part !== 'tabs' && tab === 'ranking' ? (
         <div className="flex flex-col gap-2.5 sm:gap-4">
           {runningLeagueHome ? (
             <MemberRunningLeagueRankings
@@ -722,7 +741,7 @@ function AdultRunningPortalTabs({
           ) : null}
         </div>
       ) : null}
-      {tab === 'battle' ? (
+      {part !== 'tabs' && tab === 'battle' ? (
         <div className="overflow-hidden rounded-xl border border-lime-400/30 bg-zinc-950/90">
           <TeamBattlePanel
             highlightMemberId={memberId}
@@ -730,7 +749,7 @@ function AdultRunningPortalTabs({
           />
         </div>
       ) : null}
-      {tab === 'gear' ? (
+      {part !== 'tabs' && tab === 'gear' ? (
         <div className="flex flex-col gap-2.5 sm:gap-4">
           <RunningBadgeShelfSection memberId={memberId} celebrate={!adminPreview} />
           <MemberRunningShoesSection memberId={memberId} readOnly={adminPreview} />

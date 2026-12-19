@@ -37,7 +37,7 @@ export function DashboardRecentPayments({ payments }: DashboardRecentPaymentsPro
   const visible = payments.slice(0, 4)
 
   return (
-    <Link href="/dashboard/sessions">
+    <Link href="/dashboard/sessions" prefetch={false}>
       <Card className="h-full transition-colors hover:bg-muted/40 active:bg-muted/60 max-md:transition-none">
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">

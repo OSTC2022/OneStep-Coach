@@ -68,7 +68,7 @@ function AlertDialogContent({
                 MOBILE_SHEET_DIALOG_CLASSES,
                 MOBILE_SHEET_ANIMATION_CLASSES,
               )
-            : 'top-[50%] left-[50%] translate-x-[-50%] translate-y-[-50%] data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:max-w-lg',
+            : 'inset-x-0 mx-auto top-[50%] translate-y-[-50%] data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:max-w-lg',
           className,
         )}
         {...props}

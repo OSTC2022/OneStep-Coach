@@ -33,6 +33,8 @@ type MemberPortalAccordionMenusProps = {
   trainingLabel?: string
   trainingUpdateIds?: string[]
   className?: string
+  /** 탭바처럼 펼친 목록보다 위에 둘 영역 */
+  insertAfterButtons?: ReactNode
 }
 
 function readStoredOpenKey(): MemberPortalMenuKey | null {
@@ -76,6 +78,7 @@ export function MemberPortalAccordionMenus({
   trainingLabel = '훈련 일정',
   trainingUpdateIds = [],
   className,
+  insertAfterButtons,
 }: MemberPortalAccordionMenusProps) {
   const [openKey, setOpenKey] = useState<MemberPortalMenuKey | null>(null)
   const [viewerId, setViewerId] = useState<string | null>(null)
@@ -260,6 +263,8 @@ export function MemberPortalAccordionMenus({
           )
         })}
       </div>
+
+      {insertAfterButtons}
 
       {openContent ? (
         <div className={cn(MEMBER_PORTAL_CARD_CLASS, 'min-w-0 overflow-hidden')}>

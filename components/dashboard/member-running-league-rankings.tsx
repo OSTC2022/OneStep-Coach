@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Crown, Search } from 'lucide-react'
 import { MemberMileageLogDialog } from '@/components/dashboard/member-mileage-log-dialog'
 import { GarminHeaderButton } from '@/components/dashboard/garmin-connect-button'
+import { StravaHeaderButton } from '@/components/dashboard/strava-connect-button'
 import { TeamBattlePanel } from '@/components/dashboard/team-battle-panel'
 import { FeaturedRunningBadgeMark, FeaturedRunningBadgeProvider } from '@/components/dashboard/featured-running-badge'
 import { MemberLeagueMomentumStrip } from '@/components/dashboard/member-league-momentum-strip'
@@ -1328,7 +1329,10 @@ function RankingPreview({
         <div className="flex shrink-0 items-center gap-1.5">
           {showGarminConnect ? (
             <Suspense fallback={null}>
-              <GarminHeaderButton className="h-7 px-2 text-[11px]" />
+              <div className="flex shrink-0 items-center gap-1">
+                <GarminHeaderButton className="h-7 px-2 text-[11px]" />
+                <StravaHeaderButton className="h-7 px-2 text-[11px]" />
+              </div>
             </Suspense>
           ) : null}
           {onOpenList && !rankingsError ? (

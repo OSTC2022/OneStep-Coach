@@ -76,7 +76,7 @@ export function ApplyPageClient({
 
   return (
     <main className="min-h-svh bg-[#0A0F14] text-white">
-      <div className="mx-auto w-full max-w-xl px-4 py-8 sm:py-12">
+      <div className="mx-auto w-full max-w-xl px-4 py-8 pb-32 max-sm:pr-16 sm:py-12 sm:pb-28">
         <p className="text-xs font-semibold tracking-[0.18em] text-[#A3E635]">ONE STEP TRAINING CENTER</p>
         <h1 className="mt-2 text-3xl font-black leading-tight">수강 및 체험 신청</h1>
         <p className="mt-3 text-sm leading-relaxed text-white/75">

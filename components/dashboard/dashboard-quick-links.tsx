@@ -148,7 +148,7 @@ export function DashboardQuickLinks({ role, trailing }: DashboardQuickLinksProps
 
           if (!editMode) {
             return (
-              <Link key={item.id} href={item.href}>
+              <Link key={item.id} href={item.href} prefetch={false}>
                 <Card className="h-full transition-colors hover:bg-muted/40 active:bg-muted/60 max-md:transition-none">
                   <CardHeader className="pb-2">
                     <CardTitle className="flex items-center gap-2 text-base">

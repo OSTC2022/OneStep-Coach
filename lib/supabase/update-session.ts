@@ -33,6 +33,11 @@ function isPublicGarminWebhookPath(pathname: string) {
   return pathname === '/api/garmin/webhook' || pathname.startsWith('/api/garmin/webhook/')
 }
 
+/** Strava Push Webhook — Strava 서버가 로그인 없이 GET/POST */
+function isPublicStravaWebhookPath(pathname: string) {
+  return pathname === '/api/strava/webhook' || pathname.startsWith('/api/strava/webhook/')
+}
+
 /** 공식 브랜드 홈 — 비로그인 공개 (기존 앱 로그인 게이트와 분리) */
 function isPublicBrandHomePath(pathname: string) {
   return pathname === '/' || pathname === '/home' || pathname.startsWith('/home/')
@@ -230,6 +235,7 @@ export async function updateSession(request: NextRequest) {
     isPublicBookingPath(request.nextUrl.pathname) ||
     isPublicCoachDayPath(request.nextUrl.pathname) ||
     isPublicGarminWebhookPath(request.nextUrl.pathname) ||
+    isPublicStravaWebhookPath(request.nextUrl.pathname) ||
     isPublicPacePath(request.nextUrl.pathname) ||
     isPublicApplyPath(request.nextUrl.pathname)
   ) {
@@ -282,6 +288,7 @@ export async function updateSession(request: NextRequest) {
       isPublicBookingPath(request.nextUrl.pathname) ||
       isPublicCoachDayPath(request.nextUrl.pathname) ||
       isPublicGarminWebhookPath(request.nextUrl.pathname) ||
+    isPublicStravaWebhookPath(request.nextUrl.pathname) ||
       isPublicPacePath(request.nextUrl.pathname) ||
       isPublicApplyPath(request.nextUrl.pathname)
     ) {

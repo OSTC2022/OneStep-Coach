@@ -170,6 +170,10 @@ function mileageSourceLabel(source: RunningLeagueMileageLog['source']): string {
       return '수업'
     case 'other':
       return '기타'
+    case 'garmin':
+      return '가민'
+    case 'strava':
+      return 'Strava'
     default:
       return '직접 입력'
   }
