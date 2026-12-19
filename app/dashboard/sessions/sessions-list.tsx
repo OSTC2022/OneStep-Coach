@@ -54,7 +54,6 @@ import {
   adjustPriceForPaymentMethod,
   formatPackagePlanLabel,
   getPresetPrice,
-  isMonthlyPlanPackage,
   isPackageUsableForLesson,
   isSessionPackageOverage,
   stripPackageExtensionMarkers,
@@ -114,6 +113,8 @@ interface SessionsListProps {
   selectedMemberId?: string
   initialOrderBy?: SessionPackageListOrderBy
   initialTrashCount?: number
+  initialLowFilter?: boolean
+  lowMemberCount?: number
 }
 
 function formatRevenueMan(value: number) {
@@ -132,6 +133,8 @@ export function SessionsList({
   selectedMemberId,
   initialOrderBy = 'created_at',
   initialTrashCount = 0,
+  initialLowFilter = false,
+  lowMemberCount = 0,
 }: SessionsListProps) {
   const router = useRouter()
   const [packages, setPackages] = useState(initialPackages)
@@ -175,7 +178,7 @@ export function SessionsList({
   }, [initialTrashCount])
 
   async function handleRecentLessonSort() {
-    if (listOrderBy === 'recent_lesson') return
+    if (initialLowFilter || listOrderBy === 'recent_lesson') return
     setLoadingMore(true)
     try {
       const { data } = await getSessionPackagesPage({
@@ -187,7 +190,10 @@ export function SessionsList({
       setPackages(data as SessionPackage[])
       setLoadedCount(data.length)
       setListOrderBy('recent_lesson')
-      router.replace('/dashboard/sessions?sort=recent_lesson', { scroll: false })
+      const params = new URLSearchParams()
+      if (selectedMemberId) params.set('member', selectedMemberId)
+      params.set('sort', 'recent_lesson')
+      router.replace(`/dashboard/sessions?${params.toString()}`, { scroll: false })
     } finally {
       setLoadingMore(false)
     }
@@ -238,10 +244,19 @@ export function SessionsList({
     return matchesSearch && matchesStatus
   })
 
-  const groupedFilteredPackages = useMemo(
-    () => groupSessionPackagesForDisplay(filteredPackages),
-    [filteredPackages],
-  )
+  const groupedFilteredPackages = useMemo(() => {
+    if (initialLowFilter) {
+      return filteredPackages.map((pkg) => ({
+        primary: pkg,
+        duplicateCount: 1,
+        groupIds: [pkg.id],
+        latestPurchaseTotalSessions: pkg.total_sessions,
+        cumulativeTotalSessions: pkg.total_sessions,
+        cumulativeRemainingSessions: pkg.remaining_sessions,
+      }))
+    }
+    return groupSessionPackagesForDisplay(filteredPackages)
+  }, [filteredPackages, initialLowFilter])
 
   const primaryPackages = useMemo(
     () => flattenGroupedSessionPackages(groupSessionPackagesForDisplay(packages)),
@@ -250,13 +265,6 @@ export function SessionsList({
 
   // Stats
   const totalActivePackages = primaryPackages.filter((p) => isPackageUsableForLesson(p)).length
-  const lowSessionPackages = primaryPackages.filter(
-    (p) =>
-      p.is_active &&
-      !isMonthlyPlanPackage(p.note) &&
-      p.remaining_sessions > 0 &&
-      p.remaining_sessions <= 3,
-  ).length
   const listedRevenue = packages.reduce((sum, p) => sum + (p.price || 0), 0)
 
   const handleAddPackage = async () => {
@@ -424,16 +432,20 @@ export function SessionsList({
             <p className="text-xs text-muted-foreground">전체 {packages.length}개</p>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">만료 임박</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-warning" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-warning">{lowSessionPackages}</div>
-            <p className="text-xs text-muted-foreground">3회 이하 남음</p>
-          </CardContent>
-        </Card>
+        <Link href="/dashboard/sessions?filter=low" className="block no-underline">
+          <Card className={cn(initialLowFilter && 'border-warning/60 bg-warning/5')}>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium text-muted-foreground">만료 임박</CardTitle>
+              <AlertTriangle className="h-4 w-4 text-warning" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold text-warning">
+                {lowMemberCount}
+              </div>
+              <p className="text-xs text-muted-foreground">잔여 수업권 3회 이하</p>
+            </CardContent>
+          </Card>
+        </Link>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">이번 달 결제</CardTitle>
@@ -447,6 +459,20 @@ export function SessionsList({
           </CardContent>
         </Card>
       </div>
+
+      {initialLowFilter ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold">잔여 수업권 3회 이하</p>
+            <p className="text-xs text-muted-foreground">
+              회원 {lowMemberCount}명 · 남은 횟수가 적은 순
+            </p>
+          </div>
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/dashboard/sessions">전체 수업권 보기</Link>
+          </Button>
+        </div>
+      ) : null}
 
       {/* Toolbar */}
       <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
@@ -649,10 +675,12 @@ export function SessionsList({
             <TableRow>
               <TableHead>
                 <div className="inline-flex items-center gap-0.5">
-                  <RecentLessonSortIcon
-                    active={listOrderBy === 'recent_lesson'}
-                    onClick={() => void handleRecentLessonSort()}
-                  />
+                  {initialLowFilter ? null : (
+                    <RecentLessonSortIcon
+                      active={listOrderBy === 'recent_lesson'}
+                      onClick={() => void handleRecentLessonSort()}
+                    />
+                  )}
                   <span className="font-medium">회원</span>
                 </div>
               </TableHead>
@@ -668,7 +696,9 @@ export function SessionsList({
             {groupedFilteredPackages.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                  등록된 수업권이 없습니다.
+                  {initialLowFilter
+                    ? '잔여 수업권 3회 이하 회원이 없습니다.'
+                    : '등록된 수업권이 없습니다.'}
                 </TableCell>
               </TableRow>
             ) : (
@@ -765,7 +795,7 @@ export function SessionsList({
         </Table>
       </div>
 
-      {hasMore && !searchTerm && statusFilter === 'all' && (
+      {hasMore && !initialLowFilter && !searchTerm && statusFilter === 'all' && (
         <div className="flex justify-center pt-2">
           <Button
             type="button"

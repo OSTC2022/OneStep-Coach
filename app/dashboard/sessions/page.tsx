@@ -5,11 +5,11 @@ import { SessionsList } from './sessions-list'
 export default async function SessionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ member?: string; sort?: string }>
+  searchParams: Promise<{ member?: string; sort?: string; filter?: string }>
 }) {
   const params = await searchParams
-  const { packages, totalCount, monthlyRevenue, members, orderBy, initialTrashCount } =
-    await getSessionsPageData(params.member, params.sort)
+  const { packages, totalCount, monthlyRevenue, members, orderBy, initialTrashCount, lowRemaining, lowMemberCount } =
+    await getSessionsPageData(params.member, params.sort, params.filter)
 
   return (
     <div className="space-y-6 pt-12 lg:pt-0">
@@ -21,6 +21,7 @@ export default async function SessionsPage({
       </div>
 
       <SessionsList
+        key={lowRemaining ? 'low' : 'all'}
         initialPackages={packages}
         totalCount={totalCount}
         monthlyRevenue={monthlyRevenue}
@@ -29,6 +30,8 @@ export default async function SessionsPage({
         selectedMemberId={params.member}
         initialOrderBy={orderBy}
         initialTrashCount={initialTrashCount}
+        initialLowFilter={lowRemaining}
+        lowMemberCount={lowMemberCount}
       />
     </div>
   )

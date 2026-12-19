@@ -119,9 +119,9 @@ export default async function DashboardPage() {
                 <p className="text-sm">
                   만료 임박 <strong>{stats.expiringPackages}</strong>건
                 </p>
-                <p className="text-sm text-muted-foreground">
+                <Link href="/dashboard/sessions?filter=low" className="text-sm text-muted-foreground hover:text-foreground">
                   잔여 3회 이하 <strong>{stats.lowSessionMembers}</strong>건
-                </p>
+                </Link>
               </CardContent>
             </Card>
           </>

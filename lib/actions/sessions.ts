@@ -170,9 +170,11 @@ async function fetchSessionPackageRows(
     trash?: boolean
     limit?: number
     offset?: number
-    orderBy?: 'created_at' | 'deleted_at'
+    orderBy?: 'created_at' | 'deleted_at' | 'remaining_sessions'
     orderAsc?: boolean
     withCount?: boolean
+    remainingMin?: number
+    remainingMax?: number
     select: string
     useTrashFilter: boolean
   },
@@ -197,6 +199,14 @@ async function fetchSessionPackageRows(
 
   if (options.isActive !== undefined) {
     query = query.eq('is_active', options.isActive)
+  }
+
+  if (options.remainingMin != null) {
+    query = query.gte('remaining_sessions', options.remainingMin)
+  }
+
+  if (options.remainingMax != null) {
+    query = query.lte('remaining_sessions', options.remainingMax)
   }
 
   if (options.limit != null) {
@@ -243,9 +253,11 @@ async function fetchSessionPackages(
     trash?: boolean
     limit?: number
     offset?: number
-    orderBy?: 'created_at' | 'deleted_at'
+    orderBy?: 'created_at' | 'deleted_at' | 'remaining_sessions'
     orderAsc?: boolean
     withCount?: boolean
+    remainingMin?: number
+    remainingMax?: number
     /** 회원 상세처럼 member_id가 이미 있을 때 members 조인 생략 */
     skipMemberJoin?: boolean
   },
@@ -265,6 +277,8 @@ async function fetchSessionPackages(
         mode === 'legacy' && options?.orderBy === 'deleted_at'
           ? 'created_at'
           : (options?.orderBy ?? 'created_at'),
+      remainingMin: options?.remainingMin,
+      remainingMax: options?.remainingMax,
       orderAsc: options?.orderAsc ?? false,
       withCount: options?.withCount,
       select: resolvePackageSelect(mode, includeMemberJoin),
@@ -419,8 +433,10 @@ export async function getSessionPackages(options?: {
   trash?: boolean
   limit?: number
   offset?: number
-  orderBy?: 'created_at' | 'deleted_at'
+  orderBy?: 'created_at' | 'deleted_at' | 'remaining_sessions'
   orderAsc?: boolean
+  remainingMin?: number
+  remainingMax?: number
   /** 기본 true. 회원 상세 등 페이지네이션 없는 조회는 false 권장 */
   withCount?: boolean
   skipMemberJoin?: boolean
@@ -845,11 +861,36 @@ export async function getSessionPackagesPage(options?: {
   limit?: number
   offset?: number
   orderBy?: SessionPackageListOrderBy
+  lowRemaining?: boolean
 }): Promise<{ data: SessionPackage[]; count: number }> {
   const orderBy = options?.orderBy ?? 'created_at'
   const limit = options?.limit ?? LIST_PAGE_SIZE
   const offset = options?.offset ?? 0
   const useRecentLessonSort = orderBy === 'recent_lesson'
+
+  if (options?.lowRemaining) {
+    const { data } = await getSessionPackages({
+      memberId: options.memberId,
+      isActive: true,
+      remainingMin: 1,
+      remainingMax: 3,
+      orderBy: 'remaining_sessions',
+      orderAsc: true,
+      limit: 1000,
+      withCount: false,
+    })
+    const packages = data
+      .filter((pkg) => !isMonthlyPlanPackage(pkg.note))
+      .sort((a, b) => {
+        const remainingCmp = a.remaining_sessions - b.remaining_sessions
+        if (remainingCmp !== 0) return remainingCmp
+        return (a.member?.name ?? '').localeCompare(b.member?.name ?? '', 'ko')
+      })
+    return {
+      data: packages.slice(offset, offset + limit),
+      count: packages.length,
+    }
+  }
 
   if (!useRecentLessonSort) {
     return getSessionPackages({

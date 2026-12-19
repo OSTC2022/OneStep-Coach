@@ -11,7 +11,7 @@ const CELLS = [
   },
   {
     key: 'sessions',
-    href: '/dashboard/sessions',
+    href: '/dashboard/sessions?filter=low',
     label: '잔여 수업권 3회 이하',
     hint: '회원 수',
     icon: CreditCard,
