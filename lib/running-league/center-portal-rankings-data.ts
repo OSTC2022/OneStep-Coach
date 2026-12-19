@@ -119,7 +119,8 @@ export async function loadCenterPortalLeagueRankingsData(
             'id, participant_id, league_id, member_id, distance_km, logged_at, notes',
           )
           .eq('league_id', leagueId)
-          .gte('logged_at', mileageLookbackStart),
+          .gte('logged_at', mileageLookbackStart)
+          .lte('logged_at', getKstDateKey()),
         leaderboardSupabase
           .from('running_league_pb_snapshots')
           .select(

@@ -11,7 +11,7 @@ import { isOfflineClassAttendanceLog } from '@/lib/running-league/attendance-kin
  *   SELECT m.id AS member_id, m.name, SUM(l.distance_km) AS monthly_distance
  *   FROM running_league_mileage_logs l
  *   JOIN members m ON m.id = l.member_id
- *   WHERE l.logged_at >= month_start AND l.logged_at <= month_end
+ *   WHERE l.logged_at >= month_start AND l.logged_at <= LEAST(month_end, today_kst)
  *   GROUP BY m.id, m.name
  *   ORDER BY monthly_distance DESC;
  */

@@ -87,6 +87,7 @@ export async function getCoachBriefing(memberId: string): Promise<CoachBriefing 
       .select('distance_km, logged_at, pace, duration, notes, created_at')
       .eq('member_id', memberId)
       .gte('logged_at', weekStart)
+      .lte('logged_at', today)
       .order('logged_at', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(200),
@@ -103,6 +104,7 @@ export async function getCoachBriefing(memberId: string): Promise<CoachBriefing 
     .from('running_league_mileage_logs')
     .select('distance_km, logged_at, pace, duration, notes, created_at')
     .eq('member_id', memberId)
+    .lte('logged_at', today)
     .order('logged_at', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(40)

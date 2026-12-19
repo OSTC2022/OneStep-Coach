@@ -2256,6 +2256,64 @@ export async function saveMemberMileageLog(input: {
   }
 }
 
+type MileageDuplicateRow = {
+  id: string
+  logged_at?: string | null
+  participant_id?: string | null
+  member_id?: string | null
+}
+
+/** 같은 가민 summary가 이미 있으면 새 행을 만들지 않고 logged_at만 보정한다. */
+async function correctExistingGarminLoggedAt(input: {
+  supabase: Awaited<ReturnType<typeof leagueClient>>
+  row: MileageDuplicateRow
+  loggedAt: string
+  imageHash: string | null
+  notes?: string
+}): Promise<number | null> {
+  const isGarmin =
+    (input.imageHash ?? '').startsWith('garmin:') ||
+    String(input.notes ?? '').startsWith('garmin:')
+  if (!isGarmin) return null
+
+  const current = String(input.row.logged_at ?? '').slice(0, 10)
+  if (!current || current === input.loggedAt) return null
+
+  const { error } = await input.supabase
+    .from('running_league_mileage_logs')
+    .update({
+      logged_at: input.loggedAt,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', input.row.id)
+
+  if (error) {
+    console.error('[garmin] logged_at correction failed', error.message)
+    return null
+  }
+
+  console.info('[garmin] logged_at corrected', {
+    id: input.row.id,
+    from: current,
+    to: input.loggedAt,
+  })
+
+  const participantId = input.row.participant_id ? String(input.row.participant_id) : ''
+  if (!participantId) return 0
+
+  try {
+    const mileageKm = await syncParticipantMileageFromLogs(input.supabase, participantId)
+    revalidateMemberMileagePaths()
+    if (input.row.member_id) {
+      await awardMemberBadgesQuietly(String(input.row.member_id))
+    }
+    return mileageKm
+  } catch (syncError) {
+    console.error('[garmin] mileage resync after date correction failed', syncError)
+    return 0
+  }
+}
+
 /**
  * 서버 시스템(웹훅 등)에서 회원 세션 없이 마일리지 로그를 적재한다.
  * Service role + ensurePortalParticipantForMember 경로.
@@ -2299,13 +2357,23 @@ export async function saveSystemMileageLog(input: {
   if (imageHash) {
     const { data: duplicateRow } = await supabase
       .from('running_league_mileage_logs')
-      .select('id')
+      .select('id, logged_at, participant_id, member_id')
       .eq('member_id', participant.member_id)
       .eq('league_id', participant.league_id)
       .eq('image_hash', imageHash)
       .limit(1)
       .maybeSingle()
     if (duplicateRow) {
+      const correctedKm = await correctExistingGarminLoggedAt({
+        supabase,
+        row: duplicateRow as MileageDuplicateRow,
+        loggedAt,
+        imageHash,
+        notes: input.notes,
+      })
+      if (correctedKm != null) {
+        return { ok: true, mileageKm: correctedKm }
+      }
       return {
         ok: false,
         duplicate: true,
@@ -2319,12 +2387,22 @@ export async function saveSystemMileageLog(input: {
   if (externalActivityId) {
     const { data: externalDuplicate } = await supabase
       .from('running_league_mileage_logs')
-      .select('id')
+      .select('id, logged_at, participant_id, member_id')
       .eq('source', source)
       .eq('external_activity_id', externalActivityId)
       .limit(1)
       .maybeSingle()
     if (externalDuplicate) {
+      const correctedKm = await correctExistingGarminLoggedAt({
+        supabase,
+        row: externalDuplicate as MileageDuplicateRow,
+        loggedAt,
+        imageHash,
+        notes: input.notes,
+      })
+      if (correctedKm != null) {
+        return { ok: true, mileageKm: correctedKm }
+      }
       return {
         ok: false,
         duplicate: true,

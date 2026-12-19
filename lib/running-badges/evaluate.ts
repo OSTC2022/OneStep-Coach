@@ -441,10 +441,12 @@ export async function evaluateMemberBadges(memberId: string): Promise<RunningBad
     monthSessions.set(monthKey(dateKey), (monthSessions.get(monthKey(dateKey)) ?? 0) + 1)
   }
 
+  const todayKey = getKstDateKey()
+
   for (const log of logs) {
     const dateKey = String(log.logged_at ?? '').slice(0, 10)
     const km = Number(log.distance_km ?? 0)
-    if (!dateKey || !Number.isFinite(km) || km <= 0) continue
+    if (!dateKey || dateKey > todayKey || !Number.isFinite(km) || km <= 0) continue
     lifetimeKm = roundKm(lifetimeKm + km)
     if (km > bestRunKm) bestRunKm = km
     runDates.push(dateKey)
@@ -464,11 +466,14 @@ export async function evaluateMemberBadges(memberId: string): Promise<RunningBad
   }
 
   const lessonDateSet = new Set(lessonDates)
-  for (const dateKey of lessonDates) bumpSession(dateKey)
+  for (const dateKey of lessonDates) {
+    if (dateKey > todayKey) continue
+    bumpSession(dateKey)
+  }
   for (const log of allLogs) {
     if ((log.notes ?? '').trim() !== OFFLINE_CLASS_ATTENDANCE_NOTE) continue
     const dateKey = String(log.logged_at ?? '').slice(0, 10)
-    if (!dateKey || lessonDateSet.has(dateKey)) continue
+    if (!dateKey || dateKey > todayKey || lessonDateSet.has(dateKey)) continue
     bumpSession(dateKey)
   }
 
@@ -603,7 +608,7 @@ export async function loadRunningBadgeShelf(input: {
   for (const log of logs) {
     const dateKey = String(log.logged_at ?? '').slice(0, 10)
     const km = Number(log.distance_km ?? 0)
-    if (!dateKey || !Number.isFinite(km) || km <= 0) continue
+    if (!dateKey || dateKey > today || !Number.isFinite(km) || km <= 0) continue
     lifetimeKm = roundKm(lifetimeKm + km)
     if (km > bestRunKm) bestRunKm = km
     runDates.push(dateKey)
@@ -625,7 +630,7 @@ export async function loadRunningBadgeShelf(input: {
   for (const log of allLogs) {
     if ((log.notes ?? '').trim() !== OFFLINE_CLASS_ATTENDANCE_NOTE) continue
     const dateKey = String(log.logged_at ?? '').slice(0, 10)
-    if (monthKey(dateKey) !== thisMonth || lessonDateSet.has(dateKey)) continue
+    if (!dateKey || dateKey > today || monthKey(dateKey) !== thisMonth || lessonDateSet.has(dateKey)) continue
     monthSessions += 1
   }
   const streakDays = bestConsecutiveDays(runDates)

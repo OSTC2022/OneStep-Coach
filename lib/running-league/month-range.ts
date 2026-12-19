@@ -27,15 +27,17 @@ export function shiftKstDateKeyMonths(dateKey: string, deltaMonths: number): str
   return `${nextYear}-${String(nextMonth).padStart(2, '0')}-${String(nextDay).padStart(2, '0')}`
 }
 
-/** 한국 시간 기준 해당 월 1일 ~ 말일 (YYYY-MM-DD) */
+/** 한국 시간 기준 해당 월 1일 ~ 말일. 현재 월의 상한은 오늘(KST). */
 export function currentMonthDateRange(reference: Date | string = new Date()): { start: string; end: string } {
   const key = resolveKstDateKey(reference)
   const monthKey = key.slice(0, 7)
   const year = Number(monthKey.slice(0, 4))
   const month = Number(monthKey.slice(5, 7))
+  const monthEnd = `${monthKey}-${String(daysInMonth(year, month)).padStart(2, '0')}`
+  const today = getKstDateKey()
   return {
     start: `${monthKey}-01`,
-    end: `${monthKey}-${String(daysInMonth(year, month)).padStart(2, '0')}`,
+    end: monthEnd > today ? today : monthEnd,
   }
 }
 

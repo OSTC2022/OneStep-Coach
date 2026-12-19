@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { getKstDateKey } from '@/lib/date'
 import {
   formatDurationFromSeconds,
   formatPaceFromMinPerKm,
@@ -28,7 +29,17 @@ export async function applyGarminRunToMileage(input: {
     return { ok: false, error: 'distance too small', skipped: true }
   }
 
-  const loggedAt = garminActivityLocalDateKey(input.activity)
+  const computedLoggedAt = garminActivityLocalDateKey(input.activity)
+  const today = getKstDateKey()
+  let loggedAt = computedLoggedAt
+  if (loggedAt > today) {
+    console.warn('[garmin] future logged_at clamped to today', {
+      summaryId: input.summaryId,
+      loggedAt: computedLoggedAt,
+      today,
+    })
+    loggedAt = today
+  }
   const duration = formatDurationFromSeconds(input.activity.durationInSeconds)
   const pace = formatPaceFromMinPerKm(input.activity.averagePaceInMinutesPerKilometer)
   const heartRate = Number(input.activity.averageHeartRateInBeatsPerMinute)

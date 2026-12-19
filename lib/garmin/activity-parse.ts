@@ -42,14 +42,22 @@ export function formatPaceFromMinPerKm(pace: number | null | undefined): string 
   return `${minutes}'${String(seconds).padStart(2, '0')}"`
 }
 
+/**
+ * Garmin `startTimeInSeconds` is already a UTC epoch.
+ * Format that instant in Asia/Seoul. Do not add `startTimeOffsetInSeconds`
+ * and then convert to KST again — that applies +9h twice.
+ */
 export function garminActivityLocalDateKey(activity: GarminWebhookActivity): string {
   const start = Number(activity.startTimeInSeconds)
-  const offset = Number(activity.startTimeOffsetInSeconds ?? 0)
   if (!Number.isFinite(start) || start <= 0) {
     return getKstDateKey()
   }
-  // local wall time = UTC epoch + offset
-  return getKstDateKey(new Date((start + offset) * 1000))
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(start * 1000))
 }
 
 export function garminActivityStartUtcIso(activity: GarminWebhookActivity): string | null {
