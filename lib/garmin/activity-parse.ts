@@ -58,6 +58,22 @@ export function garminActivityStartUtcIso(activity: GarminWebhookActivity): stri
   return new Date(start * 1000).toISOString()
 }
 
+/** Garmin 시작 시각을 한국 시간 HH:mm 으로 맞춘다. */
+export function garminActivityLocalTimeKey(activity: GarminWebhookActivity): string | null {
+  const start = Number(activity.startTimeInSeconds)
+  if (!Number.isFinite(start) || start <= 0) return null
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Seoul',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(start * 1000))
+  const hour = parts.find((part) => part.type === 'hour')?.value
+  const minute = parts.find((part) => part.type === 'minute')?.value
+  if (!hour || !minute) return null
+  return `${hour === '24' ? '00' : hour}:${minute}`
+}
+
 export function normalizeGarminSummaryId(activity: GarminWebhookActivity): string | null {
   const summaryId = String(activity.summaryId ?? '').trim()
   if (summaryId) return summaryId

@@ -21,6 +21,7 @@ type MileageRow = {
   pace: string | null
   duration: string | null
   heart_rate: number | null
+  activity_time: string | null
 }
 
 type PbRow = {
@@ -94,12 +95,25 @@ async function loadMileageRows(memberId: string): Promise<MileageRow[]> {
   let from = 0
 
   for (;;) {
-    const { data, error } = await db
+    const query = await db
       .from('running_league_mileage_logs')
-      .select('distance_km, logged_at, notes, pace, duration, heart_rate')
+      .select('distance_km, logged_at, notes, pace, duration, heart_rate, activity_time')
       .eq('member_id', memberId)
       .order('logged_at', { ascending: false })
       .range(from, from + pageSize - 1)
+
+    let data = query.data
+    let error = query.error
+    if (error?.message?.includes('activity_time')) {
+      const fallback = await db
+        .from('running_league_mileage_logs')
+        .select('distance_km, logged_at, notes, pace, duration, heart_rate')
+        .eq('member_id', memberId)
+        .order('logged_at', { ascending: false })
+        .range(from, from + pageSize - 1)
+      data = (fallback.data ?? []).map((row) => ({ ...row, activity_time: null }))
+      error = fallback.error
+    }
 
     if (error) {
       console.error('[running-badges] mileage', error)
@@ -111,7 +125,93 @@ async function loadMileageRows(memberId: string): Promise<MileageRow[]> {
     from += pageSize
   }
 
-  return rows.filter((row) => (row.notes ?? '').trim() !== OFFLINE_CLASS_ATTENDANCE_NOTE)
+  return rows
+}
+
+function isRunLog(row: MileageRow): boolean {
+  if ((row.notes ?? '').trim() === OFFLINE_CLASS_ATTENDANCE_NOTE) return false
+  const km = Number(row.distance_km ?? 0)
+  return Number.isFinite(km) && km > 0
+}
+
+function parseActivityMinutes(value: string | null | undefined): number | null {
+  const match = String(value ?? '').match(/(\d{1,2}):(\d{2})/)
+  if (!match) return null
+  const hour = Number(match[1])
+  const minute = Number(match[2])
+  if (!Number.isFinite(hour) || !Number.isFinite(minute) || hour > 23 || minute > 59) return null
+  return hour * 60 + minute
+}
+
+function kstMinutesFromIso(value: string | null | undefined): number | null {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Seoul',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date)
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? '')
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value ?? '')
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null
+  return (hour === 24 ? 0 : hour) * 60 + minute
+}
+
+function garminSummaryId(notes: string | null): string | null {
+  const match = String(notes ?? '').match(/^garmin:([^\s·]+)/)
+  return match?.[1] ?? null
+}
+
+async function loadGarminStartMinutes(memberId: string): Promise<Map<string, number>> {
+  const db = createServiceRoleClient()
+  const map = new Map<string, number>()
+  const { data, error } = await db
+    .from('garmin_activities')
+    .select('summary_id, start_time_utc')
+    .eq('member_id', memberId)
+  if (error) {
+    if (error.code !== '42P01' && error.code !== 'PGRST205') {
+      console.error('[running-badges] garmin activities', error)
+    }
+    return map
+  }
+  for (const row of data ?? []) {
+    const summaryId = String(row.summary_id ?? '')
+    const minutes = kstMinutesFromIso(row.start_time_utc ? String(row.start_time_utc) : null)
+    if (summaryId && minutes != null) map.set(summaryId, minutes)
+  }
+  return map
+}
+
+async function loadAttendedLessonDates(memberId: string): Promise<string[]> {
+  const db = createServiceRoleClient()
+  const { data, error } = await db
+    .from('lessons')
+    .select('lesson_date, attendance_status')
+    .eq('member_id', memberId)
+    .in('attendance_status', ['present', 'makeup'])
+  if (error) {
+    console.error('[running-badges] attendance', error)
+    return []
+  }
+  return (data ?? [])
+    .map((row) => String(row.lesson_date ?? '').slice(0, 10))
+    .filter((dateKey) => /^\d{4}-\d{2}-\d{2}$/.test(dateKey))
+}
+
+function bestConsecutiveDays(dateKeys: string[]): number {
+  const unique = [...new Set(dateKeys)].sort()
+  let best = 0
+  let current = 0
+  let previous: string | null = null
+  for (const dateKey of unique) {
+    current = previous && addDays(previous, 1) === dateKey ? current + 1 : 1
+    if (current > best) best = current
+    previous = dateKey
+  }
+  return best
 }
 
 async function loadPbRows(memberId: string): Promise<PbRow[]> {
@@ -318,26 +418,64 @@ export async function evaluateMemberBadges(memberId: string): Promise<RunningBad
   if (!earned.ok) return []
 
   const owned = new Set(earned.rows.map((row) => row.code))
-  const [logs, pbRows, garmin, battle] = await Promise.all([
+  const [allLogs, pbRows, garmin, battle, garminStarts, lessonDates] = await Promise.all([
     loadMileageRows(memberId),
     loadPbRows(memberId),
     garminConnected(memberId),
     battleStanding(memberId),
+    loadGarminStartMinutes(memberId),
+    loadAttendedLessonDates(memberId),
   ])
+  const logs = allLogs.filter(isRunLog)
 
   const monthTotals = new Map<string, number>()
   const weekCounts = new Map<string, number>()
+  const monthSessions = new Map<string, number>()
+  const runDates: string[] = []
+  let lifetimeKm = 0
+  let bestRunKm = 0
+  let earlyBird = false
+  let nightRunner = false
+
+  const bumpSession = (dateKey: string) => {
+    monthSessions.set(monthKey(dateKey), (monthSessions.get(monthKey(dateKey)) ?? 0) + 1)
+  }
+
   for (const log of logs) {
     const dateKey = String(log.logged_at ?? '').slice(0, 10)
     const km = Number(log.distance_km ?? 0)
     if (!dateKey || !Number.isFinite(km) || km <= 0) continue
+    lifetimeKm = roundKm(lifetimeKm + km)
+    if (km > bestRunKm) bestRunKm = km
+    runDates.push(dateKey)
     monthTotals.set(monthKey(dateKey), roundKm((monthTotals.get(monthKey(dateKey)) ?? 0) + km))
     const week = weekStartKey(dateKey)
     weekCounts.set(week, (weekCounts.get(week) ?? 0) + 1)
+    bumpSession(dateKey)
+
+    const summaryId = garminSummaryId(log.notes)
+    const minutes =
+      parseActivityMinutes(log.activity_time) ??
+      (summaryId ? garminStarts.get(summaryId) ?? null : null)
+    if (minutes != null) {
+      if (minutes >= 5 * 60 && minutes <= 7 * 60) earlyBird = true
+      if (minutes >= 21 * 60 || minutes < 5 * 60) nightRunner = true
+    }
+  }
+
+  const lessonDateSet = new Set(lessonDates)
+  for (const dateKey of lessonDates) bumpSession(dateKey)
+  for (const log of allLogs) {
+    if ((log.notes ?? '').trim() !== OFFLINE_CLASS_ATTENDANCE_NOTE) continue
+    const dateKey = String(log.logged_at ?? '').slice(0, 10)
+    if (!dateKey || lessonDateSet.has(dateKey)) continue
+    bumpSession(dateKey)
   }
 
   const bestMonth = Math.max(0, ...monthTotals.values())
   const bestWeek = Math.max(0, ...weekCounts.values())
+  const bestSessions = Math.max(0, ...monthSessions.values())
+  const bestStreak = bestConsecutiveDays(runDates)
   const candidates: Array<{ code: RunningBadgeCode; metadata: Record<string, unknown> }> = []
 
   if (logs.length > 0) {
@@ -346,6 +484,7 @@ export async function evaluateMemberBadges(memberId: string): Promise<RunningBad
   if (bestMonth >= 50) candidates.push({ code: 'MONTHLY_50K', metadata: { monthKm: bestMonth } })
   if (bestMonth >= 100) candidates.push({ code: 'MONTHLY_100K', metadata: { monthKm: bestMonth } })
   if (bestMonth >= 200) candidates.push({ code: 'MONTHLY_200K', metadata: { monthKm: bestMonth } })
+  if (bestMonth >= 300) candidates.push({ code: 'MONTHLY_300K', metadata: { monthKm: bestMonth } })
   if (hasBrokenPb(pbRows)) candidates.push({ code: 'PB_BREAKER', metadata: { broken: true } })
   if (bestWeek >= 3) candidates.push({ code: 'STREAK_WEEK', metadata: { weekRuns: bestWeek } })
   if (battle.rank != null && battle.rank <= 3 && battle.distanceKm > 0) {
@@ -355,28 +494,44 @@ export async function evaluateMemberBadges(memberId: string): Promise<RunningBad
     })
   }
   if (garmin) candidates.push({ code: 'GARMIN_SYNC', metadata: { connected: true } })
+  if (bestRunKm >= 21.1) candidates.push({ code: 'HALF_FINISHER', metadata: { distanceKm: bestRunKm } })
+  if (bestRunKm >= 42.195) {
+    candidates.push({ code: 'FULL_MARATHONER', metadata: { distanceKm: bestRunKm } })
+  }
+  if (earlyBird) candidates.push({ code: 'EARLY_BIRD', metadata: { window: '05:00-07:00' } })
+  if (nightRunner) candidates.push({ code: 'NIGHT_RUNNER', metadata: { window: '21:00+' } })
+  if (bestStreak >= 7) candidates.push({ code: 'STREAK_7DAY', metadata: { streakDays: bestStreak } })
+  if (bestSessions >= 15) {
+    candidates.push({ code: 'IRON_ATTENDANCE', metadata: { monthSessions: bestSessions } })
+  }
+  if (lifetimeKm >= 500) candidates.push({ code: 'LIFETIME_500K', metadata: { lifetimeKm } })
 
   const fresh = candidates.filter((item) => !owned.has(item.code))
   if (fresh.length === 0) return []
 
   const db = createServiceRoleClient()
-  const { error } = await db.from('member_badges').upsert(
-    fresh.map((item) => ({
-      member_id: memberId,
-      badge_code: item.code,
-      metadata: item.metadata,
-    })),
-    { onConflict: 'member_id,badge_code', ignoreDuplicates: true },
-  )
-  if (error) {
-    console.error('[running-badges] upsert', error)
-    return []
+  const saved: RunningBadgeCode[] = []
+  for (const item of fresh) {
+    const { error } = await db.from('member_badges').upsert(
+      {
+        member_id: memberId,
+        badge_code: item.code,
+        metadata: item.metadata,
+      },
+      { onConflict: 'member_id,badge_code', ignoreDuplicates: true },
+    )
+    if (error) {
+      console.error('[running-badges] upsert', item.code, error)
+      continue
+    }
+    saved.push(item.code)
   }
+  if (saved.length === 0) return []
   const reloaded = await loadEarned(memberId)
   if (reloaded.ok && reloaded.featuredReady) {
     await ensureFeaturedBadge(memberId, reloaded.rows)
   }
-  return fresh.map((item) => item.code)
+  return saved
 }
 
 export async function backfillUnchosenFeaturedBadges(): Promise<void> {
@@ -421,25 +576,59 @@ export async function loadRunningBadgeShelf(input: {
   }
   const featuredCode = earnedRows.find((row) => row.featured)?.code ?? null
 
-  const [logs, pbRows, garmin, battle] = await Promise.all([
+  const [allLogs, pbRows, garmin, battle, garminStarts, lessonDates] = await Promise.all([
     loadMileageRows(input.memberId),
     loadPbRows(input.memberId),
     garminConnected(input.memberId),
     battleStanding(input.memberId),
+    loadGarminStartMinutes(input.memberId),
+    loadAttendedLessonDates(input.memberId),
   ])
+  const logs = allLogs.filter(isRunLog)
 
   const today = getKstDateKey()
   const thisMonth = monthKey(today)
   const thisWeek = weekStartKey(today)
   let monthKm = 0
   let weekRuns = 0
+  let monthSessions = 0
+  let lifetimeKm = 0
+  let bestRunKm = 0
+  let earlyBird = false
+  let nightRunner = false
+  const runDates: string[] = []
+  const lessonDateSet = new Set(lessonDates.filter((dateKey) => monthKey(dateKey) === thisMonth))
+  const monthLessonCount = lessonDates.filter((dateKey) => monthKey(dateKey) === thisMonth).length
+
   for (const log of logs) {
     const dateKey = String(log.logged_at ?? '').slice(0, 10)
     const km = Number(log.distance_km ?? 0)
     if (!dateKey || !Number.isFinite(km) || km <= 0) continue
-    if (monthKey(dateKey) === thisMonth) monthKm = roundKm(monthKm + km)
+    lifetimeKm = roundKm(lifetimeKm + km)
+    if (km > bestRunKm) bestRunKm = km
+    runDates.push(dateKey)
+    if (monthKey(dateKey) === thisMonth) {
+      monthKm = roundKm(monthKm + km)
+      monthSessions += 1
+    }
     if (weekStartKey(dateKey) === thisWeek) weekRuns += 1
+    const summaryId = garminSummaryId(log.notes)
+    const minutes =
+      parseActivityMinutes(log.activity_time) ??
+      (summaryId ? garminStarts.get(summaryId) ?? null : null)
+    if (minutes != null) {
+      if (minutes >= 5 * 60 && minutes <= 7 * 60) earlyBird = true
+      if (minutes >= 21 * 60 || minutes < 5 * 60) nightRunner = true
+    }
   }
+  monthSessions += monthLessonCount
+  for (const log of allLogs) {
+    if ((log.notes ?? '').trim() !== OFFLINE_CLASS_ATTENDANCE_NOTE) continue
+    const dateKey = String(log.logged_at ?? '').slice(0, 10)
+    if (monthKey(dateKey) !== thisMonth || lessonDateSet.has(dateKey)) continue
+    monthSessions += 1
+  }
+  const streakDays = bestConsecutiveDays(runDates)
 
   const earnedMap = new Map(earnedRows.map((row) => [row.code, row]))
   const latest = logs.find((log) => Number(log.distance_km ?? 0) > 0) ?? null
@@ -450,6 +639,7 @@ export async function loadRunningBadgeShelf(input: {
     MONTHLY_50K: progress(monthKm, 50, `${monthKm.toFixed(1)} / 50 km`),
     MONTHLY_100K: progress(monthKm, 100, `${monthKm.toFixed(1)} / 100 km`),
     MONTHLY_200K: progress(monthKm, 200, `${monthKm.toFixed(1)} / 200 km`),
+    MONTHLY_300K: progress(monthKm, 300, `${monthKm.toFixed(1)} / 300 km`),
     PB_BREAKER: progress(
       hasBrokenPb(pbRows) ? 1 : 0,
       1,
@@ -462,6 +652,13 @@ export async function loadRunningBadgeShelf(input: {
       battle.rank != null ? `현재 ${battle.rank}위` : '대결 기록 대기',
     ),
     GARMIN_SYNC: progress(garmin ? 1 : 0, 1, garmin ? '연동 완료' : '연동 대기'),
+    HALF_FINISHER: progress(bestRunKm, 21.1, `${bestRunKm.toFixed(1)} / 21.1 km`),
+    FULL_MARATHONER: progress(bestRunKm, 42.195, `${bestRunKm.toFixed(1)} / 42.2 km`),
+    EARLY_BIRD: progress(earlyBird ? 1 : 0, 1, earlyBird ? '새벽 러닝 완료' : '05:00~07:00 시작 대기'),
+    NIGHT_RUNNER: progress(nightRunner ? 1 : 0, 1, nightRunner ? '야간 러닝 완료' : '21:00 이후 시작 대기'),
+    STREAK_7DAY: progress(streakDays, 7, `${streakDays} / 7일`),
+    IRON_ATTENDANCE: progress(monthSessions, 15, `${monthSessions} / 15회`),
+    LIFETIME_500K: progress(lifetimeKm, 500, `${lifetimeKm.toFixed(1)} / 500 km`),
   }
 
   const items: RunningBadgeShelfItem[] = RUNNING_BADGE_CATALOG.map((item) => {

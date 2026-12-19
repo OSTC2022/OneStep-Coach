@@ -33,12 +33,20 @@ import { createServiceRoleClient } from '@/lib/supabase/admin'
 import type { RunningLeagueMileageLog } from '@/lib/types'
 
 const BADGE_PRIORITY = [
+  'LIFETIME_500K',
+  'MONTHLY_300K',
+  'FULL_MARATHONER',
   'MONTHLY_200K',
+  'HALF_FINISHER',
   'MONTHLY_100K',
   'MONTHLY_50K',
   'BATTLE_MVP',
   'PB_BREAKER',
+  'STREAK_7DAY',
+  'IRON_ATTENDANCE',
   'STREAK_WEEK',
+  'EARLY_BIRD',
+  'NIGHT_RUNNER',
   'FIRST_RUN',
   'GARMIN_SYNC',
 ] as const

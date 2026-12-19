@@ -62,6 +62,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -121,6 +127,7 @@ import {
   Undo2,
   UserRound,
 } from 'lucide-react'
+import { CoachBriefingCard } from '@/components/lesson-status/coach-briefing-card'
 import { LessonQuickRegister } from '@/components/lesson-status/lesson-quick-register'
 import { LessonMemberLinkDialog } from '@/components/lesson-status/lesson-member-link-dialog'
 import { LessonStatusWeightInput } from '@/components/lesson-status/lesson-status-weight-input'
@@ -310,6 +317,7 @@ const AthleteTile = memo(function AthleteTile({
   const [signatureOpen, setSignatureOpen] = useState(false)
   const [memberLinkOpen, setMemberLinkOpen] = useState(false)
   const [editLessonOpen, setEditLessonOpen] = useState(false)
+  const [briefingOpen, setBriefingOpen] = useState(false)
   const [signatureDefaultEndTime, setSignatureDefaultEndTime] = useState('')
   const [cancelOpen, setCancelOpen] = useState(false)
   const [endTimeEditOpen, setEndTimeEditOpen] = useState(false)
@@ -514,6 +522,9 @@ const AthleteTile = memo(function AthleteTile({
           : undefined
       }
     >
+      {expanded && isMemberLinked && lesson.member_id ? (
+        <CoachBriefingCard memberId={lesson.member_id} className="mb-2" />
+      ) : null}
       {isMemberLinked && lesson.member_id ? (
         <div className="flex min-w-0 items-start gap-0.5">
           <DropdownMenu>
@@ -524,12 +535,15 @@ const AthleteTile = memo(function AthleteTile({
                   'min-w-0 flex-1 truncate text-left font-semibold leading-tight text-foreground hover:text-primary hover:underline',
                   expanded ? 'text-sm' : compact ? 'text-xs' : 'text-[11px]',
                 )}
-                title={`${label} — 수업 수정 · 회원 페이지 · 성장 페이지`}
+                title={`${label} — 코치 브리핑 · 수업 수정 · 회원 페이지 · 성장 페이지`}
               >
                 {label}
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-[9.5rem]">
+              <DropdownMenuItem onSelect={() => setBriefingOpen(true)}>
+                코치 브리핑
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setEditLessonOpen(true)}>
                 <Pencil className="size-4" />
                 수업 수정
@@ -639,6 +653,17 @@ const AthleteTile = memo(function AthleteTile({
           lesson={lesson}
           onLinked={onMemberLinked}
         />
+      ) : null}
+
+      {lesson.member_id ? (
+        <Sheet open={briefingOpen} onOpenChange={setBriefingOpen}>
+          <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto">
+            <SheetHeader>
+              <SheetTitle>{label} 코치 브리핑</SheetTitle>
+            </SheetHeader>
+            <CoachBriefingCard memberId={lesson.member_id} />
+          </SheetContent>
+        </Sheet>
       ) : null}
 
       <LessonCreateDialog

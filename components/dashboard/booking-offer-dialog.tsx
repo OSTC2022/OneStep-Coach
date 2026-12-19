@@ -90,6 +90,7 @@ function buildRosterFromLessons(
         displayLine: getLessonCalendarDisplayLine(lesson),
         instructorName: instructorName === '—' ? null : instructorName,
         color: resolveLessonDisplayColor(lesson, instructors),
+        fromBookingLink: Boolean(lesson.content?.startsWith('공개 예약 링크로 신청')),
       }
     })
     .sort(
@@ -529,11 +530,18 @@ export function BookingOfferToolbarButton({
                   </p>
                 ) : (
                   <div className="divide-y divide-border">
-                    {rosterByTime.map(([time, items]) => (
+                    {rosterByTime.map(([time, items]) => {
+                      const appliedCount = items.filter((item) => item.fromBookingLink).length
+                      return (
                       <div key={time} className="px-2.5 py-2">
                         <p className="mb-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
                           {time}
                           <span className="ml-1 font-normal">· {items.length}명</span>
+                          {appliedCount > 0 ? (
+                            <span className="ml-1 font-semibold text-emerald-600">
+                              · 신청완료({appliedCount})
+                            </span>
+                          ) : null}
                         </p>
                         <ul className="space-y-1">
                           {items.map((item) => (
@@ -549,11 +557,17 @@ export function BookingOfferToolbarButton({
                               <span className="min-w-0 truncate font-medium">
                                 {rosterLabel(item)}
                               </span>
+                              {item.fromBookingLink ? (
+                                <span className="shrink-0 text-[11px] font-semibold text-emerald-600">
+                                  신청완료
+                                </span>
+                              ) : null}
                             </li>
                           ))}
                         </ul>
                       </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
               </div>
@@ -735,9 +749,24 @@ export function BookingOfferToolbarButton({
                       >
                         {offer.status === 'open' ? '진행 중' : '마감'}
                       </span>
-                      {' · '}남은 자리 {offer.openSeatCount} · 예약{' '}
-                      {offer.bookedSeatCount}
+                      {' · '}남은 자리 {offer.openSeatCount}
+                      {offer.bookedSeatCount > 0
+                        ? ` · 신청완료(${offer.bookedSeatCount})`
+                        : ''}
                     </p>
+                    {offer.appliedSlots.length > 0 ? (
+                      <ul className="mt-1 space-y-0.5">
+                        {offer.appliedSlots.map((slot) => (
+                          <li
+                            key={`${slot.date}-${slot.time}`}
+                            className="text-emerald-700 dark:text-emerald-400"
+                          >
+                            {formatKoreanDate(slot.date)} {slot.time}{' '}
+                            신청완료({slot.bookedCount})
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                     <p className="truncate text-muted-foreground">{offer.url}</p>
                   </div>
                   <div className="flex shrink-0 gap-1.5">

@@ -17,6 +17,7 @@ import {
 } from '@/lib/dashboard-revalidate'
 import { syncTrialLessonPayOverride } from '@/lib/trial-lesson-pay-sync'
 import { touchAppModifiedAt } from '@/lib/google-calendar/push-scheduler'
+import { awardMemberBadgesQuietly } from '@/lib/running-badges/evaluate'
 import {
   deleteAttendanceRecord,
   resolveLessonOccurrenceContext,
@@ -253,6 +254,9 @@ export async function checkInLesson(
   } else {
     revalidateLessonAttendanceWithCalendar()
   }
+  if (status === 'present' || status === 'makeup') {
+    await awardMemberBadgesQuietly(lesson.member_id)
+  }
 
   return {
     data: {
@@ -365,6 +369,9 @@ export async function updateLessonAttendanceStatus(
   }
 
   revalidateAfterLessonStatusAttendanceChange(context.member_id)
+  if (status === 'present' || status === 'makeup') {
+    await awardMemberBadgesQuietly(context.member_id)
+  }
 
   return {
     data: {
@@ -502,6 +509,7 @@ export async function clearLessonAttendanceCheck(
   } else {
     revalidateAfterLessonStatusAttendanceChange(lesson.member_id)
   }
+  await awardMemberBadgesQuietly(lesson.member_id)
 
   return {
     data: {

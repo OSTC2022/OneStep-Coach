@@ -19,16 +19,18 @@ const GENDERS = [
 export function ApplyPageClient({
   initialProgram,
   initialRecord,
+  initialExperience = '',
 }: {
   initialProgram: ApplicationProgramType | null
   initialRecord: string
+  initialExperience?: string
 }) {
   const [program, setProgram] = useState<ApplicationProgramType | null>(initialProgram)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [birthYearOrAge, setBirthYearOrAge] = useState('')
   const [gender, setGender] = useState('')
-  const [runningExperience, setRunningExperience] = useState('')
+  const [runningExperience, setRunningExperience] = useState(initialExperience)
   const [recentRecord, setRecentRecord] = useState(initialRecord)
   const [injuryHistory, setInjuryHistory] = useState('')
   const [preferredTime, setPreferredTime] = useState('')

@@ -130,6 +130,20 @@ export function MemberPortalAccordionMenus({
     if (stored) setOpenKey(stored)
   }, [hasBoard, hasMarathon, hasNotice, hasWeight])
 
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const key = (event as CustomEvent<MemberPortalMenuKey>).detail
+      if (key === 'marathon' && !hasMarathon) return
+      if (key !== 'notice' && key !== 'training' && key !== 'marathon' && key !== 'weight' && key !== 'board') {
+        return
+      }
+      setOpenKey(key)
+      writeStoredOpenKey(key)
+    }
+    window.addEventListener('onestep:open-portal-menu', onOpen)
+    return () => window.removeEventListener('onestep:open-portal-menu', onOpen)
+  }, [hasMarathon])
+
   const menus = (
     [
       {
@@ -186,7 +200,7 @@ export function MemberPortalAccordionMenus({
 
   return (
     <PortalViewerProvider viewerId={viewerId}>
-    <div className={cn('flex flex-col gap-2', className)}>
+    <div id="portal-marathon-menu" className={cn('flex flex-col gap-2', className)}>
       <div
         className={cn(
           'grid gap-1.5',

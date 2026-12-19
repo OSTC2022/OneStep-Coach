@@ -16,10 +16,10 @@ function Table({
     <div
       data-slot="table-container"
       className={cn(
-        'relative w-full max-w-full',
+        'relative w-full max-w-full touch-pan-x touch-pan-y',
         fitContainer
-          ? 'min-w-0 overflow-hidden'
-          : 'overflow-x-auto overscroll-x-contain touch-pan-x [-webkit-overflow-scrolling:touch]',
+          ? 'min-w-0'
+          : 'overflow-x-auto overflow-y-hidden overscroll-x-contain [-webkit-overflow-scrolling:touch]',
       )}
     >
       <table

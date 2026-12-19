@@ -1,40 +1,14 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { BeatRivalFireBadge } from '@/components/dashboard/beat-rival-badges'
 import { FeaturedRunningBadgeMark } from '@/components/dashboard/featured-running-badge'
 import { formatRankingMemberName } from '@/lib/running-league/mask-member-name'
-import {
-  DEFAULT_RANKING_STATUS_MESSAGE_COLOR,
-  normalizeRankingStatusMessageColor,
-} from '@/lib/running-league/ranking-status-message'
 
-/**
- * 랭킹 행 공통 그리드 — 모든 탭(마일리지·이겨라·출석왕·PB) 동일
- * [변동][메달][이름][상태메시지][기록](+선택 시 chevron)
- * 상태메시지 열에 minmax 최소폭을 둬 PB 외 탭에서도 메시지가 안 사라지게 함
- */
-export const RANKING_ROW_GRID_CLASS =
-  'grid min-w-0 w-full grid-cols-[auto_auto_minmax(0,8.75rem)_minmax(4.5rem,1fr)_5rem] items-center gap-x-1.5'
-
-export const RANKING_ROW_GRID_SELECTED_CLASS =
-  'grid min-w-0 w-full grid-cols-[auto_auto_minmax(0,8.75rem)_minmax(4.5rem,1fr)_5rem_auto] items-center gap-x-1.5'
-
-export const RANKING_PB_ROW_GRID_CLASS =
-  'grid min-w-0 w-full grid-cols-[auto_auto_minmax(0,8.75rem)_minmax(4.5rem,1fr)_auto_5rem] items-center gap-x-1.5'
-
-export const RANKING_PB_ROW_GRID_SELECTED_CLASS =
-  'grid min-w-0 w-full grid-cols-[auto_auto_minmax(0,8.75rem)_minmax(4.5rem,1fr)_auto_5rem_auto] items-center gap-x-1.5'
-
-export function resolveRankingRowGridClass(options: {
-  showDistanceLabel?: boolean
-  isSelected?: boolean
-}) {
-  if (options.showDistanceLabel) {
-    return options.isSelected ? RANKING_PB_ROW_GRID_SELECTED_CLASS : RANKING_PB_ROW_GRID_CLASS
-  }
-  return options.isSelected ? RANKING_ROW_GRID_SELECTED_CLASS : RANKING_ROW_GRID_CLASS
-}
+/** 랭킹 카드 — 1줄 순위·이름·뱃지·기록, 2줄 상태메시지 */
+export const RANKING_ROW_CARD_CLASS =
+  'flex w-full min-w-0 flex-col gap-1.5 rounded-lg border px-3 py-3.5 text-left text-sm transition-all duration-200 sm:py-4'
 
 export function RankingMemberNameBlock({
   memberName,
@@ -52,48 +26,73 @@ export function RankingMemberNameBlock({
   const showBeatRival = showBeatRivalLabel && beatRivalMemberId === rowMemberId
 
   return (
-    <span className={cn('min-w-0 justify-self-start overflow-hidden font-medium', className)}>
-      <span className="inline-flex max-w-full items-center gap-1">
-        <span
-          className={cn(
-            'min-w-0 shrink truncate',
-            showBeatRival && 'beat-rival-chased-name pl-2',
-          )}
-        >
-          {formatRankingMemberName(memberName)}
-        </span>
-        <FeaturedRunningBadgeMark memberId={rowMemberId} />
-        {showBeatRival ? <BeatRivalFireBadge className="flex-none" /> : null}
+    <span className={cn('flex min-w-0 max-w-full items-center gap-1 font-medium', className)}>
+      <span
+        className={cn(
+          'min-w-0 truncate',
+          showBeatRival && 'beat-rival-chased-name pl-2',
+        )}
+      >
+        {formatRankingMemberName(memberName)}
       </span>
+      <FeaturedRunningBadgeMark memberId={rowMemberId} className="flex-shrink-0" />
+      {showBeatRival ? <BeatRivalFireBadge className="flex-shrink-0" /> : null}
     </span>
   )
 }
 
 export function RankingStatusMessageSlot({
   message,
-  color,
   className,
 }: {
   message?: string | null
-  color?: string | null
   className?: string
 }) {
   const text = message?.trim()
-  const resolvedColor = normalizeRankingStatusMessageColor(
-    color ?? DEFAULT_RANKING_STATUS_MESSAGE_COLOR,
-  )
+  if (!text) return null
 
   return (
     <span
       className={cn(
-        'min-w-0 justify-self-stretch truncate text-center text-[10px] font-normal leading-tight',
+        'block min-w-0 truncate text-[11px] font-normal leading-4 text-zinc-400',
         className,
       )}
-      style={{ color: resolvedColor }}
-      title={text || undefined}
-      aria-hidden={!text}
+      title={text}
     >
-      {text || '\u00A0'}
+      {text}
     </span>
+  )
+}
+
+export function RankingRowCardBody({
+  leading,
+  name,
+  trailing,
+  statusMessage,
+  belowName,
+}: {
+  leading: ReactNode
+  name: ReactNode
+  trailing: ReactNode
+  statusMessage?: string | null
+  belowName?: ReactNode
+}) {
+  const status = statusMessage?.trim() || null
+  const showSecondLine = Boolean(status) || Boolean(belowName)
+
+  return (
+    <div className="flex min-w-0 items-start gap-1.5">
+      <div className="flex min-h-9 shrink-0 items-center gap-1.5">{leading}</div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-h-9 min-w-0 items-center gap-1">{name}</div>
+        {showSecondLine ? (
+          <div className="flex min-w-0 flex-col gap-0.5">
+            {status ? <RankingStatusMessageSlot message={status} /> : null}
+            {belowName}
+          </div>
+        ) : null}
+      </div>
+      <div className="flex min-h-9 shrink-0 items-center gap-1">{trailing}</div>
+    </div>
   )
 }

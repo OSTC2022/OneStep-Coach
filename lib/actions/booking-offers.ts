@@ -33,6 +33,12 @@ export type BookingOfferSlotInput = {
   time: string
 }
 
+export type BookingOfferAppliedSlot = {
+  date: string
+  time: string
+  bookedCount: number
+}
+
 export type BookingOfferListItem = {
   id: string
   token: string
@@ -42,6 +48,7 @@ export type BookingOfferListItem = {
   created_at: string
   openSeatCount: number
   bookedSeatCount: number
+  appliedSlots: BookingOfferAppliedSlot[]
 }
 
 export type PublicBookingAttendee = {
@@ -74,7 +81,11 @@ export type CalendarDayRosterItem = {
   displayLine: string
   instructorName: string | null
   color: string
+  /** 공개 예약 링크로 들어온 신청 */
+  fromBookingLink: boolean
 }
+
+const BOOKING_LINK_CONTENT_PREFIX = '공개 예약 링크로 신청'
 
 function normalizeTime(value: string): string | null {
   const trimmed = value.trim()
@@ -149,6 +160,7 @@ export async function getCalendarDayRoster(
           displayLine: getLessonCalendarDisplayLine(lesson),
           instructorName: instructorName === '—' ? null : instructorName,
           color: resolveLessonDisplayColor(lesson, instructors),
+          fromBookingLink: Boolean(lesson.content?.startsWith(BOOKING_LINK_CONTENT_PREFIX)),
         }
       })
       .sort((a, b) => a.time.localeCompare(b.time) || a.displayLine.localeCompare(b.displayLine, 'ko'))
@@ -271,25 +283,44 @@ export async function listMyBookingOffers(): Promise<{
   }
 
   const ids = (offers ?? []).map((o) => o.id)
-  const counts = new Map<string, { open: number; booked: number }>()
+  const counts = new Map<
+    string,
+    { open: number; booked: number; appliedSlots: BookingOfferAppliedSlot[] }
+  >()
   if (ids.length > 0) {
     const { data: slots } = await supabase
       .from('booking_offer_slots')
-      .select('offer_id, capacity, booked_count')
+      .select('offer_id, slot_date, start_time, capacity, booked_count')
       .in('offer_id', ids)
     for (const slot of slots ?? []) {
-      const current = counts.get(slot.offer_id) ?? { open: 0, booked: 0 }
+      const current = counts.get(slot.offer_id) ?? {
+        open: 0,
+        booked: 0,
+        appliedSlots: [],
+      }
       const capacity = slot.capacity ?? DEFAULT_CAPACITY
       const booked = slot.booked_count ?? 0
       current.booked += booked
       current.open += Math.max(0, capacity - booked)
+      if (booked > 0) {
+        current.appliedSlots.push({
+          date: slot.slot_date,
+          time: String(slot.start_time).slice(0, 5),
+          bookedCount: booked,
+        })
+      }
       counts.set(slot.offer_id, current)
+    }
+    for (const current of counts.values()) {
+      current.appliedSlots.sort(
+        (a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time),
+      )
     }
   }
 
   return {
     items: (offers ?? []).map((offer) => {
-      const c = counts.get(offer.id) ?? { open: 0, booked: 0 }
+      const c = counts.get(offer.id) ?? { open: 0, booked: 0, appliedSlots: [] }
       return {
         id: offer.id,
         token: offer.token,
@@ -299,6 +330,7 @@ export async function listMyBookingOffers(): Promise<{
         created_at: offer.created_at,
         openSeatCount: c.open,
         bookedSeatCount: c.booked,
+        appliedSlots: c.appliedSlots,
       }
     }),
   }
@@ -376,9 +408,7 @@ export async function getPublicBookingOffer(
 
   const { data: slots } = await admin
     .from('booking_offer_slots')
-    .select(
-      'id, slot_date, start_time, capacity, booked_count, status, booking_offer_reservations(booked_name, booked_age)',
-    )
+    .select('id, slot_date, start_time, capacity, booked_count, status')
     .eq('offer_id', offer.id)
     .order('slot_date', { ascending: true })
     .order('start_time', { ascending: true })
@@ -388,9 +418,6 @@ export async function getPublicBookingOffer(
       const capacity = slot.capacity ?? DEFAULT_CAPACITY
       const bookedCount = slot.booked_count ?? 0
       const remaining = Math.max(0, capacity - bookedCount)
-      const reservations = Array.isArray(slot.booking_offer_reservations)
-        ? slot.booking_offer_reservations
-        : []
       return {
         id: slot.id,
         date: slot.slot_date,
@@ -398,13 +425,10 @@ export async function getPublicBookingOffer(
         capacity,
         bookedCount,
         remaining,
-        attendees: reservations.map((r) => ({
-          name: r.booked_name,
-          age: typeof r.booked_age === 'number' ? r.booked_age : null,
-        })),
+        attendees: [],
       }
     })
-    .filter((slot) => slot.remaining > 0 && offer.status === 'open' && !expired)
+    .filter(() => offer.status === 'open' && !expired)
 
   return {
     token: offer.token,

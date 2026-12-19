@@ -55,6 +55,7 @@ import {
   isTrialLessonType,
 } from '@/lib/trial-lesson-pay'
 import { formatRunningLessonPayHint } from '@/lib/running-lesson-pay'
+import { CoachBriefingCard } from '@/components/lesson-status/coach-briefing-card'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -1420,6 +1421,12 @@ export function LessonCreateDialog({
 
   const formFields = (
     <>
+      {isEditing && (linkedMemberId || getLessonMemberId(lesson)) ? (
+        <CoachBriefingCard
+          memberId={linkedMemberId || getLessonMemberId(lesson)}
+          className="mb-1"
+        />
+      ) : null}
       <LessonFormSection label="날짜" htmlFor="lesson-date" isPopup={isCompactForm}>
         <KoreanDatePicker
           id="lesson-date"

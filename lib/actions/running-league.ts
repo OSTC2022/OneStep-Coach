@@ -2272,6 +2272,7 @@ export async function saveSystemMileageLog(input: {
   source_app?: string | null
   image_hash?: string | null
   verification_status?: 'pending' | 'confirmed' | 'manual' | 'rejected'
+  activity_time?: string | null
 }): Promise<
   | { ok: true; mileageKm: number }
   | { ok: false; error: string; duplicate?: boolean }
@@ -2331,7 +2332,7 @@ export async function saveSystemMileageLog(input: {
     pace: input.pace?.trim() || null,
     heart_rate: input.heart_rate ?? null,
     calories: input.calories ?? null,
-    activity_time: null,
+    activity_time: input.activity_time?.trim() || null,
     source_app: input.source_app?.trim() || null,
     screenshot_url: null,
     image_hash: imageHash,

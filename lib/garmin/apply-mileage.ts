@@ -4,6 +4,7 @@ import {
   formatDurationFromSeconds,
   formatPaceFromMinPerKm,
   garminActivityLocalDateKey,
+  garminActivityLocalTimeKey,
 } from '@/lib/garmin/activity-parse'
 import type { GarminWebhookActivity } from '@/lib/garmin/types'
 import { saveSystemMileageLog } from '@/lib/actions/running-league'
@@ -49,6 +50,7 @@ export async function applyGarminRunToMileage(input: {
     calories: Number.isFinite(calories) && calories > 0 ? Math.round(calories) : null,
     image_hash: `garmin:${input.summaryId}`,
     verification_status: 'confirmed',
+    activity_time: garminActivityLocalTimeKey(input.activity),
   })
 
   if (!result.ok) {

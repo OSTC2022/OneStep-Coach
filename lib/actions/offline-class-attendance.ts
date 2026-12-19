@@ -17,6 +17,7 @@ import {
   OFFLINE_CLASS_ATTENDANCE_DISTANCE_KM,
   OFFLINE_CLASS_ATTENDANCE_NOTE,
 } from '@/lib/running-league/attendance-king'
+import { awardMemberBadgesQuietly } from '@/lib/running-badges/evaluate'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -419,6 +420,8 @@ export async function recordOfflineClassAttendanceForMember(input: {
   } catch (error) {
     console.error('recordOfflineClassAttendanceForMember.sync', error)
   }
+
+  await awardMemberBadgesQuietly(member.id)
 
   revalidateTag(CENTER_PORTAL_RANKINGS_CACHE_TAG, 'max')
   revalidatePath('/dashboard/my')

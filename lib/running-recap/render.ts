@@ -49,6 +49,103 @@ function wrapText(
   return lines
 }
 
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const radius = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + radius, y)
+  ctx.arcTo(x + w, y, x + w, y + h, radius)
+  ctx.arcTo(x + w, y + h, x, y + h, radius)
+  ctx.arcTo(x, y + h, x, y, radius)
+  ctx.arcTo(x, y, x + w, y, radius)
+  ctx.closePath()
+}
+
+function drawHeaderCapsule(ctx: CanvasRenderingContext2D, sans: string) {
+  const label = 'MONTHLY RUNNING RECAP'
+  ctx.font = `700 22px ${sans}`
+  const textWidth = ctx.measureText(label).width
+  const padX = 22
+  const height = 44
+  const x = 72
+  const y = 104
+  const width = textWidth + padX * 2
+  roundRect(ctx, x, y, width, height, height / 2)
+  ctx.fillStyle = 'rgba(163,230,53,0.12)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(163,230,53,0.55)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.fillStyle = LIME
+  ctx.textBaseline = 'middle'
+  ctx.fillText(label, x + padX, y + height / 2 + 1)
+  ctx.textBaseline = 'alphabetic'
+}
+
+function drawGearSection(
+  ctx: CanvasRenderingContext2D,
+  recap: MonthlyRunningRecap,
+  sans: string,
+) {
+  const hasBadge = Boolean(recap.badgeTitle)
+  const hasShoe = Boolean(recap.shoeName)
+  const x = 72
+  const y = 1100
+  const width = RECAP_CARD_WIDTH - 144
+
+  if (!hasBadge && !hasShoe) {
+    ctx.fillStyle = 'rgba(163,230,53,0.08)'
+    ctx.fillRect(x, y, width, 92)
+    ctx.strokeStyle = 'rgba(163,230,53,0.28)'
+    ctx.lineWidth = 2
+    ctx.strokeRect(x, y, width, 92)
+    ctx.fillStyle = 'rgba(255,255,255,0.62)'
+    ctx.font = `600 26px ${sans}`
+    ctx.fillText('이번 달 대표 뱃지와 러닝화 기록이 아직 없습니다', x + 32, y + 56)
+    return
+  }
+
+  const height = hasBadge && hasShoe ? 280 : hasBadge && recap.badgeSubtitle ? 176 : 136
+  ctx.fillStyle = 'rgba(163,230,53,0.08)'
+  ctx.fillRect(x, y, width, height)
+  ctx.strokeStyle = 'rgba(163,230,53,0.28)'
+  ctx.lineWidth = 2
+  ctx.strokeRect(x, y, width, height)
+
+  let cursor = y + 52
+  if (hasBadge) {
+    ctx.fillStyle = 'rgba(255,255,255,0.5)'
+    ctx.font = `600 24px ${sans}`
+    ctx.fillText('이번 달 대표 뱃지', x + 32, cursor)
+    ctx.fillStyle = LIME
+    ctx.font = `800 44px ${sans}`
+    ctx.fillText(fitText(ctx, recap.badgeTitle ?? '', width - 64), x + 32, cursor + 56)
+    if (recap.badgeSubtitle) {
+      ctx.fillStyle = 'rgba(255,255,255,0.7)'
+      ctx.font = `600 28px ${sans}`
+      ctx.fillText(fitText(ctx, recap.badgeSubtitle, width - 64), x + 32, cursor + 100)
+    }
+    cursor += hasShoe ? 164 : 0
+  }
+
+  if (hasShoe) {
+    const shoeY = hasBadge ? cursor : y + 52
+    ctx.fillStyle = 'rgba(255,255,255,0.5)'
+    ctx.font = `600 24px ${sans}`
+    ctx.fillText('가장 많이 신은 러닝화', x + 32, shoeY)
+    ctx.fillStyle = WHITE
+    ctx.font = `700 34px ${sans}`
+    const shoeLines = wrapText(ctx, recap.shoeName ?? '', width - 64)
+    ctx.fillText(shoeLines[0] ?? '', x + 32, shoeY + 48)
+  }
+}
+
 function drawStatBlock(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -95,10 +192,7 @@ export async function renderMonthlyRecapCard(
   ctx.fillStyle = LIME
   ctx.fillRect(0, 0, 18, RECAP_CARD_HEIGHT)
 
-  drawOnestepPulseSymbol(ctx, 118, 128, 92, LIME)
-  ctx.fillStyle = 'rgba(255,255,255,0.55)'
-  ctx.font = `600 22px ${sans}`
-  ctx.fillText('MONTHLY RUNNING RECAP', 180, 136)
+  drawHeaderCapsule(ctx, sans)
 
   ctx.fillStyle = WHITE
   ctx.font = `800 64px ${sans}`
@@ -145,33 +239,7 @@ export async function renderMonthlyRecapCard(
     sans,
   )
 
-  ctx.fillStyle = 'rgba(163,230,53,0.08)'
-  ctx.fillRect(72, 1100, RECAP_CARD_WIDTH - 144, 280)
-  ctx.strokeStyle = 'rgba(163,230,53,0.28)'
-  ctx.strokeRect(72, 1100, RECAP_CARD_WIDTH - 144, 280)
-
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'
-  ctx.font = `600 24px ${sans}`
-  ctx.fillText('이번 달 대표 뱃지', 104, 1156)
-  ctx.fillStyle = LIME
-  ctx.font = `800 44px ${sans}`
-  const badgeTitle = recap.badgeTitle ?? '이번 달 획득 없음'
-  ctx.fillText(fitText(ctx, badgeTitle, RECAP_CARD_WIDTH - 220), 104, 1216)
-  ctx.fillStyle = 'rgba(255,255,255,0.7)'
-  ctx.font = `600 28px ${sans}`
-  ctx.fillText(
-    fitText(ctx, recap.badgeSubtitle ?? '기록을 쌓으면 뱃지가 열립니다', RECAP_CARD_WIDTH - 220),
-    104,
-    1264,
-  )
-
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'
-  ctx.font = `600 24px ${sans}`
-  ctx.fillText('가장 많이 신은 러닝화', 104, 1320)
-  ctx.fillStyle = WHITE
-  ctx.font = `700 34px ${sans}`
-  const shoeLines = wrapText(ctx, recap.shoeName ?? '미지정', RECAP_CARD_WIDTH - 220)
-  ctx.fillText(shoeLines[0] ?? '미지정', 104, 1368)
+  drawGearSection(ctx, recap, sans)
 
   drawOnestepPulseSymbol(ctx, 118, 1768, 64, LIME)
   ctx.fillStyle = WHITE

@@ -47,9 +47,9 @@ import {
   type GraphChartTab,
 } from '@/components/dashboard/member-ranking-charts'
 import {
+  RANKING_ROW_CARD_CLASS,
   RankingMemberNameBlock,
-  RankingStatusMessageSlot,
-  resolveRankingRowGridClass,
+  RankingRowCardBody,
 } from '@/components/dashboard/ranking-member-name-block'
 import { RankingSelfQuickActions } from '@/components/dashboard/ranking-self-quick-actions'
 import { StaffMemberDayAttendanceDialog } from '@/components/dashboard/staff-member-day-attendance-dialog'
@@ -1378,14 +1378,14 @@ function RankingPreview({
           canManage={canManageTeamBattle}
         />
       ) : (
-      <div className="space-y-1.5 p-2.5">
+      <div className="space-y-2.5 p-2.5">
         {rankingsError ? (
           <RankingsLoadErrorState onRetry={onRetry} />
         ) : allRows.length > 0 ? (
           <>
             <div
               ref={listRef}
-              className="relative space-y-1.5"
+              className="relative space-y-2.5"
               role="list"
               aria-label="랭킹 미리보기"
             >
@@ -1412,9 +1412,9 @@ function RankingPreview({
               <div
                 ref={restScrollRef}
                 className={cn(
-                  'space-y-1.5',
+                  'space-y-2.5',
                   canScrollRanks &&
-                    'relative max-h-[18rem] overflow-y-auto overscroll-y-auto touch-pan-y [scroll-behavior:auto] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+                    'relative max-h-[22rem] overflow-y-auto overscroll-y-auto touch-pan-y [scroll-behavior:auto] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
                 )}
               >
                 {restRows.map((row) => (
@@ -1593,38 +1593,48 @@ function PbRankingRow({
       aria-current={isSelected ? 'true' : undefined}
       data-selected-member={isSelected ? 'true' : undefined}
       className={cn(
-        resolveRankingRowGridClass({
-          showDistanceLabel,
-          isSelected: isRowSelected,
-        }),
-        'rounded-lg border px-3 py-2.5 text-left text-sm transition-all duration-200',
+        RANKING_ROW_CARD_CLASS,
         rankingRowClass(isRowSelected, canSelect),
         !canSelect && 'cursor-default',
         !isRowSelected && topRankRowAccent(row.rank),
       )}
     >
-      <RankChangeBadge delta={rankChangeDelta} />
-      <RankMedalDisplay rank={row.rank} />
-      <RankingMemberNameBlock
-        memberName={row.memberName}
-        beatRivalMemberId={beatRivalMemberId}
-        rowMemberId={row.memberId}
-        showBeatRivalLabel={showBeatRivalLabel}
-        className={rankingMemberNameClass(isRowSelected)}
+      <RankingRowCardBody
+        leading={
+          <>
+            <RankChangeBadge delta={rankChangeDelta} />
+            <RankMedalDisplay rank={row.rank} />
+          </>
+        }
+        name={
+          <RankingMemberNameBlock
+            memberName={row.memberName}
+            beatRivalMemberId={beatRivalMemberId}
+            rowMemberId={row.memberId}
+            showBeatRivalLabel={showBeatRivalLabel}
+            className={rankingMemberNameClass(isRowSelected)}
+          />
+        }
+        trailing={
+          <>
+            {showDistanceLabel ? (
+              <span className="shrink-0 text-xs text-zinc-500">{distanceLabel}</span>
+            ) : null}
+            <span
+              className={cn(
+                'text-right font-semibold tabular-nums',
+                rankingValueClass(isRowSelected),
+              )}
+            >
+              {row.timeText}
+            </span>
+            {isSelected ? (
+              <ChevronRight className="h-4 w-4 shrink-0 text-lime-400" aria-hidden />
+            ) : null}
+          </>
+        }
+        statusMessage={rankingStatus?.message}
       />
-      <RankingStatusMessageSlot
-        message={rankingStatus?.message}
-        color={rankingStatus?.color}
-      />
-      {showDistanceLabel ? (
-        <span className="shrink-0 text-xs text-zinc-500">{distanceLabel}</span>
-      ) : null}
-      <span
-        className={cn('text-right font-semibold tabular-nums', rankingValueClass(isRowSelected))}
-      >
-        {row.timeText}
-      </span>
-      {isSelected ? <ChevronRight className="h-4 w-4 shrink-0 text-lime-400" aria-hidden /> : null}
     </button>
   )
 }
@@ -1672,44 +1682,57 @@ function MileageRankingRow({
       aria-current={isSelected ? 'true' : undefined}
       data-selected-member={isSelected ? 'true' : undefined}
       className={cn(
-        resolveRankingRowGridClass({ isSelected: isRowSelected }),
-        'rounded-lg border px-3 py-2.5 text-left text-sm transition-all duration-200',
+        RANKING_ROW_CARD_CLASS,
         rankingRowClass(isRowSelected, canSelect),
         !canSelect && 'cursor-default',
         !isRowSelected && topRankRowAccent(row.rank),
       )}
     >
-      <RankChangeBadge delta={rankChangeDelta} />
-      <RankMedalDisplay rank={row.rank} />
-      <div className="min-w-0 overflow-hidden justify-self-start">
-        <RankingMemberNameBlock
-          memberName={row.memberName}
-          beatRivalMemberId={beatRivalMemberId}
-          rowMemberId={row.memberId}
-          showBeatRivalLabel={showBeatRivalLabel}
-          className={rankingMemberNameClass(isRowSelected)}
-        />
-        {beatRivalGapLabel ? (
-          <p
-            className={cn(
-              'mt-0.5 truncate text-[10px] font-semibold tabular-nums sm:text-[11px]',
-              beatRivalGapAccent,
-            )}
-          >
-            {beatRivalGapLabel}
-          </p>
-        ) : null}
-      </div>
-      <RankingStatusMessageSlot
-        message={rankingStatus?.message}
-        color={rankingStatus?.color}
+      <RankingRowCardBody
+        leading={
+          <>
+            <RankChangeBadge delta={rankChangeDelta} />
+            <RankMedalDisplay rank={row.rank} />
+          </>
+        }
+        name={
+          <RankingMemberNameBlock
+            memberName={row.memberName}
+            beatRivalMemberId={beatRivalMemberId}
+            rowMemberId={row.memberId}
+            showBeatRivalLabel={showBeatRivalLabel}
+            className={rankingMemberNameClass(isRowSelected)}
+          />
+        }
+        trailing={
+          <>
+            <span
+              className={cn(
+                'text-right font-semibold tabular-nums',
+                rankingValueClass(isRowSelected),
+              )}
+            >
+              {formatMileageKmDisplay(row.mileageKm)}
+            </span>
+            {isSelected ? (
+              <ChevronRight className="h-4 w-4 shrink-0 text-lime-400" aria-hidden />
+            ) : null}
+          </>
+        }
+        statusMessage={rankingStatus?.message}
+        belowName={
+          beatRivalGapLabel ? (
+            <p
+              className={cn(
+                'truncate text-[10px] font-semibold tabular-nums sm:text-[11px]',
+                beatRivalGapAccent,
+              )}
+            >
+              {beatRivalGapLabel}
+            </p>
+          ) : null
+        }
       />
-      <span
-        className={cn('text-right font-semibold tabular-nums', rankingValueClass(isRowSelected))}
-      >
-        {formatMileageKmDisplay(row.mileageKm)}
-      </span>
-      {isSelected ? <ChevronRight className="h-4 w-4 shrink-0 text-lime-400" aria-hidden /> : null}
     </button>
   )
 }
@@ -1747,32 +1770,45 @@ function AttendanceRankingRow({
       aria-current={isSelected ? 'true' : undefined}
       data-selected-member={isSelected ? 'true' : undefined}
       className={cn(
-        resolveRankingRowGridClass({ isSelected: isRowSelected }),
-        'rounded-lg border px-3 py-2.5 text-left text-sm transition-all duration-200',
+        RANKING_ROW_CARD_CLASS,
         rankingRowClass(isRowSelected, canSelect),
         !canSelect && 'cursor-default',
         !isRowSelected && topRankRowAccent(row.rank),
       )}
     >
-      <RankChangeBadge delta={null} />
-      <RankMedalDisplay rank={row.rank} />
-      <RankingMemberNameBlock
-        memberName={row.memberName}
-        beatRivalMemberId={null}
-        rowMemberId={row.memberId}
-        showBeatRivalLabel={false}
-        className={rankingMemberNameClass(isRowSelected)}
+      <RankingRowCardBody
+        leading={
+          <>
+            <RankChangeBadge delta={null} />
+            <RankMedalDisplay rank={row.rank} />
+          </>
+        }
+        name={
+          <RankingMemberNameBlock
+            memberName={row.memberName}
+            beatRivalMemberId={null}
+            rowMemberId={row.memberId}
+            showBeatRivalLabel={false}
+            className={rankingMemberNameClass(isRowSelected)}
+          />
+        }
+        trailing={
+          <>
+            <span
+              className={cn(
+                'text-right font-semibold tabular-nums',
+                rankingValueClass(isRowSelected),
+              )}
+            >
+              {row.attendanceCount}회
+            </span>
+            {isSelected ? (
+              <ChevronRight className="h-4 w-4 shrink-0 text-lime-400" aria-hidden />
+            ) : null}
+          </>
+        }
+        statusMessage={rankingStatus?.message}
       />
-      <RankingStatusMessageSlot
-        message={rankingStatus?.message}
-        color={rankingStatus?.color}
-      />
-      <span
-        className={cn('text-right font-semibold tabular-nums', rankingValueClass(isRowSelected))}
-      >
-        {row.attendanceCount}회
-      </span>
-      {isSelected ? <ChevronRight className="h-4 w-4 shrink-0 text-lime-400" aria-hidden /> : null}
     </button>
   )
 }
@@ -1873,7 +1909,7 @@ function PbRankingList({
 
   return (
     <div className="space-y-3">
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {displayRows.map((row, index) => {
           const isMe = highlightMemberId != null && row.memberId === highlightMemberId
           const showSeparator =
@@ -1902,22 +1938,22 @@ function PbRankingList({
       </div>
 
       {showUnrankedSection ? (
-        <div className="space-y-2 border-t border-lime-500/10 pt-3">
+        <div className="space-y-2.5 border-t border-lime-500/10 pt-3">
           <p className="text-xs font-medium text-zinc-500">기록 없음</p>
           {unranked
             .filter((row) => row.memberId !== highlightMemberId)
             .map((row) => (
               <div
                 key={row.participantId}
-                className="flex items-center justify-between rounded-lg border border-dashed border-zinc-700/80 bg-black/10 px-3 py-2 text-sm text-zinc-500"
+                className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-zinc-700/80 bg-black/10 px-3 py-3.5 text-sm text-zinc-500 sm:py-4"
               >
-                <p className="flex min-w-0 items-center gap-1 truncate font-medium">
+                <p className="flex min-w-0 items-center gap-1 font-medium">
                   <span className="truncate">
                     {formatRankingMemberName(row.memberName, {
                       isMe: highlightMemberId != null && row.memberId === highlightMemberId,
                     })}
                   </span>
-                  <FeaturedRunningBadgeMark memberId={row.memberId} />
+                  <FeaturedRunningBadgeMark memberId={row.memberId} className="flex-shrink-0" />
                 </p>
                 <span className="shrink-0 text-xs">기록 없음</span>
               </div>
@@ -2062,7 +2098,7 @@ function MileageRankingList({
 
   return (
     <div className="space-y-3">
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {displayRows.map((row, index) => {
           const isMe = highlightMemberId != null && row.memberId === highlightMemberId
           const showSeparator =
@@ -2091,22 +2127,22 @@ function MileageRankingList({
       </div>
 
       {showUnrankedSection ? (
-        <div className="space-y-2 border-t border-lime-500/10 pt-3">
+        <div className="space-y-2.5 border-t border-lime-500/10 pt-3">
           <p className="text-xs font-medium text-zinc-500">기록 없음</p>
           {unranked
             .filter((row) => row.memberId !== highlightMemberId)
             .map((row) => (
               <div
                 key={row.participantId}
-                className="flex items-center justify-between rounded-lg border border-dashed border-zinc-700/80 bg-black/10 px-3 py-2 text-sm text-zinc-500"
+                className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-zinc-700/80 bg-black/10 px-3 py-3.5 text-sm text-zinc-500 sm:py-4"
               >
-                <p className="flex min-w-0 items-center gap-1 truncate font-medium">
+                <p className="flex min-w-0 items-center gap-1 font-medium">
                   <span className="truncate">
                     {formatRankingMemberName(row.memberName, {
                       isMe: highlightMemberId != null && row.memberId === highlightMemberId,
                     })}
                   </span>
-                  <FeaturedRunningBadgeMark memberId={row.memberId} />
+                  <FeaturedRunningBadgeMark memberId={row.memberId} className="flex-shrink-0" />
                 </p>
                 <span className="shrink-0 text-xs tabular-nums">{formatMileageKmDisplay(0)}</span>
               </div>
@@ -2143,7 +2179,7 @@ function ScoreRankingRow({
       type="button"
       onClick={() => onMemberSelect?.(row.memberId, row.memberName)}
       className={cn(
-        'flex min-w-0 w-full items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors',
+        'flex min-w-0 w-full items-center gap-2 rounded-lg border px-3 py-3.5 text-left text-sm transition-colors sm:py-4',
         rankingRowClass(isRowSelected),
         !isRowSelected && topRankRowAccent(row.rank),
       )}
@@ -2204,7 +2240,7 @@ function ScoreRankingList({
 
   return (
     <div className="space-y-3">
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {displayRows.map((row) => {
           const isMe = highlightMemberId != null && row.memberId === highlightMemberId
           return (
@@ -2556,7 +2592,7 @@ function FullRankingDialog({
               showBeatRivalLabel={showBeatRivalLabel}
             />
           ) : usesAttendanceLeaderboard(rankingView) ? (
-            <div className="space-y-1.5">
+            <div className="space-y-2.5">
               {(paginatedRanked as AttendanceKingRow[]).map((row) => {
                 const isMe = highlightMemberId != null && row.memberId === highlightMemberId
                 return (

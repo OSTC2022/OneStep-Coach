@@ -43,7 +43,7 @@ function ContributorList({
               : 'bg-black/30 text-zinc-200',
           )}
         >
-          <span className="flex min-w-0 items-center gap-1 truncate">
+          <span className="flex min-w-0 items-center gap-1">
             <span className="mr-1.5 tabular-nums text-zinc-500">{row.rank}</span>
             <span className="truncate">{row.name}</span>
             <FeaturedRunningBadgeMark memberId={row.memberId} />
@@ -73,7 +73,7 @@ function TopThree({
         <ul className="space-y-1">
           {rows.map((row, index) => (
             <li key={row.memberId} className="flex items-center justify-between gap-2 text-xs text-zinc-100">
-              <span className="flex min-w-0 items-center gap-1 truncate">
+              <span className="flex min-w-0 items-center gap-1">
                 <span className="mr-1">{MEDALS[index] ?? <Medal className="inline h-3 w-3" />}</span>
                 <span className="truncate">{row.name}</span>
                 <FeaturedRunningBadgeMark memberId={row.memberId} />

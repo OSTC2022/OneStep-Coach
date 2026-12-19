@@ -449,7 +449,7 @@ export function PbHallOfFameWidget({
                         {row.rank <= 3 ? accent.label : row.rank}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="flex min-w-0 items-center gap-1 truncate text-sm font-semibold text-zinc-50">
+                        <p className="flex min-w-0 items-center gap-1 text-sm font-semibold text-zinc-50">
                           <span className="truncate">{row.memberName}</span>
                           <FeaturedRunningBadgeMark memberId={row.memberId} />
                           {isMe ? (

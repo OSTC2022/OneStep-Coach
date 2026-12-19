@@ -190,7 +190,9 @@ export function PaceCalculator({
   const totalSeconds = parseClock(hours, minutes, seconds)
   const validation = validateRaceInput(distance, totalSeconds)
   const result = validation.ok ? buildVdotResult(validation.distance, validation.seconds) : null
-  const applyHref = '/#contact'
+  const applyHref = result
+    ? `/apply?vdot=${Math.round(result.vdot)}&target=${distance}`
+    : '/apply'
 
   const applyPreset = (preset: (typeof PRESETS)[number]) => {
     const parts = splitHms(preset.seconds)
@@ -422,12 +424,17 @@ export function PaceCalculator({
             </div>
 
             {!isPortal ? (
-              <Link
-                href={applyHref}
-                className="flex min-h-14 items-center justify-center rounded-2xl bg-[#A3E635] px-4 py-4 text-center text-base font-black leading-snug text-[#0A0F14] no-underline shadow-[0_0_0_1px_rgba(163,230,53,0.4)]"
-              >
-                이 기록으로 체험 수업 신청하기
-              </Link>
+              <section className="rounded-2xl border border-[#A3E635]/35 bg-[#0A0F14] px-4 py-5">
+                <p className="text-sm font-semibold leading-relaxed text-white">
+                  이 페이스 존으로 어떻게 훈련해야 할지 막막하다면? 전 국가대표 이교직 코치의 1:1 폼·페이스 점검을 받아보세요.
+                </p>
+                <Link
+                  href={applyHref}
+                  className="mt-4 flex min-h-14 items-center justify-center rounded-2xl bg-[#A3E635] px-4 py-4 text-center text-base font-black leading-snug text-[#0A0F14] no-underline shadow-[0_0_0_1px_rgba(163,230,53,0.4)]"
+                >
+                  1:1 체험 레슨 / 대비반 신청하기
+                </Link>
+              </section>
             ) : null}
           </>
         ) : null}

@@ -143,10 +143,19 @@ export function RunningBadgeShelfSection({
               className={cn(
                 'relative flex flex-col items-center rounded-xl border px-2 py-3 text-center',
                 item.earned
-                  ? 'cursor-pointer border-[#A3E635]/40 bg-[#A3E635]/8 shadow-[0_0_24px_rgba(163,230,53,0.12)]'
+                  ? 'cursor-pointer'
                   : 'border-white/8 bg-white/[0.03]',
-                item.featured && 'ring-1 ring-[#A3E635]/70',
               )}
+              style={
+                item.earned
+                  ? {
+                      borderColor: `${item.accent}66`,
+                      backgroundColor: `${item.accent}14`,
+                      boxShadow: `0 0 24px ${item.accent}22`,
+                      ...(item.featured ? { boxShadow: `0 0 0 1px ${item.accent}b3, 0 0 24px ${item.accent}22` } : {}),
+                    }
+                  : undefined
+              }
               onClick={() => {
                 if (!item.earned) return
                 setEquipError(null)
@@ -170,7 +179,7 @@ export function RunningBadgeShelfSection({
               <p className="text-[10px] text-white/50">{item.subtitle}</p>
               {item.earned ? (
                 <>
-                  <p className="mt-1 text-[10px] text-[#A3E635]">{formatEarnedAt(item.earnedAt)}</p>
+                  <p className="mt-1 text-[10px]" style={{ color: item.accent }}>{formatEarnedAt(item.earnedAt)}</p>
                   <Button
                     type="button"
                     size="sm"
@@ -198,8 +207,8 @@ export function RunningBadgeShelfSection({
                 <div className="mt-2 w-full px-1">
                   <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
                     <div
-                      className="h-full rounded-full bg-[#A3E635]/80"
-                      style={{ width: `${Math.round(item.progress.ratio * 100)}%` }}
+                      className="h-full rounded-full"
+                      style={{ width: `${Math.round(item.progress.ratio * 100)}%`, backgroundColor: `${item.accent}cc` }}
                     />
                   </div>
                   <p className="mt-1 text-[10px] text-white/55">{item.progress.label}</p>

@@ -69,6 +69,11 @@ export function PublicBookingForm({
     return slotsByDate.find(([date]) => date === key)?.[1] ?? []
   }, [activeDate, slotsByDate])
 
+  const bookableCount = useMemo(
+    () => offer.slots.filter((slot) => slot.remaining > 0).length,
+    [offer.slots],
+  )
+
   const selectedSlot = useMemo(
     () => offer.slots.find((s) => s.id === slotId) ?? null,
     [offer.slots, slotId],
@@ -87,13 +92,26 @@ export function PublicBookingForm({
     )
   }
 
-  if (offer.slots.length === 0) {
+  if (offer.slots.length === 0 || bookableCount === 0) {
+    const appliedSlots = offer.slots.filter((slot) => slot.bookedCount > 0)
     return (
       <div className="rounded-xl border bg-white p-6 shadow-sm">
         <h1 className="text-xl font-bold">예약 마감</h1>
         <p className="mt-2 text-sm text-zinc-600">
           선택 가능한 시간이 모두 예약되었습니다.
         </p>
+        {appliedSlots.length > 0 ? (
+          <ul className="mt-4 space-y-1.5">
+            {appliedSlots.map((slot) => (
+              <li key={slot.id} className="text-sm text-zinc-800">
+                {formatShortDate(slot.date)} {slot.time}{' '}
+                <span className="font-semibold text-emerald-700">
+                  신청완료({slot.bookedCount})
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     )
   }
@@ -128,7 +146,7 @@ export function PublicBookingForm({
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!slotId) {
+    if (!slotId || !selectedSlot || selectedSlot.remaining <= 0) {
       toast.error('날짜와 시간을 선택해 주세요.')
       return
     }
@@ -181,8 +199,12 @@ export function PublicBookingForm({
       <div className="mt-6">
         <p className="mb-2 text-sm font-semibold">날짜</p>
         <div className="flex flex-wrap gap-2">
-          {slotsByDate.map(([date]) => {
+          {slotsByDate.map(([date, slots]) => {
             const active = (activeDate || slotsByDate[0]?.[0]) === date
+            const appliedCount = slots.reduce(
+              (sum, slot) => sum + slot.bookedCount,
+              0,
+            )
             return (
               <button
                 key={date}
@@ -201,6 +223,16 @@ export function PublicBookingForm({
                 <span className="block text-sm font-semibold">
                   {formatShortDate(date)}
                 </span>
+                {appliedCount > 0 ? (
+                  <span
+                    className={cn(
+                      'mt-0.5 block text-[11px] font-semibold',
+                      active ? 'text-emerald-200' : 'text-emerald-700',
+                    )}
+                  >
+                    신청완료({appliedCount})
+                  </span>
+                ) : null}
               </button>
             )
           })}
@@ -219,21 +251,36 @@ export function PublicBookingForm({
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {activeSlots.map((slot) => {
             const selected = slotId === slot.id
+            const full = slot.remaining <= 0
+            const applied = slot.bookedCount > 0
             return (
               <button
                 key={slot.id}
                 type="button"
+                disabled={full}
                 onClick={() => setSlotId(slot.id)}
                 className={cn(
                   'rounded-lg border px-3 py-3 text-center transition-colors',
+                  full && 'cursor-not-allowed opacity-70',
                   selected
                     ? 'border-zinc-900 bg-zinc-900 text-white'
                     : 'border-zinc-200 bg-white hover:border-zinc-400',
+                  full && !selected && 'hover:border-zinc-200',
                 )}
               >
                 <span className="block text-base font-semibold tabular-nums">
                   {slot.time}
                 </span>
+                {applied ? (
+                  <span
+                    className={cn(
+                      'mt-0.5 block text-[11px] font-semibold',
+                      selected ? 'text-emerald-200' : 'text-emerald-700',
+                    )}
+                  >
+                    신청완료({slot.bookedCount})
+                  </span>
+                ) : null}
               </button>
             )
           })}

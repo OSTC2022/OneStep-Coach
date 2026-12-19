@@ -5,7 +5,11 @@ import { getRunningPortalMemberForCurrentUser } from '@/lib/actions/staff-runnin
 import { getDashboardProfile } from '@/lib/auth/dashboard-user'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { backfillUnchosenFeaturedBadges, loadRunningBadgeShelf } from '@/lib/running-badges/evaluate'
-import { isRunningBadgeCode, type RunningBadgeCode, type RunningBadgeShelf } from '@/lib/running-badges/catalog'
+import {
+  isRunningBadgeCode,
+  type FeaturedRunningBadgeInfo,
+  type RunningBadgeShelf,
+} from '@/lib/running-badges/catalog'
 
 async function resolveOwnMemberId(): Promise<string | null> {
   const member = await getMemberForCurrentUser()
@@ -97,22 +101,25 @@ export async function setFeaturedRunningBadge(
   return { ok: true }
 }
 
-export async function listFeaturedRunningBadges(): Promise<Record<string, RunningBadgeCode>> {
+export async function listFeaturedRunningBadges(): Promise<Record<string, FeaturedRunningBadgeInfo>> {
   const profile = await getDashboardProfile()
   if (!profile) return {}
   await backfillUnchosenFeaturedBadges().catch(() => undefined)
   const db = createServiceRoleClient()
   const { data, error } = await db
     .from('member_badges')
-    .select('member_id, badge_code')
+    .select('member_id, badge_code, earned_at')
     .eq('is_featured', true)
   if (error || !data) return {}
-  const map: Record<string, RunningBadgeCode> = {}
+  const map: Record<string, FeaturedRunningBadgeInfo> = {}
   for (const row of data) {
     const code = String(row.badge_code ?? '')
     const memberId = String(row.member_id ?? '')
     if (!memberId || !isRunningBadgeCode(code)) continue
-    map[memberId] = code
+    map[memberId] = {
+      code,
+      earnedAt: String(row.earned_at ?? ''),
+    }
   }
   return map
 }

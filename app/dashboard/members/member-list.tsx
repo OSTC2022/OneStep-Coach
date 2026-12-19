@@ -772,7 +772,7 @@ export function MemberList({
       </div>
 
       {/* Table */}
-      <div className="min-w-0 overflow-hidden rounded-lg border border-border">
+      <div className="min-w-0 rounded-lg border border-border">
         <Table
           fitContainer
           className="[&_th]:px-2 [&_td]:px-2 [&_td]:align-middle"

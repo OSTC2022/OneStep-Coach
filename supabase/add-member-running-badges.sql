@@ -14,10 +14,18 @@ CREATE TABLE IF NOT EXISTS public.member_badges (
       'MONTHLY_50K',
       'MONTHLY_100K',
       'MONTHLY_200K',
+      'MONTHLY_300K',
       'PB_BREAKER',
       'STREAK_WEEK',
       'BATTLE_MVP',
-      'GARMIN_SYNC'
+      'GARMIN_SYNC',
+      'HALF_FINISHER',
+      'FULL_MARATHONER',
+      'EARLY_BIRD',
+      'NIGHT_RUNNER',
+      'STREAK_7DAY',
+      'IRON_ATTENDANCE',
+      'LIFETIME_500K'
     )
   )
 );

@@ -41,6 +41,7 @@ import { RunningPortalWeightPanel } from '@/components/dashboard/running-portal-
 import { MemberEventBoard } from '@/components/dashboard/member-event-board'
 import { MemberMileageLogCard } from '@/components/dashboard/member-mileage-log-card'
 import { MonthlyRunningRecapButton } from '@/components/dashboard/monthly-running-recap-dialog'
+import { RunningOnboardingBanner } from '@/components/dashboard/running-onboarding-banner'
 import { TeamBattlePanel } from '@/components/dashboard/team-battle-panel'
 import {
   RunningPortalSegmentTabs,
@@ -264,6 +265,9 @@ export function MemberMyPage({
             }
           />
           {garminConnectSlot}
+          <Suspense fallback={null}>
+            <RunningOnboardingBanner memberId={member.id} />
+          </Suspense>
           <MonthlyRunningRecapButton memberId={member.id} />
           <MemberPortalAccordionMenus
             trainingUpdateIds={trainingUpdateIds}
@@ -859,7 +863,7 @@ function ProfileSummaryCard({
         </p>
         <p
           className={cn(
-            'flex items-center gap-1.5 truncate font-bold leading-none',
+            'flex min-w-0 items-center gap-1.5 font-bold leading-none',
             compact ? 'text-xl' : 'text-2xl md:text-[26px]',
           )}
         >
