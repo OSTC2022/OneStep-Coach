@@ -1456,16 +1456,110 @@ export function LessonCreateDialog({
           }
         />
       ) : null}
-      <LessonFormSection label="날짜" htmlFor="lesson-date" isPopup={isCompactForm}>
-        <KoreanDatePicker
-          id="lesson-date"
-          value={date}
-          onChange={setDate}
-          placeholder="날짜 선택"
-          compact={isCompactForm}
-          className={isCompactForm ? POPUP_INPUT_VALUE : undefined}
-        />
-      </LessonFormSection>
+      <div className="space-y-1">
+        <div className="grid grid-cols-[3fr_2fr] gap-2">
+          <div className={cn('min-w-0', isCompactForm ? POPUP_SECTION : 'space-y-1.5')}>
+            {isCompactForm ? (
+              <p className="text-xs font-medium text-muted-foreground">날짜</p>
+            ) : (
+              <Label htmlFor="lesson-date" className="text-xs">
+                날짜
+              </Label>
+            )}
+            <KoreanDatePicker
+              id="lesson-date"
+              value={date}
+              onChange={setDate}
+              placeholder="날짜 선택"
+              compact={isCompactForm}
+              className={cn('w-full min-w-0', isCompactForm && POPUP_INPUT_VALUE)}
+            />
+          </div>
+          <div className={cn('min-w-0', isCompactForm ? POPUP_SECTION : 'space-y-1.5')}>
+            {isCompactForm ? (
+              <p className="text-xs font-medium text-muted-foreground">반복</p>
+            ) : (
+              <Label className="text-xs">반복</Label>
+            )}
+            {isAddingToSlot ? (
+              <p
+                className={cn(
+                  'truncate font-medium text-foreground',
+                  isCompactForm ? 'text-xs' : 'text-sm',
+                )}
+              >
+                반복 없음
+              </p>
+            ) : (
+              <Select
+                value={recurrencePattern}
+                onValueChange={(value) => {
+                  const next = value as LessonRecurrencePattern
+                  recurrenceUserEditedRef.current = true
+                  setRecurrencePattern(next)
+                  setRecurrenceEndDate(defaultRecurrenceEndDate(date, next))
+                }}
+              >
+                <SelectTrigger
+                  className={cn(
+                    'w-full min-w-0 truncate',
+                    isCompactForm &&
+                      'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none',
+                  )}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {LESSON_RECURRENCE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+        </div>
+        {isAddingToSlot ? (
+          <p className="text-[11px] text-muted-foreground">
+            같은 시간에 추가하는 수업은 반복 없이 한 번만 등록됩니다.
+          </p>
+        ) : null}
+        {!isAddingToSlot && recurrencePattern !== 'none' ? (
+          <div className="space-y-1">
+            {isOpenEndedRecurrencePattern(recurrencePattern) ? (
+              <p className="text-[11px] text-muted-foreground">
+                삭제할 때까지 같은 시간·강사로 계속 반복됩니다.
+              </p>
+            ) : (
+              <div className="min-w-0 space-y-1">
+                <Label htmlFor="recurrence-end-date" className="text-xs">
+                  반복 종료
+                </Label>
+                <KoreanDatePicker
+                  id="recurrence-end-date"
+                  value={recurrenceEndDate}
+                  onChange={setRecurrenceEndDate}
+                  placeholder="종료 날짜"
+                  compact={isCompactForm}
+                  className={cn('w-full min-w-0', isCompactForm && POPUP_INPUT_VALUE)}
+                />
+              </div>
+            )}
+            {recurrencePreview ? (
+              <p className="text-[11px] font-medium text-primary">
+                {recurrencePreview}
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                {isEditing && !isAddingToSlot
+                  ? '이 수업을 수정한 뒤 이후 일정을 추가합니다.'
+                  : '같은 시간·강사로 반복 등록됩니다.'}
+              </p>
+            )}
+          </div>
+        ) : null}
+      </div>
 
       <LessonFormSection label="시작 / 종료" isPopup={isCompactForm}>
         {isCompactForm ? (
@@ -1687,98 +1781,6 @@ export function LessonCreateDialog({
       {fixedLessonPayHint ? (
         <p className="text-[11px] font-medium text-primary">{fixedLessonPayHint}</p>
       ) : null}
-
-      <div
-        className={cn(
-          'space-y-1',
-          isCompactForm ? POPUP_SECTION : 'rounded-md border border-border/70 bg-muted/20 p-2',
-        )}
-      >
-        <div className="space-y-0.5">
-          <Label className={isCompactForm ? POPUP_FIELD_LABEL : undefined}>반복</Label>
-          {isAddingToSlot ? (
-            <>
-              <p
-                className={
-                  isCompactForm
-                    ? 'text-xs font-semibold text-foreground'
-                    : 'text-sm font-medium'
-                }
-              >
-                반복 없음
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                같은 시간에 추가하는 수업은 반복 없이 한 번만 등록됩니다.
-              </p>
-            </>
-          ) : (
-            <Select
-              value={recurrencePattern}
-              onValueChange={(value) => {
-                const next = value as LessonRecurrencePattern
-                recurrenceUserEditedRef.current = true
-                setRecurrencePattern(next)
-                setRecurrenceEndDate(defaultRecurrenceEndDate(date, next))
-              }}
-            >
-              <SelectTrigger
-                className={
-                  isCompactForm
-                    ? 'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none'
-                    : undefined
-                }
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {LESSON_RECURRENCE_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </div>
-
-        {!isAddingToSlot && recurrencePattern !== 'none' ? (
-          <div className="space-y-1">
-            {isOpenEndedRecurrencePattern(recurrencePattern) ? (
-              <p className="text-[11px] text-muted-foreground">
-                삭제할 때까지 같은 시간·강사로 계속 반복됩니다.
-              </p>
-            ) : (
-              <>
-                <Label
-                  htmlFor="recurrence-end-date"
-                  className={isCompactForm ? POPUP_FIELD_LABEL : undefined}
-                >
-                  반복 종료
-                </Label>
-                <KoreanDatePicker
-                  id="recurrence-end-date"
-                  value={recurrenceEndDate}
-                  onChange={setRecurrenceEndDate}
-                  placeholder="종료 날짜"
-                  compact={isCompactForm}
-                  className={isCompactForm ? POPUP_INPUT_VALUE : undefined}
-                />
-              </>
-            )}
-            {recurrencePreview ? (
-              <p className="text-[11px] font-medium text-primary">
-                {recurrencePreview}
-              </p>
-            ) : (
-              <p className="text-[11px] text-muted-foreground">
-                {isEditing && !isAddingToSlot
-                  ? '이 수업을 수정한 뒤 이후 일정을 추가합니다.'
-                  : '같은 시간·강사로 반복 등록됩니다.'}
-              </p>
-            )}
-          </div>
-        ) : null}
-      </div>
     </>
   )
 
