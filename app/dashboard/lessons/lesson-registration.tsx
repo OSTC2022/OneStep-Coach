@@ -7,10 +7,8 @@ import { useRouter } from 'next/navigation'
 import { format, parseISO } from 'date-fns'
 import { ko } from 'date-fns/locale'
 import { createClient } from '@/lib/supabase/client'
-import {
-  isPackageUsableForLesson,
-  shouldDeductSessionOnLesson,
-} from '@/lib/session-package-utils'
+import { isPackageUsableForLesson } from '@/lib/session-package-utils'
+import { completeLessonWithSignature } from '@/lib/actions/lesson-sessions'
 import { pickSessionPackageForDeduction } from '@/lib/session-package-deduction'
 import { Lesson, SessionPackage } from '@/types/database'
 import { Button } from '@/components/ui/button'
@@ -270,22 +268,7 @@ export function LessonRegistration({
       return
     }
 
-    // Create signature record if exists
-    let signatureId = null
-    if (signatureData) {
-      const { data: sigData } = await supabase
-        .from('signatures')
-        .insert({
-          member_id: selectedMember.id,
-          signature_data: signatureData,
-        })
-        .select('id')
-        .single()
-      
-      signatureId = sigData?.id
-    }
-
-    // Create lesson
+    // Create lesson without deducting. 차감은 서명 완료 경로에서만 한다.
     const { data: lesson, error } = await supabase
       .from('lessons')
       .insert({
@@ -294,13 +277,12 @@ export function LessonRegistration({
         session_package_id: activePackage.id,
         lesson_date: formData.lesson_date,
         start_time: formData.start_time || null,
-        end_time: formData.end_time || null,
+        end_time: null,
         lesson_type: formData.lesson_type,
         content: formData.content || null,
         special_note: formData.special_note || null,
         attendance_status: 'present',
-        session_deducted: true,
-        signature_id: signatureId,
+        session_deducted: false,
       })
       .select(`
         *,
@@ -310,22 +292,19 @@ export function LessonRegistration({
       .single()
 
     if (!error && lesson) {
-      if (shouldDeductSessionOnLesson(activePackage.note)) {
-        await supabase
-          .from('session_packages')
-          .update({
-            remaining_sessions: activePackage.remaining_sessions - 1,
-            is_active: activePackage.remaining_sessions - 1 > 0,
-          })
-          .eq('id', activePackage.id)
-      }
-
-      // Update signature with lesson_id
-      if (signatureId) {
-        await supabase
-          .from('signatures')
-          .update({ lesson_id: lesson.id })
-          .eq('id', signatureId)
+      if (signatureData && formData.end_time) {
+        const complete = await completeLessonWithSignature(
+          lesson.id,
+          signatureData,
+          formData.end_time,
+        )
+        if (complete.error) {
+          alert(complete.error)
+        } else if (complete.data) {
+          lesson.end_time = complete.data.end_time
+          lesson.session_deducted = complete.data.session_deducted
+          lesson.signature_id = complete.data.signature_id
+        }
       }
 
       setLessons((prev) =>

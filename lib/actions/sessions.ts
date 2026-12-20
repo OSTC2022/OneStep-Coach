@@ -1194,8 +1194,14 @@ export async function updateSessionPackage(
   id: string, 
   updates: Partial<SessionPackageFormData & { remaining_sessions?: number; is_active?: boolean }>
 ): Promise<{ data?: SessionPackage; error?: string }> {
-  await requireRole(['admin'])
+  const actor = await requireRole(['admin'])
   const supabase = await sessionWriteClient()
+
+  const { data: before } = await supabase
+    .from('session_packages')
+    .select('member_id, total_sessions, remaining_sessions')
+    .eq('id', id)
+    .maybeSingle()
 
   const payload = { ...updates }
   if ('paid_at' in updates) {
@@ -1231,6 +1237,26 @@ export async function updateSessionPackage(
     })
     if (syncError) {
       console.warn('sync_member_remaining_sessions:', syncError.message)
+    }
+  }
+
+  if (
+    before &&
+    data &&
+    (before.remaining_sessions !== data.remaining_sessions ||
+      before.total_sessions !== data.total_sessions)
+  ) {
+    const { error: txError } = await supabase.from('session_transactions').insert({
+      member_id: data.member_id,
+      session_package_id: data.id,
+      delta: data.remaining_sessions - before.remaining_sessions,
+      balance_after: data.remaining_sessions,
+      reason: 'admin_manual_adjust',
+      note: `관리자 수동 수정 · 잔여 ${before.remaining_sessions}→${data.remaining_sessions} · 총 ${before.total_sessions}→${data.total_sessions}`,
+      created_by: actor.id,
+    })
+    if (txError) {
+      console.warn('session_transactions insert:', txError.message)
     }
   }
 
@@ -1629,37 +1655,22 @@ export async function permanentlyDeleteSessionPackage(id: string): Promise<{ err
 }
 
 export async function deductSession(packageId: string): Promise<{ data?: SessionPackage; error?: string }> {
-  const supabase = await createClient()
-  
-  // First get current remaining sessions
+  await requireRole(['admin'])
+  const supabase = await sessionWriteClient()
+
   const { data: pkg } = await supabase
     .from('session_packages')
-    .select('remaining_sessions')
+    .select('id, remaining_sessions')
     .eq('id', packageId)
     .single()
 
-  if (!pkg || pkg.remaining_sessions <= 0) {
-    return { error: '남은 수업 횟수가 없습니다.' }
+  if (!pkg) {
+    return { error: '수업권을 찾을 수 없습니다.' }
   }
 
-  const { data, error } = await supabase
-    .from('session_packages')
-    .update({ 
-      remaining_sessions: pkg.remaining_sessions - 1,
-      is_active: pkg.remaining_sessions - 1 > 0
-    })
-    .eq('id', packageId)
-    .select()
-    .single()
-
-  if (error) {
-    console.error('Error deducting session:', error)
-    return { error: error.message }
-  }
-
-  revalidatePath('/dashboard/members')
-  revalidatePath('/dashboard/sessions')
-  return { data: data as SessionPackage }
+  return updateSessionPackage(packageId, {
+    remaining_sessions: pkg.remaining_sessions - 1,
+  })
 }
 
 export async function getExpiringPackages(days: number = 7): Promise<SessionPackage[]> {

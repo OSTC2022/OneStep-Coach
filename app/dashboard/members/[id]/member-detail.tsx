@@ -11,6 +11,8 @@ import { MemberPhysicalInfoEditor } from '@/components/members/member-physical-i
 import { MemberBasicInfoEditor } from '@/components/members/member-basic-info-editor'
 import type { MemberBodyRecord } from '@/lib/actions/member-body-records'
 import { Member, SessionPackage } from '@/types/database'
+import type { SessionTransaction } from '@/lib/types'
+import { formatSessionTransactionReason } from '@/lib/session-package-history'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -96,6 +98,7 @@ const LESSON_RECORD_PAGE_SIZE = 10
 interface MemberDetailProps {
   member: Member & { primary_instructor?: { id: string; name: string } | null }
   sessionPackages: SessionPackage[]
+  sessionTransactions?: SessionTransaction[]
   lessons: MemberLessonRecord[]
   instructors?: Instructor[]
   sessionNumberByLessonId?: Record<string, number>
@@ -124,6 +127,7 @@ function formatPackageDate(value: string | null | undefined) {
 export function MemberDetail({
   member,
   sessionPackages: initialPackages,
+  sessionTransactions = [],
   lessons,
   sessionNumberByLessonId = {},
   initialTrashCount = 0,
@@ -764,6 +768,27 @@ export function MemberDetail({
             </div>
             </>
           )}
+          {sessionTransactions.length > 0 ? (
+            <div className="mt-4 border-t border-border pt-3">
+              <p className="mb-2 text-xs font-medium text-muted-foreground">차감·수정 이력</p>
+              <ul className="space-y-1.5">
+                {sessionTransactions.map((tx) => (
+                  <li
+                    key={tx.id}
+                    className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs"
+                  >
+                    <span className="text-foreground">
+                      {formatSessionTransactionReason(tx.reason)}
+                      {tx.note ? ` · ${tx.note}` : ''}
+                    </span>
+                    <span className="tabular-nums text-muted-foreground">
+                      {tx.delta > 0 ? `+${tx.delta}` : tx.delta}회 · 잔여 {tx.balance_after}회
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

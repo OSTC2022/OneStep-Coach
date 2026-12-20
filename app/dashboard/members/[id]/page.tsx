@@ -10,6 +10,7 @@ import { toVisibleSnsAccount } from '@/lib/sns-account'
 import { getMemberBodyRecords } from '@/lib/actions/member-body-records'
 import { getMemberAccountEmail, getMemberLinkedProfileRole } from '@/lib/actions/member-account'
 import { getDeletedSessionPackagesCount, getSessionPackages } from '@/lib/actions/sessions'
+import { getSessionTransactionsForMember } from '@/lib/actions/lesson-sessions'
 import {
   buildLessonSessionNumberMap,
   filterLessonsForRecentRecords,
@@ -33,7 +34,7 @@ export default async function MemberDetailPage({
   const { canManage, canRegisterSessionPackages, role } = await requireMemberViewer()
   const { id } = await params
   const linkedProfileRole = await getMemberLinkedProfileRole(id)
-  const [member, packagesResult, trashCount, accountEmailInfo, canEditBasicInfo, centerSettings, canAddBodyRecord, runningLeagueHome, instructorsResult] =
+  const [member, packagesResult, trashCount, accountEmailInfo, canEditBasicInfo, centerSettings, canAddBodyRecord, runningLeagueHome, instructorsResult, sessionTransactions] =
     await Promise.all([
     getMember(id),
     getSessionPackages({ memberId: id, withCount: false, skipMemberJoin: true }),
@@ -46,6 +47,7 @@ export default async function MemberDetailPage({
       ? getMemberRunningLeagueHomeForStaff(id)
       : Promise.resolve(null),
     getInstructors({ isActive: true }),
+    getSessionTransactionsForMember(id, 20),
   ])
   const sessionPackages = packagesResult.data
   const instructors = instructorsResult
@@ -144,6 +146,7 @@ export default async function MemberDetailPage({
       <MemberDetail
         member={member}
         sessionPackages={sessionPackages}
+        sessionTransactions={sessionTransactions}
         lessons={lessons}
         sessionNumberByLessonId={Object.fromEntries(sessionNumberByLessonId)}
         initialTrashCount={trashCount}

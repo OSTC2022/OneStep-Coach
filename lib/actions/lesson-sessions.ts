@@ -133,7 +133,7 @@ export async function checkInLesson(
   }
 
   const lesson = { ...lessonRow, member_id: memberId }
-  let sessionPackageId = await resolveSessionPackageId(supabase, lesson)
+  const sessionPackageId = await resolveSessionPackageId(supabase, lesson)
 
   const now = new Date().toISOString()
   const sessionUpdate = {
@@ -188,79 +188,32 @@ export async function checkInLesson(
     }
   }
 
-  let memberRemaining: number | undefined
-
-  if (status === 'present' && sessionPackageId) {
-    if (!lesson.session_deducted) {
-      const deduct = await tryDeductLessonSessionOnce(supabase, {
-        lessonId,
-        memberId: lesson.member_id,
-        sessionPackageId,
-        userId: user.id,
-        reason: 'lesson_check_in',
-        lessonSessionId: sessionId,
-      })
-
-      if (deduct.error) {
-        return { error: deduct.error }
-      }
-
-      memberRemaining = deduct.memberRemaining
-      if (deduct.sessionPackageId) {
-        sessionPackageId = deduct.sessionPackageId
-      }
-    }
-
-    const lessonUpdatePayload: Record<string, unknown> = {
-      attendance_status: status,
-      session_deducted: true,
-    }
-    if (sessionPackageId) {
-      lessonUpdatePayload.session_package_id = sessionPackageId
-    }
-
-    const { error: lessonUpdateError } = await supabase
-      .from('lessons')
-      .update(lessonUpdatePayload)
-      .eq('id', lessonId)
-
-    if (lessonUpdateError) {
-      if (
-        lessonUpdateError.message.includes('row-level security') ||
-        lessonUpdateError.message.includes('permission denied')
-      ) {
-        return {
-          error:
-            '출석 저장 권한이 없습니다. .env.local에 SUPABASE_SERVICE_ROLE_KEY를 확인하거나 supabase/fix-check-in-lesson.sql 을 실행해주세요.',
-        }
-      }
-      return { error: lessonUpdateError.message }
-    }
-  } else {
-    const { error: lessonUpdateError } = await supabase
-      .from('lessons')
-      .update({ attendance_status: status })
-      .eq('id', lessonId)
-
-    if (lessonUpdateError) {
-      if (
-        lessonUpdateError.message.includes('row-level security') ||
-        lessonUpdateError.message.includes('permission denied')
-      ) {
-        return {
-          error:
-            '출석 저장 권한이 없습니다. .env.local에 SUPABASE_SERVICE_ROLE_KEY를 확인하거나 supabase/fix-check-in-lesson.sql 을 실행해주세요.',
-        }
-      }
-      return { error: lessonUpdateError.message }
-    }
+  const lessonUpdatePayload: Record<string, unknown> = {
+    attendance_status: status,
+  }
+  if (sessionPackageId && !lesson.session_package_id) {
+    lessonUpdatePayload.session_package_id = sessionPackageId
   }
 
-  if (status === 'present' && sessionPackageId) {
-    revalidateSessionDeductionPaths(lesson.member_id)
-  } else {
-    revalidateLessonAttendanceWithCalendar()
+  const { error: lessonUpdateError } = await supabase
+    .from('lessons')
+    .update(lessonUpdatePayload)
+    .eq('id', lessonId)
+
+  if (lessonUpdateError) {
+    if (
+      lessonUpdateError.message.includes('row-level security') ||
+      lessonUpdateError.message.includes('permission denied')
+    ) {
+      return {
+        error:
+          '출석 저장 권한이 없습니다. .env.local에 SUPABASE_SERVICE_ROLE_KEY를 확인하거나 supabase/fix-check-in-lesson.sql 을 실행해주세요.',
+      }
+    }
+    return { error: lessonUpdateError.message }
   }
+
+  revalidateLessonAttendanceWithCalendar()
   if (status === 'present' || status === 'makeup') {
     await awardMemberBadgesQuietly(lesson.member_id)
   }
@@ -269,7 +222,6 @@ export async function checkInLesson(
     data: {
       success: true,
       lesson_session_id: sessionId,
-      member_remaining_sessions: memberRemaining,
     },
   }
 }
@@ -483,10 +435,11 @@ export async function clearLessonAttendanceCheck(
         member_id: lesson.member_id,
         session_package_id: sessionPackageId,
         lesson_session_id: existingSession?.id ?? null,
-        delta: 1,
-        balance_after: reconcile.remaining ?? null,
-        reason: 'lesson_check_in_cancel',
-        created_by: user.id,
+      delta: 1,
+      balance_after: reconcile.remaining ?? null,
+      reason: 'lesson_check_in_cancel',
+      note: `lesson:${persistedLessonId} · 출석 차감 복구`,
+      created_by: user.id,
       })
 
       if (txError && !isMissingTableError(txError.message)) {
@@ -633,7 +586,7 @@ async function tryDeductLessonSessionOnce(
     memberId: string
     sessionPackageId: string
     userId: string
-    reason: 'lesson_check_in' | 'lesson_complete'
+    reason: 'lesson_complete'
     lessonSessionId?: string
   },
 ): Promise<{
@@ -757,6 +710,7 @@ async function tryDeductLessonSessionOnce(
     delta: -1,
     balance_after: reconcile.remaining,
     reason,
+    note: `lesson:${lessonId} · 서명 완료`,
     created_by: userId,
   })
 
@@ -845,7 +799,7 @@ export async function completeLessonWithSignature(
   const { data: lessonRow, error: lessonError } = await supabase
     .from('lessons')
     .select(
-      'id, member_id, instructor_id, session_package_id, lesson_date, session_deducted, attendance_status, end_time, lesson_no, title, content',
+      'id, member_id, instructor_id, session_package_id, lesson_date, start_time, session_deducted, attendance_status, end_time, lesson_no, title, content',
     )
     .eq('id', persistedLessonId)
     .single()
@@ -867,6 +821,10 @@ export async function completeLessonWithSignature(
 
   if (lesson.attendance_status === 'cancelled') {
     return { error: '취소된 수업은 종료할 수 없습니다.' }
+  }
+
+  if (lesson.lesson_date > getKstDateKey()) {
+    return { error: '미래 날짜 수업은 서명하거나 차감할 수 없습니다.' }
   }
 
   if (!isEndAfterStart(lesson.start_time ?? null, normalizedEndTime)) {
@@ -923,14 +881,16 @@ export async function completeLessonWithSignature(
     updated_at: now,
   }
 
+  let sessionSignatureSaved = false
   if (existingSession?.id) {
     sessionId = existingSession.id
-    await supabase
+    const { error: sessionUpdateError } = await supabase
       .from('lesson_sessions')
       .update(sessionPayload)
       .eq('id', existingSession.id)
+    sessionSignatureSaved = !sessionUpdateError
   } else {
-    const { data: inserted } = await supabase
+    const { data: inserted, error: sessionInsertError } = await supabase
       .from('lesson_sessions')
       .insert({
         lesson_id: persistedLessonId,
@@ -943,6 +903,11 @@ export async function completeLessonWithSignature(
       .select('id')
       .single()
     sessionId = inserted?.id
+    sessionSignatureSaved = Boolean(inserted?.id) && !sessionInsertError
+  }
+
+  if (!signatureId && !sessionSignatureSaved) {
+    return { error: '서명이 저장되지 않아 수업을 차감하지 않았습니다.' }
   }
 
   let memberRemaining: number | undefined
@@ -1164,10 +1129,26 @@ async function transferLessonSessionPackage(
   if (oldPackageId) {
     const restore = await adjustSessionPackageRemaining(oldPackageId, 1, supabase)
     if (restore.error) return { error: restore.error }
+    await supabase.from('session_transactions').insert({
+      member_id: memberId,
+      session_package_id: oldPackageId,
+      delta: 1,
+      balance_after: restore.remaining ?? null,
+      reason: 'package_transfer',
+      note: '수업권 변경 · 이전 수업권 복구',
+    })
   }
 
   const deduct = await adjustSessionPackageRemaining(newPackageId, -1, supabase)
   if (deduct.error) return { error: deduct.error }
+  await supabase.from('session_transactions').insert({
+    member_id: memberId,
+    session_package_id: newPackageId,
+    delta: -1,
+    balance_after: deduct.remaining ?? null,
+    reason: 'package_transfer',
+    note: '수업권 변경 · 새 수업권 차감',
+  })
 
   const { error: syncError } = await supabase.rpc('sync_member_remaining_sessions', {
     p_member_id: memberId,
@@ -1418,6 +1399,7 @@ export async function cancelLessonCompletion(lessonId: string): Promise<{
       delta: 1,
       balance_after: reconcile.remaining ?? null,
       reason: 'lesson_complete_cancel',
+      note: `lesson:${lessonId} · 서명 차감 복구`,
       created_by: user.id,
     })
 

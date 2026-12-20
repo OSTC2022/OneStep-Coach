@@ -122,48 +122,10 @@ BEGIN
     WHERE id = v_session_id;
   END IF;
 
-  IF p_status = 'present' AND NOT COALESCE(v_lesson.session_deducted, FALSE) THEN
-    IF v_lesson.session_package_id IS NOT NULL THEN
-      SELECT * INTO v_pkg
-      FROM public.session_packages
-      WHERE id = v_lesson.session_package_id
-      FOR UPDATE;
-
-      IF v_pkg.remaining_sessions <= 0 THEN
-        RETURN jsonb_build_object('error', '남은 수업 횟수가 없습니다.');
-      END IF;
-
-      v_new_remaining := v_pkg.remaining_sessions - 1;
-
-      UPDATE public.session_packages
-      SET remaining_sessions = v_new_remaining,
-          is_active = v_new_remaining > 0
-      WHERE id = v_pkg.id;
-
-      INSERT INTO public.session_transactions (
-        member_id, session_package_id, lesson_session_id,
-        delta, balance_after, reason, created_by
-      ) VALUES (
-        v_lesson.member_id, v_pkg.id, v_session_id,
-        -1, v_new_remaining, 'lesson_check_in', v_user_id
-      );
-
-      UPDATE public.lesson_sessions
-      SET session_deducted = TRUE
-      WHERE id = v_session_id;
-
-      PERFORM public.sync_member_remaining_sessions(v_lesson.member_id);
-    END IF;
-
-    UPDATE public.lessons
-    SET attendance_status = p_status,
-        session_deducted = TRUE
-    WHERE id = p_lesson_id;
-  ELSE
-    UPDATE public.lessons
-    SET attendance_status = p_status
-    WHERE id = p_lesson_id;
-  END IF;
+  -- 출석만 기록한다. 수업권 차감은 서명 완료 경로에서만 한다.
+  UPDATE public.lessons
+  SET attendance_status = p_status
+  WHERE id = p_lesson_id;
 
   SELECT remaining_sessions INTO v_member_remaining
   FROM public.members WHERE id = v_lesson.member_id;
