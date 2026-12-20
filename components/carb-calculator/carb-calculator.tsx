@@ -189,10 +189,12 @@ export function CarbCalculator({
     let cancelled = false
     void fetch(`/api/nutrition-chat?prefs=1&memberId=${encodeURIComponent(memberId)}`)
       .then((response) => response.json().catch(() => null))
-      .then((payload: { compactMode?: boolean; saveError?: string | null } | null) => {
-        if (cancelled || !payload || payload.saveError) return
-        setCompact(Boolean(payload.compactMode))
-      })
+      .then(
+        (payload: { compactMode?: boolean; missingColumn?: boolean; saveError?: string | null } | null) => {
+          if (cancelled || !payload || payload.saveError || payload.missingColumn) return
+          setCompact(Boolean(payload.compactMode))
+        },
+      )
       .catch(() => undefined)
     return () => {
       cancelled = true
@@ -207,13 +209,20 @@ export function CarbCalculator({
       // 사생활 모드에서는 기기 저장을 건너뛴다.
     }
     if (!memberId) return
-    const response = await fetch('/api/nutrition-chat', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ memberId, compactMode: next }),
-    })
-    const payload = (await response.json().catch(() => null)) as { saveError?: string | null } | null
-    if (payload?.saveError) toast.error(payload.saveError)
+    try {
+      const response = await fetch('/api/nutrition-chat', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberId, compactMode: next }),
+      })
+      const payload = (await response.json().catch(() => null)) as {
+        saveError?: string | null
+        missingColumn?: boolean
+      } | null
+      if (payload?.saveError && !payload.missingColumn) toast.error(payload.saveError)
+    } catch {
+      // 서버 저장에 실패해도 이 기기의 localStorage 설정으로 계속 동작한다.
+    }
   }
 
   useEffect(() => {

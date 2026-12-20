@@ -270,9 +270,20 @@ export async function insertMemberNutritionLogs(
   return { items: inserted, error: inserted.length < items.length ? lastError || undefined : undefined }
 }
 
+function isMissingCompactColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false
+  if (error.code === '42703' || error.code === 'PGRST204' || error.code === 'PGRST205') return true
+  const message = (error.message ?? '').toLowerCase()
+  return (
+    message.includes('diet_coach_compact_mode') ||
+    message.includes('schema cache') ||
+    message.includes('could not find')
+  )
+}
+
 export async function loadDietCoachCompactMode(
   memberId: string,
-): Promise<{ compactMode: boolean; error?: string }> {
+): Promise<{ compactMode: boolean; missingColumn?: boolean; error?: string }> {
   try {
     const admin = createServiceRoleClient()
     const { data, error } = await admin
@@ -281,6 +292,8 @@ export async function loadDietCoachCompactMode(
       .eq('id', memberId)
       .maybeSingle()
     if (error) {
+      // 컬럼이 아직 없거나 스키마 캐시가 갱신되지 않았으면 오류 없이 기기(localStorage) 값으로 동작한다.
+      if (isMissingCompactColumnError(error)) return { compactMode: false, missingColumn: true }
       return { compactMode: false, error: error.message }
     }
     return { compactMode: Boolean(data?.diet_coach_compact_mode) }
@@ -302,10 +315,71 @@ export async function saveDietCoachCompactMode(
       .from('members')
       .update({ diet_coach_compact_mode: compactMode })
       .eq('id', memberId)
-    if (error) return { error: error.message }
+    if (error) {
+      if (isMissingCompactColumnError(error)) return {}
+      return { error: error.message }
+    }
     return {}
   } catch (error) {
     return { error: error instanceof Error ? error.message : '간략히 보기 설정을 저장하지 못했습니다.' }
+  }
+}
+
+export async function updateMemberNutritionLog(
+  memberId: string,
+  logId: string,
+  item: {
+    mealName: string
+    kcal: number
+    carbG: number
+    proteinG: number
+    fatG: number
+  },
+): Promise<boolean> {
+  const mealName = item.mealName.trim().slice(0, 120)
+  if (!mealName || !logId) return false
+  const kcal = Math.round(item.kcal)
+  try {
+    const admin = createServiceRoleClient()
+    const modern = await admin
+      .from('member_nutrition_logs')
+      .update({
+        meal_name: mealName,
+        food_summary: mealName,
+        kcal,
+        carb_g: item.carbG,
+        carbs_g: item.carbG,
+        protein_g: item.proteinG,
+        fat_g: item.fatG,
+      })
+      .eq('id', logId)
+      .eq('member_id', memberId)
+      .select('id')
+      .maybeSingle()
+    if (!modern.error && modern.data?.id) return true
+    if (modern.error && !isMissingNutritionSchema(modern.error) && modern.error.code !== '42703') {
+      console.error('updateMemberNutritionLog', modern.error)
+      return false
+    }
+
+    const legacy = await admin
+      .from('member_nutrition_logs')
+      .update({
+        food_summary: mealName,
+        kcal,
+        carbs_g: item.carbG,
+        protein_g: item.proteinG,
+      })
+      .eq('id', logId)
+      .eq('member_id', memberId)
+      .select('id')
+      .maybeSingle()
+    if (!legacy.error && legacy.data?.id) return true
+    if (legacy.error) console.error('updateMemberNutritionLog.legacy', legacy.error)
+    return false
+  } catch (error) {
+    console.error('updateMemberNutritionLog', error)
+    return false
   }
 }
 
@@ -562,6 +636,7 @@ export async function loadTodayRunSummary(memberId: string): Promise<NutritionTo
             Number(raw.max_heart_rate) || Number(garminRaw.maxHeartRateInBeatsPerMinute) || null,
           calories: Number(row.calories) || Number(linkedGarmin?.calories) || null,
           label: `${row.notes ?? ''} ${row.source_app ?? ''} ${raw.activity_type ?? ''} ${raw.activity_name ?? ''} ${linkedGarmin?.activity_type ?? ''}`,
+          offlineAttendance: String(row.notes ?? '').trim() === 'offline-class-attendance',
         }
       }),
       ...garminRows.map((row) => {
@@ -584,9 +659,10 @@ export async function loadTodayRunSummary(memberId: string): Promise<NutritionTo
           maxHeartRate: Number(raw.maxHeartRateInBeatsPerMinute) || null,
           calories: Number(row.calories) || null,
           label: `${row.activity_type ?? ''} ${row.activity_name ?? ''}`,
+          offlineAttendance: false,
         }
       }),
-    ].filter((row) => row.distanceKm > 0 && !/오프라인|출석/.test(row.label))
+    ].filter((row) => row.distanceKm > 0 && !row.offlineAttendance)
 
     const distanceKm = Math.round(sessions.reduce((sum, row) => sum + row.distanceKm, 0) * 100) / 100
     const heartRates = sessions.map((row) => row.heartRate).filter((value): value is number => value != null && value > 0)
@@ -617,6 +693,7 @@ export async function loadTodayRunSummary(memberId: string): Promise<NutritionTo
           avgHeartRate: Number(row.heart_rate) || null,
           maxHeartRate: Number(raw.max_heart_rate) || null,
           label: `${row.notes ?? ''} ${row.source_app ?? ''} ${raw.activity_type ?? ''}`,
+          offlineAttendance: String(row.notes ?? '').trim() === 'offline-class-attendance',
         }
       }),
       ...(weekGarmin.error ? [] : (weekGarmin.data ?? []))
@@ -651,9 +728,10 @@ export async function loadTodayRunSummary(memberId: string): Promise<NutritionTo
             avgHeartRate: Number(row.avg_hr) || null,
             maxHeartRate: Number(raw.maxHeartRateInBeatsPerMinute) || null,
             label: `${row.activity_type ?? ''} ${row.activity_name ?? ''}`,
+            offlineAttendance: false,
           }
         }),
-    ].filter((row) => row.distanceKm > 0)
+    ].filter((row) => row.distanceKm > 0 && !row.offlineAttendance)
 
     const weekDistanceKm = Math.round(weekSessions.reduce((sum, row) => sum + row.distanceKm, 0) * 100) / 100
     const trainedDates = new Set(weekSessions.map((row) => row.date))

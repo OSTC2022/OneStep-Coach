@@ -7,15 +7,19 @@ import {
   kstDateDaysAgo,
   kstTodayKey,
   hasConfirmedFoodQuantity,
+  looksLikeCorrection,
   looksLikeFoodIntake,
   parseNutritionLogJson,
   parseNutritionLogTag,
+  parseNutritionLogUpdateJson,
+  parseNutritionLogUpdateTag,
   sanitizeNutritionCoachProfile,
   sanitizeNutritionMessages,
   sanitizeNutritionTodayItems,
   type NutritionChatMessage,
   type NutritionCoachProfile,
   type NutritionLogDraft,
+  type NutritionLogUpdateDraft,
   type NutritionTodayItem,
   type NutritionTodaySummary,
 } from '@/lib/nutrition-chat'
@@ -29,6 +33,7 @@ import {
   resolveNutritionMemberId,
   type NutritionTodayRun,
   saveDietCoachCompactMode,
+  updateMemberNutritionLog,
   type NutritionLogItem,
 } from '@/lib/nutrition-memory'
 
@@ -351,15 +356,108 @@ function jsonState(
   loggedItems: NutritionTodayItem[],
   source?: string,
   saveError?: string,
+  updatedItems: NutritionTodayItem[] = [],
 ) {
   return NextResponse.json({
     reply,
     todaySummary: summary,
     todayItems,
     loggedItems,
+    updatedItems,
     source,
     saveError: saveError ?? null,
   })
+}
+
+function normalizeFoodKey(value: string): string {
+  return value.replace(/\s+/g, '').toLowerCase()
+}
+
+function pickUpdateTarget(todayItems: NutritionTodayItem[], target: string): NutritionTodayItem | null {
+  if (todayItems.length === 0) return null
+  const key = normalizeFoodKey(target)
+  if (key) {
+    const exact = todayItems.find((item) => normalizeFoodKey(item.mealName) === key)
+    if (exact) return exact
+    const partial = [...todayItems]
+      .reverse()
+      .find((item) => {
+        const name = normalizeFoodKey(item.mealName)
+        return name.includes(key) || key.includes(name)
+      })
+    if (partial) return partial
+  }
+  return todayItems[todayItems.length - 1] ?? null
+}
+
+/**
+ * 직전 기록 정정: 새 항목을 추가하지 않고 오늘 기록 중 대상 항목을 수정한다.
+ */
+async function persistUpdates(
+  context: CoachContext,
+  updates: NutritionLogUpdateDraft[],
+): Promise<{
+  todayItems: NutritionTodayItem[]
+  summary: NutritionTodaySummary
+  updatedItems: NutritionTodayItem[]
+  saveError?: string
+}> {
+  let todayItems = context.todayItems
+  let summary = context.summary
+  let saveError: string | undefined
+  const updatedItems: NutritionTodayItem[] = []
+
+  for (const update of updates) {
+    const target = pickUpdateTarget(todayItems, update.target)
+    if (!target) continue
+    const fields = {
+      mealName: update.name || target.mealName,
+      kcal: Math.round(update.kcal),
+      carbG: update.carb_g,
+      proteinG: update.protein_g,
+      fatG: update.fat_g,
+    }
+    if (!context.memberId) {
+      todayItems = todayItems.map((item) => (item.id === target.id ? { ...item, ...fields } : item))
+      summary = buildTodaySummary(context.profile, todayItems)
+      const next = todayItems.find((item) => item.id === target.id)
+      if (next) updatedItems.push(next)
+      continue
+    }
+    const ok = await updateMemberNutritionLog(context.memberId, target.id, fields)
+    if (!ok) {
+      saveError = '식단 기록을 수정하지 못했습니다.'
+      continue
+    }
+    updatedItems.push({ id: target.id, ...fields })
+  }
+
+  if (context.memberId && updatedItems.length > 0) {
+    const reloaded = await loadCoachContext(context.memberId, context.profile)
+    todayItems = reloaded.todayItems
+    summary = reloaded.summary
+  }
+
+  return { todayItems, summary, updatedItems, saveError }
+}
+
+function correctionExtractionPrompt(todayItems: NutritionTodayItem[]): string {
+  const items =
+    todayItems.length > 0
+      ? todayItems
+          .map(
+            (item, index) =>
+              `${index + 1}. ${item.mealName} — ${item.kcal}kcal, 탄수 ${item.carbG}g, 단백질 ${item.proteinG}g, 지방 ${item.fatG}g`,
+          )
+          .join('\n')
+      : '없음'
+  return [
+    '사용자가 방금 직전 식단 기록을 정정했다. 새 항목을 추가하지 말고, 아래 오늘 기록 중 정정 대상 항목을 찾아 수정 후 전체 값으로 바꿔라.',
+    '오늘 기록:',
+    items,
+    '형식: [{"target":"정정 대상 기존 항목명","name":"수정 후 항목명","kcal":0,"carb_g":0,"protein_g":0,"fat_g":0}]',
+    '정정 대상이 없거나 불명확하면 [] 만 출력하라. 설명 문장은 쓰지 마라.',
+  ].join('\n')
 }
 
 export async function GET(request: Request) {
@@ -370,6 +468,7 @@ export async function GET(request: Request) {
     const loaded = await loadDietCoachCompactMode(memberId)
     return NextResponse.json({
       compactMode: loaded.compactMode,
+      missingColumn: loaded.missingColumn === true,
       saveError: loaded.error ?? null,
     })
   }
@@ -487,14 +586,32 @@ export async function POST(request: Request) {
     todayRun: context.todayRun,
   })
 
+  const correction = looksLikeCorrection(lastUser)
   const generated = await generateCoachText(systemPrompt, messages)
   const fallback =
     generated.text == null
-      ? buildRuleBasedNutritionReply(lastUser, profile, generated.reason, context.summary, context.todayRun)
+      ? buildRuleBasedNutritionReply(lastUser, profile, generated.reason, context.summary, context.todayRun, {
+          todayItems: context.todayItems,
+        })
       : null
   const rawReply = generated.text ?? fallback?.reply ?? ''
-  let drafts = generated.text ? parseNutritionLogTag(generated.text) : (fallback?.logs ?? [])
-  if (drafts.length === 0 && looksLikeFoodIntake(lastUser)) {
+  let drafts: NutritionLogDraft[] = generated.text ? parseNutritionLogTag(generated.text) : (fallback?.logs ?? [])
+  let updates: NutritionLogUpdateDraft[] = generated.text
+    ? parseNutritionLogUpdateTag(generated.text)
+    : (fallback?.updates ?? [])
+
+  // 정정 메시지는 새 기록으로 중복 추가하지 않고 기존 기록만 수정한다.
+  if (correction && updates.length === 0 && generated.text) {
+    const corrected = await generateCoachText(correctionExtractionPrompt(context.todayItems), [
+      { role: 'user', content: lastUser },
+    ])
+    if (corrected.text) updates = parseNutritionLogUpdateJson(corrected.text)
+  }
+  if (correction || updates.length > 0) {
+    drafts = []
+  }
+
+  if (!correction && updates.length === 0 && drafts.length === 0 && looksLikeFoodIntake(lastUser)) {
     const extracted = await generateCoachText(
       [
         '사용자 문장에서 실제로 먹은 음식만 JSON 배열로 추출하라.',
@@ -512,12 +629,39 @@ export async function POST(request: Request) {
         generated.text == null ? generated.reason : 'unavailable',
         context.summary,
         context.todayRun,
+        { todayItems: context.todayItems },
       ).logs
     }
   }
-  const persisted = await persistLogs(context, drafts)
+
+  let persisted: {
+    todayItems: NutritionTodayItem[]
+    summary: NutritionTodaySummary
+    loggedItems: NutritionTodayItem[]
+    saveError?: string
+  }
+  let updatedItems: NutritionTodayItem[] = []
+  if (updates.length > 0) {
+    const updated = await persistUpdates(context, updates)
+    persisted = {
+      todayItems: updated.todayItems,
+      summary: updated.summary,
+      loggedItems: [],
+      saveError: updated.saveError,
+    }
+    updatedItems = updated.updatedItems
+  } else if (correction) {
+    persisted = { todayItems: context.todayItems, summary: context.summary, loggedItems: [] }
+  } else {
+    persisted = await persistLogs(context, drafts)
+  }
+
+  const previousReplies = messages
+    .filter((message) => message.role === 'assistant')
+    .slice(-2)
+    .map((message) => message.content)
   const reply =
-    cleanNutritionCoachReply(rawReply) ||
+    cleanNutritionCoachReply(rawReply, previousReplies) ||
     '방금 내용을 정리하지 못했어요. 드신 음식이랑 양을 한 번만 더 알려 주세요.'
 
   return jsonState(
@@ -527,5 +671,6 @@ export async function POST(request: Request) {
     persisted.loggedItems,
     generated.text ? generated.source : 'fallback',
     persisted.saveError,
+    updatedItems,
   )
 }
