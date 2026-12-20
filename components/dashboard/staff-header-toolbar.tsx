@@ -1,13 +1,32 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { ListChecks, Loader2, NotebookPen, Share2 } from 'lucide-react'
+import {
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ListChecks,
+  Loader2,
+  NotebookPen,
+  Pencil,
+  RotateCcw,
+  Share2,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StaffToolbarErrorBoundary } from '@/components/dashboard/staff-toolbar-error-boundary'
 import { getInstructorForCurrentUser, getInstructors } from '@/lib/actions/instructors'
+import {
+  STAFF_TOOLBAR_DEFAULT_ORDER,
+  moveStaffToolbarItem,
+  readStaffToolbarOrder,
+  writeStaffToolbarOrder,
+  type StaffToolbarItemId,
+} from '@/lib/staff-toolbar-order'
 import type { Instructor, User } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -27,7 +46,7 @@ const LessonStatusMemoBoard = dynamic(
     import('@/components/lesson-status/lesson-status-memo-board').then(
       (m) => m.LessonStatusMemoBoard,
     ),
-  { ssr: false, loading: () => <ToolbarFallback label="알림장" /> },
+  { ssr: false, loading: () => <ToolbarFallback label="메모장" /> },
 )
 
 const BookingOfferToolbarButton = dynamic(
@@ -54,7 +73,7 @@ const RunningScheduleToolbarButton = dynamic(
   { ssr: false, loading: () => <ToolbarFallback label="러닝 스케줄" /> },
 )
 
-/** 클릭 전까지 알림장 청크를 로드하지 않음 — 초기 메뉴 이동을 막지 않음 */
+/** 클릭 전까지 메모장 청크를 로드하지 않음 — 초기 메뉴 이동을 막지 않음 */
 function LazyMemoBoardButton({ className }: { className?: string }) {
   const [active, setActive] = useState(false)
 
@@ -75,15 +94,16 @@ function LazyMemoBoardButton({ className }: { className?: string }) {
         onClick={() => setActive(true)}
       >
         <NotebookPen className="mr-1 h-3.5 w-3.5" />
-        알림장
+        메모장
       </Button>
     )
   }
 
   return (
-    <StaffToolbarErrorBoundary fallbackLabel="알림장">
+    <StaffToolbarErrorBoundary fallbackLabel="메모장">
       <LessonStatusMemoBoard
         triggerClassName={cn(TRIGGER, className)}
+        triggerLabel="메모장"
         persistOpen={false}
         defaultOpen
       />
@@ -161,37 +181,216 @@ function LazyCoachDayShareButton({
   )
 }
 
+function roleToolbarIds(isAdmin: boolean): StaffToolbarItemId[] {
+  return STAFF_TOOLBAR_DEFAULT_ORDER.filter((id) => {
+    if (id === 'booking' || id === 'today-share') return isAdmin
+    return true
+  })
+}
+
+function toolbarItemLabel(id: StaffToolbarItemId) {
+  if (id === 'calendar') return '캘린더'
+  if (id === 'lesson-status') return '수업현황'
+  if (id === 'running-schedule') return '러닝 스케줄'
+  if (id === 'booking') return '예약 링크'
+  if (id === 'today-share') return '오늘 수업 공유'
+  return '메모장'
+}
+
+function applyDisplayedOrder(
+  full: StaffToolbarItemId[],
+  displayed: StaffToolbarItemId[],
+): StaffToolbarItemId[] {
+  const shown = new Set(displayed)
+  let index = 0
+  return full.map((id) => (shown.has(id) ? displayed[index++] : id))
+}
+
 /** 관리자·강사 전역 상단 */
 export function StaffHeaderToolbar({ user }: { user: User }) {
   const pathname = usePathname()
   const isAdmin = user.role === 'admin'
   const isStaff = isAdmin || user.role === 'instructor'
-  const hideHeaderMemo = pathname?.startsWith('/dashboard/lesson-status')
+  const hideHeaderMemo = Boolean(pathname?.startsWith('/dashboard/lesson-status'))
+  const roleIds = useMemo(() => roleToolbarIds(isAdmin), [isAdmin])
+  const [order, setOrder] = useState<StaffToolbarItemId[]>(roleIds)
+  const [editMode, setEditMode] = useState(false)
+  const [dragId, setDragId] = useState<StaffToolbarItemId | null>(null)
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const [panelPos, setPanelPos] = useState({ top: 0, left: 0 })
+
+  useEffect(() => {
+    setOrder(readStaffToolbarOrder(user.id, roleIds))
+  }, [user.id, roleIds])
+
+  useEffect(() => {
+    if (!editMode) return
+    function updatePanelPosition() {
+      const rect = anchorRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const width = 224
+      const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8)
+      setPanelPos({ top: rect.bottom + 8, left })
+    }
+    updatePanelPosition()
+    window.addEventListener('resize', updatePanelPosition)
+    window.addEventListener('scroll', updatePanelPosition, true)
+    return () => {
+      window.removeEventListener('resize', updatePanelPosition)
+      window.removeEventListener('scroll', updatePanelPosition, true)
+    }
+  }, [editMode])
 
   if (!isStaff) return null
 
-  return (
-    <div className="flex shrink-0 items-center gap-1">
-      {!hideHeaderMemo ? <LazyMemoBoardButton /> : null}
+  function persist(next: StaffToolbarItemId[]) {
+    setOrder(next)
+    writeStaffToolbarOrder(user.id, next)
+  }
 
-      {isAdmin ? (
+  function renderItem(id: StaffToolbarItemId) {
+    if (id === 'calendar') {
+      return (
+        <Link href="/dashboard/calendar" prefetch={false}>
+          <Button type="button" variant="outline" size="sm" className={TRIGGER}>
+            <CalendarDays className="mr-1 h-3.5 w-3.5" />
+            캘린더
+          </Button>
+        </Link>
+      )
+    }
+    if (id === 'lesson-status') {
+      return (
+        <Link href="/dashboard/lesson-status" prefetch={false}>
+          <Button type="button" variant="outline" size="sm" className={TRIGGER}>
+            <ListChecks className="mr-1 h-3.5 w-3.5" />
+            수업현황
+          </Button>
+        </Link>
+      )
+    }
+    if (id === 'running-schedule') {
+      return (
+        <StaffToolbarErrorBoundary fallbackLabel="러닝 스케줄">
+          <RunningScheduleToolbarButton triggerClassName={TRIGGER} />
+        </StaffToolbarErrorBoundary>
+      )
+    }
+    if (id === 'booking') {
+      return (
         <StaffToolbarErrorBoundary fallbackLabel="예약 링크">
           <BookingOfferToolbarButton triggerClassName={TRIGGER} />
         </StaffToolbarErrorBoundary>
-      ) : null}
+      )
+    }
+    if (id === 'today-share') {
+      return <LazyCoachDayShareButton currentUserName={user.full_name} />
+    }
+    return <LazyMemoBoardButton />
+  }
 
-      {isAdmin ? <LazyCoachDayShareButton currentUserName={user.full_name} /> : null}
+  const visibleOrder = order.filter((id) => {
+    if (!roleIds.includes(id)) return false
+    if (hideHeaderMemo && id === 'memo') return false
+    return true
+  })
 
-      <StaffToolbarErrorBoundary fallbackLabel="러닝 스케줄">
-        <RunningScheduleToolbarButton triggerClassName={TRIGGER} />
-      </StaffToolbarErrorBoundary>
+  return (
+    <div ref={anchorRef} className="relative flex shrink-0 items-center gap-1">
+      {visibleOrder.map((id) => (
+        <div key={id} className={cn(editMode && 'pointer-events-none')}>
+          {renderItem(id)}
+        </div>
+      ))}
 
-      <Link href="/dashboard/lesson-status" prefetch={false}>
-        <Button type="button" variant="outline" size="sm" className={TRIGGER}>
-          <ListChecks className="mr-1 h-3.5 w-3.5" />
-          수업현황
-        </Button>
-      </Link>
+      <Button
+        type="button"
+        variant={editMode ? 'secondary' : 'ghost'}
+        size="icon"
+        className="h-7 w-7"
+        aria-label={editMode ? '상단바 배치 편집 닫기' : '상단바 배치 편집'}
+        aria-expanded={editMode}
+        onClick={() => setEditMode((open) => !open)}
+      >
+        {editMode ? <Check className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
+      </Button>
+
+      {editMode && typeof document !== 'undefined'
+        ? createPortal(
+        <div
+          className="fixed z-[80] w-56 rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-md"
+          style={{ top: panelPos.top, left: panelPos.left }}
+        >
+          <p className="px-1 pb-2 text-xs text-muted-foreground">화살표로 상단바 순서를 바꿉니다.</p>
+          <div className="flex flex-col gap-1">
+            {visibleOrder.map((id, index) => (
+              <div
+                key={id}
+                draggable
+                onDragStart={() => setDragId(id)}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                  event.preventDefault()
+                  if (!dragId || dragId === id) return
+                  const from = visibleOrder.indexOf(dragId)
+                  const to = visibleOrder.indexOf(id)
+                  if (from < 0 || to < 0) return
+                  const next = [...visibleOrder]
+                  const [moved] = next.splice(from, 1)
+                  next.splice(to, 0, moved)
+                  persist(applyDisplayedOrder(order, next))
+                  setDragId(null)
+                }}
+                onDragEnd={() => setDragId(null)}
+                className={cn(
+                  'flex items-center gap-1 rounded-md border border-border/70 px-1 py-0.5',
+                  dragId === id && 'opacity-60',
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate px-1 text-xs">{toolbarItemLabel(id)}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  disabled={index === 0}
+                  aria-label={`${toolbarItemLabel(id)} 왼쪽으로 이동`}
+                  onClick={() =>
+                    persist(applyDisplayedOrder(order, moveStaffToolbarItem(visibleOrder, id, -1)))
+                  }
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  disabled={index === visibleOrder.length - 1}
+                  aria-label={`${toolbarItemLabel(id)} 오른쪽으로 이동`}
+                  onClick={() =>
+                    persist(applyDisplayedOrder(order, moveStaffToolbarItem(visibleOrder, id, 1)))
+                  }
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ))}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mt-2 h-7 w-full text-xs"
+            onClick={() => persist([...roleIds])}
+          >
+            <RotateCcw className="mr-1 h-3.5 w-3.5" />
+            기본 순서
+          </Button>
+        </div>,
+        document.body,
+      )
+        : null}
     </div>
   )
 }

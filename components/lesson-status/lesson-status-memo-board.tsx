@@ -46,6 +46,7 @@ interface LessonStatusMemoBoardProps {
   initialNotes?: StaffMemoNote[]
   migrationWarning?: string
   triggerClassName?: string
+  triggerLabel?: string
   onNotesChange?: (notes: StaffMemoNote[]) => void
   /** @deprecated 자동 재오픈이 페이지 끊김을 유발해 무시됨 */
   persistOpen?: boolean
@@ -65,6 +66,7 @@ export function LessonStatusMemoBoard({
   initialNotes = EMPTY_NOTES,
   migrationWarning,
   triggerClassName,
+  triggerLabel = '알림장',
   onNotesChange,
   defaultOpen = false,
 }: LessonStatusMemoBoardProps) {
@@ -277,7 +279,7 @@ export function LessonStatusMemoBoard({
           className={cn('h-8 text-xs', triggerClassName)}
         >
           <NotebookPen className="mr-1 h-3.5 w-3.5" aria-hidden />
-          알림장
+          {triggerLabel}
           {notes.length > 0 ? (
             <span className="ml-1 rounded-sm bg-muted px-1 text-[10px] tabular-nums text-foreground">
               {notes.length}

@@ -6,6 +6,7 @@ import { OnestepSplashLayer } from '@/components/brand/onestep-splash-layer'
 import { PwaSplashHeadLinks } from '@/components/brand/pwa-splash-head-links'
 import { SplashInlineBoot } from '@/components/brand/splash-inline-boot'
 import { PwaBootstrap } from '@/components/pwa/pwa-bootstrap'
+import { AuthSessionBootstrap } from '@/components/auth/auth-session-bootstrap'
 import { PwaInstallAffordance } from '@/components/pwa/pwa-install-affordance'
 import { StandaloneHardNav } from '@/components/pwa/standalone-hard-nav'
 import { SW_REGISTER_SCRIPT } from '@/lib/pwa/install-prompt'
@@ -129,6 +130,7 @@ export default function RootLayout({
         <div id="app-shell" className="min-h-screen">
           <SplashInlineBoot />
           <OnestepSplashLayer />
+          <AuthSessionBootstrap />
           <PwaBootstrap />
           <PwaInstallAffordance />
           <StandaloneHardNav />
