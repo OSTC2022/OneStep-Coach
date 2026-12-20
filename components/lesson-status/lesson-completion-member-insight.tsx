@@ -5,16 +5,21 @@ import {
   useEffect,
   useImperativeHandle,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { format, parseISO } from 'date-fns'
-import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  getLessonCompletionMemberInsight,
   recordLessonStatusWeight,
+  type LessonCompletionMemberInsightResult,
 } from '@/lib/actions/member-body-records'
+import {
+  invalidateLessonCompletionInsight,
+  loadLessonCompletionInsight,
+  peekLessonCompletionInsight,
+} from '@/lib/lesson-modal-prefetch'
 import { MemberBodyMetricChart } from '@/components/members/member-body-metric-chart'
 import {
   calculateHeightDeltaCm,
@@ -42,10 +47,19 @@ type InsightRecord = {
   maxSpeedKmh: number | null
 }
 
+export type LessonCompletionMemberInsightInitialData = {
+  remainingSessions?: number | null
+  todayWeightKg?: number | null
+  todayHeightCm?: number | null
+  todayMaxSpeedKmh?: number | null
+  baselineHeightCm?: number | null
+}
+
 type LessonCompletionMemberInsightProps = {
   memberId: string
   lessonDate: string
   remainingSessions: number | null
+  initialData?: LessonCompletionMemberInsightInitialData
   /** 횟차 멘트 우측 (종료 시간 등) */
   headerTrailing?: ReactNode
   className?: string
@@ -55,6 +69,36 @@ type LessonCompletionMemberInsightProps = {
     heightCm: number | null
     maxSpeedKmh: number | null
   }) => void
+}
+
+function metricDraft(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return ''
+  return formatBodyMetric(value)
+}
+
+function seedRecordsFromInitial(
+  lessonDate: string,
+  initial?: LessonCompletionMemberInsightInitialData,
+): InsightRecord[] {
+  if (initial?.todayWeightKg == null || !Number.isFinite(initial.todayWeightKg)) {
+    return []
+  }
+  const heightCm =
+    initial.todayHeightCm != null && Number.isFinite(initial.todayHeightCm)
+      ? initial.todayHeightCm
+      : null
+  return [
+    {
+      date: lessonDate,
+      weightKg: initial.todayWeightKg,
+      heightCm,
+      bmi: null,
+      maxSpeedKmh:
+        initial.todayMaxSpeedKmh != null && Number.isFinite(initial.todayMaxSpeedKmh)
+          ? initial.todayMaxSpeedKmh
+          : null,
+    },
+  ]
 }
 
 function chartLabel(date: string) {
@@ -79,50 +123,110 @@ export const LessonCompletionMemberInsight = forwardRef<
   LessonCompletionMemberInsightHandle,
   LessonCompletionMemberInsightProps
 >(function LessonCompletionMemberInsight(
-  { memberId, lessonDate, remainingSessions, headerTrailing, className, onBodySaved },
+  {
+    memberId,
+    lessonDate,
+    remainingSessions,
+    initialData,
+    headerTrailing,
+    className,
+    onBodySaved,
+  },
   ref,
 ) {
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [records, setRecords] = useState<InsightRecord[]>([])
-  const [resolvedRemaining, setResolvedRemaining] = useState<number | null>(
+  const cachedInsight = peekLessonCompletionInsight(memberId, lessonDate)
+  const seededInitial = initialData ?? {
     remainingSessions,
+    todayWeightKg: null,
+    todayHeightCm: null,
+    todayMaxSpeedKmh: null,
+    baselineHeightCm: null,
+  }
+  const [chartPending, setChartPending] = useState(!cachedInsight)
+  const [chartError, setChartError] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [records, setRecords] = useState<InsightRecord[]>(
+    cachedInsight?.records ?? seedRecordsFromInitial(lessonDate, seededInitial),
   )
-  const [weightDraft, setWeightDraft] = useState('')
-  const [heightDraft, setHeightDraft] = useState('')
-  const [speedDraft, setSpeedDraft] = useState('')
-  const [baselineHeightCm, setBaselineHeightCm] = useState<number | null>(null)
+  const [resolvedRemaining, setResolvedRemaining] = useState<number | null>(
+    cachedInsight?.remainingSessions ??
+      seededInitial.remainingSessions ??
+      remainingSessions,
+  )
+  const [weightDraft, setWeightDraft] = useState(
+    metricDraft(cachedInsight?.todayWeightKg ?? seededInitial.todayWeightKg),
+  )
+  const [heightDraft, setHeightDraft] = useState(
+    metricDraft(cachedInsight?.todayHeightCm ?? seededInitial.todayHeightCm),
+  )
+  const [speedDraft, setSpeedDraft] = useState(
+    cachedInsight?.todayMaxSpeedKmh != null
+      ? String(cachedInsight.todayMaxSpeedKmh)
+      : seededInitial.todayMaxSpeedKmh != null
+        ? String(seededInitial.todayMaxSpeedKmh)
+        : '',
+  )
+  const [baselineHeightCm, setBaselineHeightCm] = useState<number | null>(
+    cachedInsight?.baselineHeightCm ?? seededInitial.baselineHeightCm ?? null,
+  )
   const [dirty, setDirty] = useState(false)
+  const dirtyRef = useRef(false)
+  dirtyRef.current = dirty
 
   useEffect(() => {
-    setResolvedRemaining(remainingSessions)
+    if (remainingSessions != null) setResolvedRemaining(remainingSessions)
   }, [remainingSessions, memberId])
 
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    void getLessonCompletionMemberInsight(memberId, lessonDate).then((data) => {
-      if (cancelled) return
-      setRecords(data.records)
-      setBaselineHeightCm(data.baselineHeightCm)
-      if (data.remainingSessions != null && Number.isFinite(data.remainingSessions)) {
-        setResolvedRemaining(data.remainingSessions)
-      }
-      setWeightDraft(
-        data.todayWeightKg != null ? formatBodyMetric(data.todayWeightKg) : '',
-      )
-      setHeightDraft(
-        data.todayHeightCm != null ? formatBodyMetric(data.todayHeightCm) : '',
-      )
-      setSpeedDraft(
-        data.todayMaxSpeedKmh != null ? String(data.todayMaxSpeedKmh) : '',
-      )
-      setDirty(false)
-      setLoading(false)
-    })
-    return () => {
-      cancelled = true
+  function applyInsight(data: LessonCompletionMemberInsightResult, fillEmptyDrafts: boolean) {
+    setRecords(data.records)
+    setBaselineHeightCm(data.baselineHeightCm)
+    if (data.remainingSessions != null && Number.isFinite(data.remainingSessions)) {
+      setResolvedRemaining(data.remainingSessions)
     }
+    if (!fillEmptyDrafts || dirtyRef.current) return
+    setWeightDraft((current) =>
+      current || data.todayWeightKg == null ? current : formatBodyMetric(data.todayWeightKg),
+    )
+    setHeightDraft((current) =>
+      current || data.todayHeightCm == null ? current : formatBodyMetric(data.todayHeightCm),
+    )
+    setSpeedDraft((current) =>
+      current || data.todayMaxSpeedKmh == null ? current : String(data.todayMaxSpeedKmh),
+    )
+  }
+
+  function loadInsight(force = false) {
+    const cached = !force ? peekLessonCompletionInsight(memberId, lessonDate) : null
+    if (cached) {
+      applyInsight(cached, true)
+      setChartPending(false)
+      setChartError(false)
+      return
+    }
+
+    setChartPending(true)
+    setChartError(false)
+    void loadLessonCompletionInsight(memberId, lessonDate, { force })
+      .then((data) => {
+        if (data.error) {
+          setChartError(true)
+          return
+        }
+        applyInsight(data, true)
+        setChartError(false)
+      })
+      .catch(() => {
+        setChartError(true)
+      })
+      .finally(() => {
+        setChartPending(false)
+      })
+  }
+
+  useEffect(() => {
+    loadInsight(false)
+    // 회원/수업일이 바뀔 때만 다시 읽는다. 입력 초안은 목록 값으로 유지한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [memberId, lessonDate])
 
   const weightPoints = useMemo(
@@ -250,9 +354,15 @@ export const LessonCompletionMemberInsight = forwardRef<
       maxSpeedKmh: result.savedMaxSpeedKmh ?? maxSpeedKmh ?? null,
     })
 
-    // refresh charts
-    const refreshed = await getLessonCompletionMemberInsight(memberId, lessonDate)
-    setRecords(refreshed.records)
+    invalidateLessonCompletionInsight(memberId, lessonDate)
+    try {
+      const refreshed = await loadLessonCompletionInsight(memberId, lessonDate, {
+        force: true,
+      })
+      if (!refreshed.error) setRecords(refreshed.records)
+    } catch {
+      // 저장은 끝났으므로 그래프 갱신 실패는 종료를 막지 않는다.
+    }
     return true
   }
 
@@ -295,7 +405,7 @@ export const LessonCompletionMemberInsight = forwardRef<
               step="0.1"
               placeholder="kg"
               value={weightDraft}
-              disabled={saving || loading}
+              disabled={saving}
               className="h-7 w-[3.75rem] px-1.5 text-xs tabular-nums sm:w-[4.25rem]"
               onChange={(e) => {
                 setWeightDraft(e.target.value)
@@ -317,7 +427,7 @@ export const LessonCompletionMemberInsight = forwardRef<
               step="0.1"
               placeholder="cm"
               value={heightDraft}
-              disabled={saving || loading}
+              disabled={saving}
               className="h-7 w-[3.75rem] px-1.5 text-xs tabular-nums sm:w-[4.25rem]"
               onChange={(e) => {
                 setHeightDraft(e.target.value)
@@ -339,7 +449,7 @@ export const LessonCompletionMemberInsight = forwardRef<
               step="0.1"
               placeholder="km/h"
               value={speedDraft}
-              disabled={saving || loading}
+              disabled={saving}
               className="h-7 w-[3.75rem] px-1.5 text-xs tabular-nums sm:w-[4.25rem]"
               onChange={(e) => {
                 setSpeedDraft(e.target.value)
@@ -350,12 +460,20 @@ export const LessonCompletionMemberInsight = forwardRef<
         </div>
       </div>
 
-      {loading ? (
-        <div className="flex flex-1 items-center justify-center py-8 text-muted-foreground">
-          <Loader2 className="h-5 w-5 animate-spin" />
+      {chartError ? (
+        <div className="flex shrink-0 items-center justify-end">
+          <button
+            type="button"
+            className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
+            onClick={() => loadInsight(true)}
+          >
+            다시 시도
+          </button>
         </div>
-      ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2">
+      ) : chartPending ? (
+        <p className="shrink-0 text-right text-[10px] text-muted-foreground">추이 불러오는 중</p>
+      ) : null}
+      <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2">
           <MiniMetric
             title="체중"
             latest={
@@ -404,8 +522,7 @@ export const LessonCompletionMemberInsight = forwardRef<
             formatValue={(v) => String(v)}
             staffOnly
           />
-        </div>
-      )}
+      </div>
     </div>
   )
 })

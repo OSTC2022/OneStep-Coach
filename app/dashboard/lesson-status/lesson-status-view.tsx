@@ -135,6 +135,7 @@ import {
   LessonCompletionMemberInsight,
   type LessonCompletionMemberInsightHandle,
 } from '@/components/lesson-status/lesson-completion-member-insight'
+import { prefetchLessonModalData } from '@/lib/lesson-modal-prefetch'
 import { LessonStatusMemoBoard } from '@/components/lesson-status/lesson-status-memo-board'
 import { RunningScheduleToolbarButton } from '@/components/dashboard/running-schedule-toolbar-button'
 import { MemberDrinkPreferenceButton } from '@/components/members/member-drink-preference-button'
@@ -493,7 +494,18 @@ const AthleteTile = memo(function AthleteTile({
     }
   }
 
+  function prefetchMemberModalData() {
+    if (!lesson.member_id) return
+    prefetchLessonModalData(lesson.member_id, lesson.lesson_date)
+  }
+
+  function prefetchLessonEditDialog() {
+    void import('@/app/dashboard/calendar/lesson-create-dialog')
+    if (lesson.member_id) prefetchLessonModalData(lesson.member_id, lesson.lesson_date)
+  }
+
   function openSignatureDialog() {
+    prefetchMemberModalData()
     setSignatureDefaultEndTime(formatLocalEndTime(new Date()))
     setSignatureOpen(true)
   }
@@ -544,7 +556,11 @@ const AthleteTile = memo(function AthleteTile({
               <DropdownMenuItem onSelect={() => setBriefingOpen(true)}>
                 코치 브리핑
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setEditLessonOpen(true)}>
+              <DropdownMenuItem
+                onSelect={() => setEditLessonOpen(true)}
+                onPointerEnter={prefetchLessonEditDialog}
+                onTouchStart={prefetchLessonEditDialog}
+              >
                 <Pencil className="size-4" />
                 수업 수정
               </DropdownMenuItem>
@@ -603,6 +619,8 @@ const AthleteTile = memo(function AthleteTile({
           <button
             type="button"
             onClick={() => setEditLessonOpen(true)}
+            onPointerEnter={prefetchLessonEditDialog}
+            onTouchStart={prefetchLessonEditDialog}
             className={cn(
               'truncate text-left font-semibold leading-tight hover:text-primary hover:underline',
               isAthleticsGroup ? 'text-foreground' : 'text-primary',
@@ -627,17 +645,21 @@ const AthleteTile = memo(function AthleteTile({
               </button>
               <button
                 type="button"
-                onClick={() => setEditLessonOpen(true)}
-                className="rounded bg-muted/40 px-0.5 py-1 text-[9px] font-medium leading-tight text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                수정
-              </button>
+              onClick={() => setEditLessonOpen(true)}
+              onPointerEnter={prefetchLessonEditDialog}
+              onTouchStart={prefetchLessonEditDialog}
+              className="rounded bg-muted/40 px-0.5 py-1 text-[9px] font-medium leading-tight text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              수정
+            </button>
             </div>
           ) : null}
           {showActions && isAthleticsGroup ? (
             <button
               type="button"
               onClick={() => setEditLessonOpen(true)}
+              onPointerEnter={prefetchLessonEditDialog}
+              onTouchStart={prefetchLessonEditDialog}
               className="mt-1 w-full rounded bg-muted/40 px-0.5 py-1 text-[9px] font-medium leading-tight text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               시간·강사 수정
@@ -911,6 +933,8 @@ const AthleteTile = memo(function AthleteTile({
                     : `${label} 보호자 서명 받기`
               }
               onClick={openSignatureDialog}
+              onPointerEnter={prefetchMemberModalData}
+              onTouchStart={prefetchMemberModalData}
               className={cn(
                 'mt-1 w-full rounded border border-primary/40 bg-primary/10 px-1 py-1 text-[9px] font-semibold leading-tight text-primary transition-colors hover:bg-primary/20',
                 (isLoading || isCompleting || !canEndLesson) && 'opacity-50',
@@ -1007,6 +1031,21 @@ const AthleteTile = memo(function AthleteTile({
               memberId={lesson.member_id}
               lessonDate={lesson.lesson_date}
               remainingSessions={lesson.member?.remaining_sessions ?? null}
+              initialData={{
+                remainingSessions: lesson.member?.remaining_sessions ?? null,
+                todayWeightKg:
+                  bodyWeightByKey[bodyWeightKey(lesson.member_id, lesson.lesson_date)]
+                    ?.weightKg ?? null,
+                todayHeightCm:
+                  bodyWeightByKey[bodyWeightKey(lesson.member_id, lesson.lesson_date)]
+                    ?.heightCm ??
+                  lesson.member?.height_cm ??
+                  null,
+                todayMaxSpeedKmh:
+                  bodyWeightByKey[bodyWeightKey(lesson.member_id, lesson.lesson_date)]
+                    ?.maxSpeedKmh ?? null,
+                baselineHeightCm: lesson.member?.height_cm ?? null,
+              }}
               onBodySaved={({ weightKg, deltaKg, heightCm, maxSpeedKmh }) => {
                 onBodyWeightChange(
                   lesson.member_id!,

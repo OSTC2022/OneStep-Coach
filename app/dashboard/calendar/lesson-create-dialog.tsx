@@ -75,7 +75,10 @@ import { SimpleTimeRangeInput } from '@/components/ui/simple-time-range-input'
 import { InstructorSelectField } from '@/components/members/instructor-select-field'
 import { MemberSearchSelect } from '@/components/members/member-search-select'
 import { searchMembersForPicker } from '@/lib/actions/members'
-import { getMemberSessionPackagesForLessonPicker } from '@/lib/actions/sessions'
+import {
+  loadMemberSessionPackages,
+  peekMemberSessionPackages,
+} from '@/lib/lesson-modal-prefetch'
 import { pickSessionPackageIdForDeduction } from '@/lib/session-package-deduction'
 import { formatPackagePlanLabel, isMonthlyPlanPackage } from '@/lib/session-package-utils'
 import {
@@ -277,6 +280,7 @@ export function LessonCreateDialog({
     }>
   >([])
   const [packagesLoading, setPackagesLoading] = useState(false)
+  const [packagesError, setPackagesError] = useState(false)
   const [startTime, setStartTime] = useState('')
   const [endTime, setEndTime] = useState('')
   const [date, setDate] = useState('')
@@ -713,29 +717,32 @@ export function LessonCreateDialog({
     }
 
     let cancelled = false
-    const hasCachedForMember = packagesMemberIdRef.current === linkedMemberId
+    const cached = peekMemberSessionPackages(linkedMemberId)
+    const hasCachedForMember =
+      packagesMemberIdRef.current === linkedMemberId || Boolean(cached)
 
-    // 같은 회원 캐시가 있으면 목록을 비우지 않고 백그라운드 갱신
-    if (!hasCachedForMember) {
+    if (cached) {
+      packagesMemberIdRef.current = linkedMemberId
+      setMemberPackages(cached)
+      setPackagesLoading(false)
+      setPackagesError(false)
+    } else if (!hasCachedForMember) {
       setPackagesLoading(true)
+      setPackagesError(false)
     }
 
-    void getMemberSessionPackagesForLessonPicker(linkedMemberId)
+    void loadMemberSessionPackages(linkedMemberId)
       .then((data) => {
         if (cancelled) return
         packagesMemberIdRef.current = linkedMemberId
         setMemberPackages(data)
+        setPackagesError(false)
       })
       .catch((error) => {
         if (cancelled) return
         // 실패 시 목록을 비우지 않음 — '등록된 수업권 없음' 오표시 방지
         console.error('session packages picker', error)
-        toast.error('수업권을 불러오지 못했습니다', {
-          description:
-            error instanceof Error
-              ? error.message
-              : '네트워크 상태를 확인한 뒤 다시 열어주세요.',
-        })
+        setPackagesError(true)
       })
       .finally(() => {
         if (!cancelled) setPackagesLoading(false)
@@ -1624,7 +1631,12 @@ export function LessonCreateDialog({
             onValueChange={(value) =>
               setSessionPackageId(value === 'auto' ? '' : value)
             }
-            disabled={!packagesLoading && selectablePackages.length === 0}
+            disabled={
+              !packagesLoading &&
+              !packagesError &&
+              selectablePackages.length === 0 &&
+              !sessionPackageId
+            }
           >
             <SelectTrigger
               id="lesson-session-package"
@@ -1636,25 +1648,18 @@ export function LessonCreateDialog({
             >
               <SelectValue
                 placeholder={
-                  packagesLoading
-                    ? '수업권 불러오는 중…'
-                    : selectablePackages.length === 0
-                      ? '등록된 수업권 없음'
+                  selectablePackages.length === 0 && !sessionPackageId
+                    ? packagesError
+                      ? '수업권 확인 필요'
                       : '수업권 선택'
+                    : '수업권 선택'
                 }
               />
             </SelectTrigger>
             <SelectContent>
               {sessionPackageId &&
               !selectablePackages.some((pkg) => pkg.id === sessionPackageId) ? (
-                <SelectItem value={sessionPackageId}>
-                  {packagesLoading ? '연결된 수업권 불러오는 중…' : '연결된 수업권'}
-                </SelectItem>
-              ) : null}
-              {packagesLoading && selectablePackages.length === 0 && !sessionPackageId ? (
-                <SelectItem value="__loading" disabled>
-                  불러오는 중…
-                </SelectItem>
+                <SelectItem value={sessionPackageId}>연결된 수업권</SelectItem>
               ) : null}
               {selectablePackages.map((pkg) => (
                 <SelectItem key={pkg.id} value={pkg.id}>
@@ -1664,6 +1669,31 @@ export function LessonCreateDialog({
               ))}
             </SelectContent>
           </Select>
+          {packagesError ? (
+            <button
+              type="button"
+              className="mt-1 text-[10px] font-medium text-primary underline-offset-2 hover:underline"
+              onClick={() => {
+                if (!linkedMemberId) return
+                setPackagesLoading(true)
+                setPackagesError(false)
+                void loadMemberSessionPackages(linkedMemberId, { force: true })
+                  .then((data) => {
+                    packagesMemberIdRef.current = linkedMemberId
+                    setMemberPackages(data)
+                    setPackagesError(false)
+                  })
+                  .catch(() => {
+                    setPackagesError(true)
+                  })
+                  .finally(() => {
+                    setPackagesLoading(false)
+                  })
+              }}
+            >
+              다시 시도
+            </button>
+          ) : null}
         </div>
       ) : null}
 

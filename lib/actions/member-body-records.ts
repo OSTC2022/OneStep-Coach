@@ -891,11 +891,7 @@ export async function recordLessonStatusWeight(
   }
 }
 
-/** 수업 종료 서명 창 — 최근 신체기록 + 잔여 횟수 (스태프 전용) */
-export async function getLessonCompletionMemberInsight(
-  memberId: string,
-  lessonDate: string,
-): Promise<{
+export type LessonCompletionMemberInsightResult = {
   records: Array<{
     date: string
     weightKg: number
@@ -909,15 +905,91 @@ export async function getLessonCompletionMemberInsight(
   todayMaxSpeedKmh: number | null
   baselineHeightCm: number | null
   error?: string
-}> {
+}
+
+const LESSON_INSIGHT_BODY_SELECT = 'recorded_at, weight_kg, height_cm, max_speed_kmh'
+const LESSON_INSIGHT_BODY_SELECT_NO_SPEED = 'recorded_at, weight_kg, height_cm'
+const LESSON_INSIGHT_BODY_LIMIT = 20
+
+type InsightBodyRow = {
+  recorded_at: string
+  weight_kg: number | string
+  height_cm: number | string | null
+  max_speed_kmh?: number | string | null
+}
+
+async function queryLessonInsightBodyRecords(
+  supabase: Awaited<ReturnType<typeof createStaffDataClient>>,
+  memberId: string,
+  lessonDate: string,
+): Promise<{ rows: InsightBodyRow[]; error?: string }> {
+  const runRecent = (select: string) =>
+    supabase
+      .from('member_body_records')
+      .select(select)
+      .eq('member_id', memberId)
+      .order('recorded_at', { ascending: false })
+      .limit(LESSON_INSIGHT_BODY_LIMIT)
+
+  const runToday = (select: string) =>
+    supabase
+      .from('member_body_records')
+      .select(select)
+      .eq('member_id', memberId)
+      .eq('recorded_at', lessonDate)
+      .maybeSingle()
+
+  const [recentFirst, todayFirst] = await Promise.all([
+    runRecent(LESSON_INSIGHT_BODY_SELECT),
+    runToday(LESSON_INSIGHT_BODY_SELECT),
+  ])
+
+  let recent = recentFirst
+  let today = todayFirst
+  if (
+    (recent.error && isMissingMaxSpeedColumn(recent.error.message)) ||
+    (today.error && isMissingMaxSpeedColumn(today.error.message))
+  ) {
+    const [recentRetry, todayRetry] = await Promise.all([
+      runRecent(LESSON_INSIGHT_BODY_SELECT_NO_SPEED),
+      runToday(LESSON_INSIGHT_BODY_SELECT_NO_SPEED),
+    ])
+    recent = recentRetry
+    today = todayRetry
+  }
+
+  if (recent.error && isMissingBodyRecordsTable(recent.error.message, recent.error.code)) {
+    return { rows: [] }
+  }
+  if (recent.error) {
+    return { rows: [], error: recent.error.message }
+  }
+
+  const rows = ((recent.data ?? []) as unknown as InsightBodyRow[]).slice().reverse()
+  const todayRow = (today.data as unknown as InsightBodyRow | null) ?? null
+  if (
+    todayRow &&
+    !rows.some((row) => String(row.recorded_at).slice(0, 10) === lessonDate)
+  ) {
+    rows.push(todayRow)
+    rows.sort((a, b) => String(a.recorded_at).localeCompare(String(b.recorded_at)))
+  }
+  return { rows }
+}
+
+/** 수업 종료 서명 창 — 최근 신체기록 + 잔여 횟수 (스태프 전용) */
+export async function getLessonCompletionMemberInsight(
+  memberId: string,
+  lessonDate: string,
+): Promise<LessonCompletionMemberInsightResult> {
   await requireRole(['admin', 'instructor'])
 
   const supabase = await createStaffDataClient()
-  const [{ records }, memberResult, packagesResult] = await Promise.all([
-    getMemberBodyRecords(memberId),
+  const [bodyResult, memberResult, packagesResult] = await Promise.all([
+    queryLessonInsightBodyRecords(supabase, memberId, lessonDate),
     supabase
       .from('members')
-      .select('remaining_sessions, height_cm, weight_kg')
+      .select('remaining_sessions, height_cm')
       .eq('id', memberId)
       .maybeSingle(),
     supabase
@@ -928,27 +1000,28 @@ export async function getLessonCompletionMemberInsight(
       .is('deleted_at', null),
   ])
 
-  const chartRecords = records
-    .filter((row) => !String(row.id).startsWith('bootstrap-'))
-    .slice(-14)
-    .map((row) => {
-      const heightCm = row.height_cm
-      const weightKg = row.weight_kg
-      return {
-        date: row.recorded_at.slice(0, 10),
-        weightKg,
-        heightCm,
-        bmi: calculateMemberBmi(heightCm, weightKg),
-        maxSpeedKmh: row.max_speed_kmh,
-      }
-    })
+  const chartRecords = bodyResult.rows.map((row) => {
+    const heightCm =
+      row.height_cm != null ? roundBodyMetric(row.height_cm) : null
+    const weightKg = roundBodyMetric(row.weight_kg) ?? Number(row.weight_kg)
+    const speed =
+      row.max_speed_kmh != null && Number.isFinite(Number(row.max_speed_kmh))
+        ? Number(Number(row.max_speed_kmh).toFixed(1))
+        : null
+    return {
+      date: String(row.recorded_at).slice(0, 10),
+      weightKg,
+      heightCm,
+      bmi: calculateMemberBmi(heightCm, weightKg),
+      maxSpeedKmh: speed,
+    }
+  })
 
   const today = chartRecords.find((row) => row.date === lessonDate) ?? null
   const latest = chartRecords[chartRecords.length - 1] ?? null
 
   let remainingSessions: number | null = null
 
-  // 활성 수업권 합산을 우선 (members.remaining_sessions 미동기화 대비)
   const resolvePackageSum = (
     rows: Array<{ remaining_sessions: number | null }> | null | undefined,
   ) => {
@@ -986,6 +1059,7 @@ export async function getLessonCompletionMemberInsight(
       memberResult.data?.height_cm != null
         ? roundBodyMetric(memberResult.data.height_cm as number | string)
         : null,
+    error: bodyResult.error,
   }
 }
 
