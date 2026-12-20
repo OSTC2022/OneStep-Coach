@@ -5,11 +5,9 @@ import { Loader2, Send } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   buildTodaySummary,
-  formatTodaySummaryLine,
   toNutritionCoachApiProfile,
   type NutritionChatProfile,
   type NutritionTodayItem,
-  type NutritionTodaySummary,
 } from '@/lib/nutrition-chat'
 
 type ChatBubble = {
@@ -46,6 +44,56 @@ function welcomeMessage(): ChatBubble {
   }
 }
 
+function gaugePercent(current: number, target: number) {
+  if (!Number.isFinite(current) || !Number.isFinite(target) || target <= 0) return 0
+  return Math.max(0, Math.min(100, (current / target) * 100))
+}
+
+function IntakeGauge({
+  label,
+  currentLabel,
+  targetLabel,
+  remainLabel,
+  percent,
+  tone,
+  badge,
+  animate,
+}: {
+  label: string
+  currentLabel: string
+  targetLabel: string
+  remainLabel: string
+  percent: number
+  tone: 'lime' | 'orange' | 'red'
+  badge?: string
+  animate: boolean
+}) {
+  const barClass =
+    tone === 'red' ? 'bg-red-500' : tone === 'orange' ? 'bg-orange-400' : 'bg-[#a3e635]'
+  const textClass =
+    tone === 'red' ? 'text-red-400' : tone === 'orange' ? 'text-orange-300' : 'text-[#d9f99d]'
+
+  return (
+    <div className="min-w-0 rounded-lg border border-white/10 bg-black/25 px-2.5 py-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-[11px] font-medium text-muted-foreground">{label}</p>
+        {badge ? <span className={cn('text-[10px] font-semibold', textClass)}>{badge}</span> : null}
+      </div>
+      <p className={cn('mt-0.5 text-xs font-semibold tabular-nums sm:text-sm', textClass)}>
+        {currentLabel}
+        <span className="font-medium text-muted-foreground"> / {targetLabel}</span>
+      </p>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
+        <div
+          className={cn('h-full rounded-full transition-all duration-500', barClass)}
+          style={{ width: `${animate ? percent : 0}%` }}
+        />
+      </div>
+      <p className="mt-1 text-[10px] text-muted-foreground">{remainLabel}</p>
+    </div>
+  )
+}
+
 function summaryQuery(memberId: string | null | undefined, profile: NutritionChatProfile) {
   const apiProfile = toNutritionCoachApiProfile(profile)
   const params = new URLSearchParams({
@@ -76,9 +124,9 @@ export function NutritionCoachChat({
   const [pending, setPending] = useState(false)
   const [ready, setReady] = useState(false)
   const [todayItems, setTodayItems] = useState<NutritionTodayItem[]>([])
-  const [todaySummary, setTodaySummary] = useState<NutritionTodaySummary | null>(null)
   const [itemsOpen, setItemsOpen] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [barsReady, setBarsReady] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const apiProfile = useMemo(() => toNutritionCoachApiProfile(profile), [profile])
   const summaryKey = summaryQuery(memberId, profile)
@@ -112,28 +160,34 @@ export function NutritionCoachChat({
   }, [messages, pending])
 
   useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setBarsReady(true))
+    return () => window.cancelAnimationFrame(frame)
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
     void fetch(`/api/nutrition-chat?${summaryKey}`)
       .then((response) => response.json().catch(() => null))
-      .then((payload: { todaySummary?: NutritionTodaySummary; todayItems?: NutritionTodayItem[] } | null) => {
-        if (cancelled || !payload?.todaySummary) return
-        setTodayItems(Array.isArray(payload.todayItems) ? payload.todayItems : [])
-        setTodaySummary(payload.todaySummary)
+      .then((payload: { todayItems?: NutritionTodayItem[] } | null) => {
+        if (cancelled) return
+        setTodayItems(Array.isArray(payload?.todayItems) ? payload.todayItems : [])
       })
       .catch(() => {
-        if (!cancelled) {
-          setTodayItems([])
-          setTodaySummary(buildTodaySummary(apiProfile, []))
-        }
+        if (!cancelled) setTodayItems([])
       })
     return () => {
       cancelled = true
     }
-  }, [summaryKey, apiProfile])
+  }, [summaryKey])
 
-  const liveSummary = todaySummary
-    ? buildTodaySummary(apiProfile, todayItems)
-    : buildTodaySummary(apiProfile, todayItems)
+  const liveSummary = buildTodaySummary(apiProfile, todayItems)
+  const calorieRatio = liveSummary.targetKcal > 0 ? liveSummary.consumedKcal / liveSummary.targetKcal : 0
+  const carbRatio =
+    liveSummary.targetCarbMax > 0 ? liveSummary.consumedCarbG / liveSummary.targetCarbMax : 0
+  const proteinMet = liveSummary.consumedProteinG >= liveSummary.targetProteinMin
+  const calorieTone = calorieRatio > 1 ? 'red' : calorieRatio >= 0.85 ? 'orange' : 'lime'
+  const carbTone = carbRatio > 1 ? 'red' : carbRatio >= 0.85 ? 'orange' : 'lime'
+  const proteinTone = proteinMet ? 'lime' : 'orange'
 
   async function sendMessage(text: string) {
     const content = text.trim()
@@ -167,10 +221,8 @@ export function NutritionCoachChat({
       })
       const payload = (await response.json().catch(() => null)) as {
         reply?: string
-        todaySummary?: NutritionTodaySummary
         todayItems?: NutritionTodayItem[]
       } | null
-      if (payload?.todaySummary) setTodaySummary(payload.todaySummary)
       if (Array.isArray(payload?.todayItems)) setTodayItems(payload.todayItems)
       const reply =
         payload?.reply?.trim() ||
@@ -207,11 +259,9 @@ export function NutritionCoachChat({
         }),
       })
       const payload = (await response.json().catch(() => null)) as {
-        todaySummary?: NutritionTodaySummary
         todayItems?: NutritionTodayItem[]
         error?: string
       } | null
-      if (payload?.todaySummary) setTodaySummary(payload.todaySummary)
       if (Array.isArray(payload?.todayItems)) setTodayItems(payload.todayItems)
     } finally {
       setDeletingId(null)
@@ -256,10 +306,8 @@ export function NutritionCoachChat({
       </div>
 
       <div className="mt-3 rounded-lg border border-[#a3e635]/20 bg-[#a3e635]/5 px-3 py-2">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <p className="min-w-0 text-[11px] leading-relaxed text-foreground sm:text-xs">
-            {formatTodaySummaryLine(liveSummary)}
-          </p>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-[11px] font-medium text-foreground">오늘 섭취</p>
           <button
             type="button"
             onClick={() => setItemsOpen((open) => !open)}
@@ -268,6 +316,50 @@ export function NutritionCoachChat({
           >
             오늘 식단 {liveSummary.itemCount}건 {itemsOpen ? '▴' : '▾'}
           </button>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+          <IntakeGauge
+            label="칼로리"
+            currentLabel={liveSummary.consumedKcal.toLocaleString('ko-KR')}
+            targetLabel={`${liveSummary.targetKcal.toLocaleString('ko-KR')} kcal`}
+            remainLabel={
+              liveSummary.remainKcal >= 0
+                ? `${liveSummary.remainKcal.toLocaleString('ko-KR')}kcal 남음`
+                : `${Math.abs(liveSummary.remainKcal).toLocaleString('ko-KR')}kcal 초과`
+            }
+            percent={gaugePercent(liveSummary.consumedKcal, liveSummary.targetKcal)}
+            tone={calorieTone}
+            badge={calorieRatio > 1 ? '초과' : undefined}
+            animate={barsReady}
+          />
+          <IntakeGauge
+            label="탄수화물"
+            currentLabel={`${liveSummary.consumedCarbG}`}
+            targetLabel={`${liveSummary.targetCarbMax}g`}
+            remainLabel={
+              liveSummary.consumedCarbG > liveSummary.targetCarbMax
+                ? `${Math.round((liveSummary.consumedCarbG - liveSummary.targetCarbMax) * 10) / 10}g 초과`
+                : `${liveSummary.remainCarbMax}g 남음`
+            }
+            percent={gaugePercent(liveSummary.consumedCarbG, liveSummary.targetCarbMax)}
+            tone={carbTone}
+            badge={carbRatio > 1 ? '초과' : undefined}
+            animate={barsReady}
+          />
+          <IntakeGauge
+            label="단백질"
+            currentLabel={`${liveSummary.consumedProteinG}`}
+            targetLabel={`${liveSummary.targetProteinMin}g`}
+            remainLabel={
+              proteinMet
+                ? '최소 목표 달성'
+                : `${liveSummary.remainProteinMin}g 남음`
+            }
+            percent={gaugePercent(liveSummary.consumedProteinG, liveSummary.targetProteinMin)}
+            tone={proteinTone}
+            badge={proteinMet ? '달성' : undefined}
+            animate={barsReady}
+          />
         </div>
         {itemsOpen ? (
           <ul className="mt-2 space-y-1.5">
