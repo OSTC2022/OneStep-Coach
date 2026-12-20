@@ -141,7 +141,7 @@ async function callGemini(
         })),
         generationConfig: {
           temperature: 0.5,
-          maxOutputTokens: 1200,
+          maxOutputTokens: 1800,
         },
       }),
     })
@@ -176,7 +176,7 @@ async function callGroq(
       body: JSON.stringify({
         model: GROQ_MODEL,
         temperature: 0.5,
-        max_tokens: 1200,
+        max_tokens: 1800,
         messages: [
           { role: 'system', content: systemPrompt },
           ...messages.map((message) => ({ role: message.role, content: message.content })),

@@ -114,6 +114,24 @@ export const NUTRITION_MEMORY_MARKER = '---MEMORY_JSON---'
 export const NUTRITION_LOG_PATTERN = /<!--NUTRITION_LOG:([\s\S]*?)-->/g
 export const NUTRITION_LOG_UPDATE_PATTERN = /<!--NUTRITION_LOG_UPDATE:([\s\S]*?)-->/g
 
+/**
+ * 응답 본문에서 숨김 태그를 제거하는 패턴 목록 (순서대로 적용).
+ * 1) 완성된 태그 (여는 주석 뒤 공백 허용)
+ * 2) 응답이 중간에 끊겨 닫는 `-->`가 없는 미완성 태그 — 응답 끝까지 전부 제거
+ * 3) `<!--` 없이 본문에 섞여 나온 `NUTRITION_LOG:` / `NUTRITION_LOG_UPDATE:` (완성·미완성 모두)
+ * 4) 태그 이름이 잘린 흔적이나 닫히지 않은 HTML 주석 조각
+ */
+const NUTRITION_HIDDEN_TAG_PATTERNS: RegExp[] = [
+  /<!--\s*NUTRITION_LOG_UPDATE\s*:[\s\S]*?-->/gi,
+  /<!--\s*NUTRITION_LOG\s*:[\s\S]*?-->/gi,
+  /<!--\s*NUTRITION_LOG_UPDATE\s*:[\s\S]*$/i,
+  /<!--\s*NUTRITION_LOG\s*:[\s\S]*$/i,
+  /<!--\s*NUTRITION[A-Z_]*[\s\S]*$/i,
+  /(?<![A-Za-z0-9_])NUTRITION_LOG(?:_UPDATE)?\s*:[\s\S]*?(?:-->|$)/gi,
+  /<!--(?![\s\S]*?-->)[\s\S]*$/,
+  /<!-?\s*$/,
+]
+
 const FOOD_HINTS: Array<{ pattern: RegExp; name: string; carb: number; protein: number; fat: number; kcal: number }> = [
   { pattern: /햇반|밥\s*1|공기|쌀밥/, name: '밥 1공기', carb: 68, protein: 5, fat: 1, kcal: 300 },
   { pattern: /바나나/, name: '바나나 1개', carb: 25, protein: 1, fat: 0, kcal: 100 },
@@ -314,6 +332,11 @@ export function cleanNutritionCoachReply(text: string, previousReplies: string[]
     .replace(new RegExp(NUTRITION_LOG_UPDATE_PATTERN.source, 'g'), '')
     .replace(new RegExp(NUTRITION_LOG_PATTERN.source, 'g'), '')
     .replace(new RegExp(`${NUTRITION_MEMORY_MARKER}[\\s\\S]*$`), '')
+  // 잘린 태그·닫히지 않은 주석 조각까지 정리한다. (예: `<!--NUTRITION_LOG:[{"name":"닭가슴살 2개", ...`)
+  NUTRITION_HIDDEN_TAG_PATTERNS.forEach((pattern) => {
+    cleaned = cleaned.replace(pattern, '')
+  })
+  cleaned = cleaned
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\[\s*(?:거리|훈련유형|평균심박|7일\s*누적|훈련\s*유형)[^\]]*\]\s*(?:을|를)?\s*(?:보니|기준으로)?\s*/g, '')
     .replace(/^\s*현재\s*남은\s*목표량은[^\n]*(?:\n|$)/gm, '')
