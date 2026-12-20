@@ -3,7 +3,10 @@
 import { revalidatePath } from 'next/cache'
 import { requireRole } from '@/lib/actions/auth'
 import { updateLesson } from '@/lib/actions/lessons'
-import { scheduleGoogleLessonDeletes } from '@/lib/google-calendar/push-scheduler'
+import {
+  loadGoogleDeleteSnapshots,
+  scheduleGoogleLessonDeletes,
+} from '@/lib/google-calendar/push-scheduler'
 import {
   LESSON_TITLE_CONTENT_PREFIX,
   resolveLessonTitle,
@@ -113,6 +116,7 @@ async function purgeDuplicateSlotLessonsAfterLink(
 
   if (deleteIds.length === 0) return []
 
+  const googleDeleteSnapshots = await loadGoogleDeleteSnapshots(supabase, deleteIds)
   const { error: deleteError } = await supabase
     .from('lessons')
     .delete()
@@ -123,7 +127,7 @@ async function purgeDuplicateSlotLessonsAfterLink(
     return []
   }
 
-  scheduleGoogleLessonDeletes(deleteIds)
+  await scheduleGoogleLessonDeletes(googleDeleteSnapshots)
   return deleteIds
 }
 

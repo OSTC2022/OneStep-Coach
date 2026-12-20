@@ -10,11 +10,16 @@ import {
   findGoogleEventsByLessonId,
   getGoogleCalendarEvent,
   insertGoogleCalendarEvent,
+  isGoogleCalendarDeleteAlreadyGone,
   moveGoogleCalendarEvent,
   updateGoogleCalendarEvent,
   withGoogleAccessToken,
 } from '@/lib/google-calendar/client'
-import { GoogleCalendarApiError } from '@/lib/google-calendar/errors'
+import {
+  findGoogleCalendarEventLink,
+  saveGoogleCalendarEventLink,
+} from '@/lib/google-calendar/event-links'
+import { APP_DELETE_TOMBSTONE_PREFIX } from '@/lib/google-calendar/deleted-events'
 import { lessonToGoogleEventBody } from '@/lib/google-calendar/lesson-push-mapper'
 import {
   googleEventUpdatedAt,
@@ -78,6 +83,8 @@ export type GoogleLessonDeleteSnapshot = {
   google_account_id: string | null
   event_type?: string | null
   session_deducted?: boolean
+  lesson_date?: string | null
+  recurring_master_id?: string | null
 }
 
 const pushInFlight = new Map<string, Promise<void>>()
@@ -180,12 +187,7 @@ async function moveLessonEventToCalendar(
     try {
       await deleteGoogleCalendarEvent(accessToken, sourceCalendarId, eventId)
     } catch (deleteError) {
-      if (
-        !(
-          deleteError instanceof GoogleCalendarApiError &&
-          deleteError.status === 404
-        )
-      ) {
+      if (!isGoogleCalendarDeleteAlreadyGone(deleteError)) {
         console.warn(
           '[google-calendar] stale calendar event delete failed:',
           deleteError,
@@ -301,7 +303,7 @@ async function resolveLinkedGoogleEvent(
         )
         return { eventId: lesson.google_event_id, calendarId }
       } catch (error) {
-        if (error instanceof GoogleCalendarApiError && error.status === 404) {
+        if (isGoogleCalendarDeleteAlreadyGone(error)) {
           continue
         }
         throw error
@@ -336,10 +338,10 @@ async function removeDuplicateGoogleEvents(
   )
   for (const event of matches) {
     if (!event.id || event.id === keepEventId) continue
-    try {
-      await deleteGoogleCalendarEvent(accessToken, calendarId, event.id)
+      try {
+        await deleteGoogleCalendarEvent(accessToken, calendarId, event.id)
     } catch (error) {
-      if (error instanceof GoogleCalendarApiError && error.status === 404) {
+      if (isGoogleCalendarDeleteAlreadyGone(error)) {
         continue
       }
       console.warn('[google-calendar] duplicate cleanup failed', event.id, error)
@@ -392,7 +394,21 @@ async function pushLessonToGoogleInternal(lessonId: string): Promise<void> {
 
   const googleAccountId = row.connected_email ?? 'default'
 
+  const occurrenceDate = lesson.lesson_date
+  const existingLink = occurrenceDate
+    ? await findGoogleCalendarEventLink(lesson.id, occurrenceDate)
+    : null
+
   await withGoogleAccessToken(row.refresh_token, async (accessToken) => {
+    const latest = await loadLessonForPush(lessonId)
+    if (latest?.google_event_id) {
+      lesson.google_event_id = latest.google_event_id
+      lesson.google_calendar_id = latest.google_calendar_id
+    } else if (existingLink) {
+      lesson.google_event_id = existingLink.googleEventId
+      lesson.google_calendar_id = existingLink.googleCalendarId
+    }
+
     const linked = await resolveLinkedGoogleEvent(
       accessToken,
       row,
@@ -447,6 +463,33 @@ async function pushLessonToGoogleInternal(lessonId: string): Promise<void> {
     }
 
     if (!googleEventId) return
+
+    if (occurrenceDate) {
+      const linkResult = await saveGoogleCalendarEventLink({
+        lessonId: lesson.id,
+        occurrenceDate,
+        googleEventId,
+        googleCalendarId,
+      })
+      if (linkResult === 'duplicate') {
+        const kept = await findGoogleCalendarEventLink(lesson.id, occurrenceDate)
+        if (kept?.googleEventId && kept.googleEventId !== googleEventId) {
+          try {
+            await deleteGoogleCalendarEvent(
+              accessToken,
+              googleCalendarId,
+              googleEventId,
+            )
+          } catch (error) {
+            if (!isGoogleCalendarDeleteAlreadyGone(error)) {
+              console.warn('[google-calendar] duplicate event cleanup failed', googleEventId, error)
+            }
+          }
+          googleEventId = kept.googleEventId
+          googleCalendarId = kept.googleCalendarId
+        }
+      }
+    }
 
     await persistGoogleLink(lessonId, {
       google_event_id: googleEventId,
@@ -522,7 +565,7 @@ async function queueGoogleDeleteRetry(
       google_event_id: snapshot.google_event_id,
       google_calendar_id: snapshot.google_calendar_id,
       google_account_id: snapshot.google_account_id ?? null,
-      last_error: errorMessage.slice(0, 300),
+      last_error: `${APP_DELETE_TOMBSTONE_PREFIX}${snapshot.id}|${errorMessage}`.slice(0, 300),
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'google_calendar_id,google_event_id' },
@@ -535,9 +578,31 @@ async function queueGoogleDeleteRetry(
 async function clearGoogleDeleteRetry(snapshot: GoogleLessonDeleteSnapshot) {
   if (!snapshot.google_event_id || !snapshot.google_calendar_id) return
   const supabase = createServiceRoleClient()
+  const tombstone = await supabase
+    .from('google_deleted_events')
+    .select('id')
+    .eq('google_event_id', snapshot.google_event_id)
+    .limit(1)
+    .maybeSingle()
+
+  if (!tombstone.error && tombstone.data?.id) {
+    const { error } = await supabase
+      .from('google_calendar_push_deletes')
+      .delete()
+      .eq('google_calendar_id', snapshot.google_calendar_id)
+      .eq('google_event_id', snapshot.google_event_id)
+    if (error && !error.message.includes('google_calendar_push_deletes')) {
+      console.warn('[google-calendar] delete retry clear failed:', error.message)
+    }
+    return
+  }
+
   const { error } = await supabase
     .from('google_calendar_push_deletes')
-    .delete()
+    .update({
+      last_error: `${APP_DELETE_TOMBSTONE_PREFIX}${snapshot.id}`,
+      updated_at: new Date().toISOString(),
+    })
     .eq('google_calendar_id', snapshot.google_calendar_id)
     .eq('google_event_id', snapshot.google_event_id)
   if (error && !error.message.includes('google_calendar_push_deletes')) {
@@ -545,31 +610,58 @@ async function clearGoogleDeleteRetry(snapshot: GoogleLessonDeleteSnapshot) {
   }
 }
 
+async function resolveSnapshotGoogleEvents(
+  accessToken: string,
+  row: GoogleCalendarSyncRow,
+  snapshot: GoogleLessonDeleteSnapshot,
+): Promise<Array<{ calendarId: string; eventId: string }>> {
+  const found: Array<{ calendarId: string; eventId: string }> = []
+  if (snapshot.google_event_id && snapshot.google_calendar_id) {
+    found.push({
+      calendarId: snapshot.google_calendar_id,
+      eventId: snapshot.google_event_id,
+    })
+  }
+
+  const calendarIds = [
+    snapshot.google_calendar_id,
+    row.calendar_id,
+    row.calendar_id_2,
+  ].filter((id, index, all): id is string => Boolean(id) && all.indexOf(id) === index)
+
+  for (const calendarId of calendarIds) {
+    const matches = await findGoogleEventsByLessonId(accessToken, calendarId, snapshot.id)
+    for (const event of matches) {
+      if (!event.id) continue
+      if (found.some((item) => item.calendarId === calendarId && item.eventId === event.id)) {
+        continue
+      }
+      found.push({ calendarId, eventId: event.id })
+    }
+  }
+  return found
+}
+
 export async function deleteLessonFromGoogleSnapshot(
   snapshot: GoogleLessonDeleteSnapshot,
 ): Promise<void> {
   if (snapshot.session_deducted) return
-  if (!snapshot.google_event_id || !snapshot.google_calendar_id) return
 
   const row = await getGoogleCalendarSyncRow()
   if (!row?.sync_enabled || !row.refresh_token) return
 
   try {
     await withGoogleAccessToken(row.refresh_token, async (accessToken) => {
-      try {
-        await deleteGoogleCalendarEvent(
-          accessToken,
-          snapshot.google_calendar_id!,
-          snapshot.google_event_id!,
-        )
-      } catch (error) {
-        if (error instanceof GoogleCalendarApiError && error.status === 404) {
-          return
-        }
-        throw error
+      const targets = await resolveSnapshotGoogleEvents(accessToken, row, snapshot)
+      for (const target of targets) {
+        await deleteGoogleCalendarEvent(accessToken, target.calendarId, target.eventId)
+        await clearGoogleDeleteRetry({
+          ...snapshot,
+          google_event_id: target.eventId,
+          google_calendar_id: target.calendarId,
+        })
       }
     })
-    await clearGoogleDeleteRetry(snapshot)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     await queueGoogleDeleteRetry(snapshot, message)

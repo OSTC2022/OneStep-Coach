@@ -841,7 +841,7 @@ async function ensureWatchForCalendar(
   watch: WatchChannelFields,
 ): Promise<{ watch_channel_id: string; watch_resource_id: string | null; watch_expiration: string }> {
   const expiresAt = watch.expiration ? Date.parse(watch.expiration) : 0
-  const renewBeforeMs = 48 * 60 * 60 * 1000
+  const renewBeforeMs = 24 * 60 * 60 * 1000
   if (watch.channelId && watch.resourceId && expiresAt - Date.now() > renewBeforeMs) {
     return {
       watch_channel_id: watch.channelId,
@@ -886,57 +886,75 @@ export async function ensureGoogleCalendarWatch(): Promise<void> {
     const currentRow = row!
 
     const mappingWatches = await loadGoogleCalendarWatchRecords()
-    const primaryMapping = mappingWatches.find((item) => item.calendarId === currentRow.calendar_id)
-    const primaryWatch = await ensureWatchForCalendar(
-      accessToken,
-      currentRow.calendar_id!,
-      {
-        channelId: primaryMapping?.channelId ?? currentRow.watch_channel_id,
-        resourceId: primaryMapping?.resourceId ?? currentRow.watch_resource_id,
-        expiration: primaryMapping?.expiration ?? currentRow.watch_expiration,
-      },
-    )
+    const patch: Partial<GoogleCalendarSyncRow> = {}
+    let renewError: unknown = null
 
-    const patch: Partial<GoogleCalendarSyncRow> = {
-      watch_channel_id: primaryWatch.watch_channel_id,
-      watch_resource_id: primaryWatch.watch_resource_id,
-      watch_expiration: primaryWatch.watch_expiration,
-    }
-
-    await saveGoogleCalendarWatchRecord({
-      calendarId: currentRow.calendar_id!,
-      calendarName: currentRow.calendar_name ?? '수업',
-      channelId: primaryWatch.watch_channel_id,
-      resourceId: primaryWatch.watch_resource_id,
-      expiration: primaryWatch.watch_expiration,
-      token: getGoogleCalendarWebhookSecret(),
-    })
-
-    if (currentRow.calendar_id_2) {
-      const secondaryMapping = mappingWatches.find((item) => item.calendarId === currentRow.calendar_id_2)
-      const secondaryWatch = await ensureWatchForCalendar(
+    try {
+      const primaryMapping = mappingWatches.find((item) => item.calendarId === currentRow.calendar_id)
+      const primaryWatch = await ensureWatchForCalendar(
         accessToken,
-        currentRow.calendar_id_2,
+        currentRow.calendar_id!,
         {
-          channelId: secondaryMapping?.channelId ?? currentRow.watch_channel_id_2,
-          resourceId: secondaryMapping?.resourceId ?? currentRow.watch_resource_id_2,
-          expiration: secondaryMapping?.expiration ?? currentRow.watch_expiration_2,
+          channelId: primaryMapping?.channelId ?? currentRow.watch_channel_id,
+          resourceId: primaryMapping?.resourceId ?? currentRow.watch_resource_id,
+          expiration: primaryMapping?.expiration ?? currentRow.watch_expiration,
         },
       )
-      patch.watch_channel_id_2 = secondaryWatch.watch_channel_id
-      patch.watch_resource_id_2 = secondaryWatch.watch_resource_id
-      patch.watch_expiration_2 = secondaryWatch.watch_expiration
+      patch.watch_channel_id = primaryWatch.watch_channel_id
+      patch.watch_resource_id = primaryWatch.watch_resource_id
+      patch.watch_expiration = primaryWatch.watch_expiration
       await saveGoogleCalendarWatchRecord({
-        calendarId: currentRow.calendar_id_2,
-        calendarName: currentRow.calendar_name_2 ?? '수업2',
-        channelId: secondaryWatch.watch_channel_id,
-        resourceId: secondaryWatch.watch_resource_id,
-        expiration: secondaryWatch.watch_expiration,
+        calendarId: currentRow.calendar_id!,
+        calendarName: currentRow.calendar_name ?? '수업',
+        channelId: primaryWatch.watch_channel_id,
+        resourceId: primaryWatch.watch_resource_id,
+        expiration: primaryWatch.watch_expiration,
         token: getGoogleCalendarWebhookSecret(),
       })
+    } catch (error) {
+      renewError = error
+      console.error(
+        '[google-calendar] primary watch renew failed:',
+        error instanceof Error ? error.message : error,
+      )
     }
 
-    await upsertGoogleCalendarSyncRow(patch)
+    if (currentRow.calendar_id_2) {
+      try {
+        const secondaryMapping = mappingWatches.find((item) => item.calendarId === currentRow.calendar_id_2)
+        const secondaryWatch = await ensureWatchForCalendar(
+          accessToken,
+          currentRow.calendar_id_2,
+          {
+            channelId: secondaryMapping?.channelId ?? currentRow.watch_channel_id_2,
+            resourceId: secondaryMapping?.resourceId ?? currentRow.watch_resource_id_2,
+            expiration: secondaryMapping?.expiration ?? currentRow.watch_expiration_2,
+          },
+        )
+        patch.watch_channel_id_2 = secondaryWatch.watch_channel_id
+        patch.watch_resource_id_2 = secondaryWatch.watch_resource_id
+        patch.watch_expiration_2 = secondaryWatch.watch_expiration
+        await saveGoogleCalendarWatchRecord({
+          calendarId: currentRow.calendar_id_2,
+          calendarName: currentRow.calendar_name_2 ?? '수업2',
+          channelId: secondaryWatch.watch_channel_id,
+          resourceId: secondaryWatch.watch_resource_id,
+          expiration: secondaryWatch.watch_expiration,
+          token: getGoogleCalendarWebhookSecret(),
+        })
+      } catch (error) {
+        renewError = renewError ?? error
+        console.error(
+          '[google-calendar] secondary watch renew failed:',
+          error instanceof Error ? error.message : error,
+        )
+      }
+    }
+
+    if (Object.keys(patch).length) {
+      await upsertGoogleCalendarSyncRow(patch)
+    }
+    if (renewError) throw renewError
   })
 }
 

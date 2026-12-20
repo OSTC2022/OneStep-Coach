@@ -18,6 +18,8 @@ import { parseGoogleOriginalStartIso } from '@/lib/calendar-recurrence/google-sy
 import type { LessonSeriesScope } from '@/lib/actions/lessons'
 import { requireRole } from '@/lib/actions/auth'
 import {
+  loadGoogleDeleteSnapshots,
+  recordGoogleOccurrenceDeletion,
   scheduleGoogleLessonDeletes,
   scheduleGoogleLessonPush,
   touchAppModifiedAt,
@@ -45,7 +47,7 @@ async function deleteStoredOccurrenceRows(
   supabase: ReturnType<typeof createServiceRoleClient>,
   master: RecurrenceCapableLesson,
   occurrenceDate: string,
-): Promise<string[]> {
+): Promise<{ ids: string[]; snapshots: Awaited<ReturnType<typeof loadGoogleDeleteSnapshots>> }> {
   const deleteIds = new Set<string>()
 
   const { data: exceptionRows } = await supabase
@@ -89,8 +91,9 @@ async function deleteStoredOccurrenceRows(
   deleteIds.delete(master.id)
 
   const ids = [...deleteIds]
+  const snapshots = ids.length ? await loadGoogleDeleteSnapshots(supabase, ids) : []
   if (ids.length) await bulkDeleteByIds(supabase, ids)
-  return ids
+  return { ids, snapshots }
 }
 
 function revalidateCalendarPaths() {
@@ -165,26 +168,33 @@ export async function deleteRecurringMasterSeries(
     }
 
     const idList = [...ids]
+    const googleDeleteSnapshots = await loadGoogleDeleteSnapshots(supabase, idList)
     const { error: deleteError } = await supabase.from('lessons').delete().in('id', idList)
     if (deleteError) return { error: deleteError.message }
-    scheduleGoogleLessonDeletes([
-      {
-        id: row.id,
-        google_event_id: (row as { google_event_id?: string | null }).google_event_id ?? null,
-        google_calendar_id:
-          (row as { google_calendar_id?: string | null }).google_calendar_id ?? null,
-        google_account_id:
-          (row as { google_account_id?: string | null }).google_account_id ?? null,
-        event_type: row.event_type,
-        session_deducted: (row as { session_deducted?: boolean }).session_deducted,
-      },
-    ])
+    await scheduleGoogleLessonDeletes(
+      googleDeleteSnapshots.length
+        ? googleDeleteSnapshots
+        : [
+            {
+              id: row.id,
+              google_event_id: (row as { google_event_id?: string | null }).google_event_id ?? null,
+              google_calendar_id:
+                (row as { google_calendar_id?: string | null }).google_calendar_id ?? null,
+              google_account_id:
+                (row as { google_account_id?: string | null }).google_account_id ?? null,
+              event_type: row.event_type,
+              session_deducted: (row as { session_deducted?: boolean }).session_deducted,
+            },
+          ],
+    )
     revalidateCalendarPaths()
     return { deletedIds: idList }
   }
 
   if (scope === 'single') {
-    const storedDeleteIds = await deleteStoredOccurrenceRows(supabase, row, occurrenceDate)
+    const storedOccurrences = await deleteStoredOccurrenceRows(supabase, row, occurrenceDate)
+    const storedDeleteIds = storedOccurrences.ids
+    const occurrenceSnapshots = storedOccurrences.snapshots
     deletedIds.push(...storedDeleteIds)
 
     // EXDATE만 넣고 RRULE이 없으면 확장이 pattern을 못 읽어 예외일이 무시될 수 있음
@@ -218,7 +228,14 @@ export async function deleteRecurringMasterSeries(
       return { error: exdateError.message }
     }
 
-    scheduleGoogleLessonPush(masterId)
+    await recordGoogleOccurrenceDeletion({
+      masterId,
+      occurrenceDate,
+    })
+    if (occurrenceSnapshots.length) {
+      await scheduleGoogleLessonDeletes(occurrenceSnapshots)
+    }
+    await scheduleGoogleLessonPush(masterId)
 
     revalidateCalendarPaths()
     return {
@@ -251,7 +268,7 @@ export async function deleteRecurringMasterSeries(
 
   if (truncateError) return { error: truncateError.message }
 
-  scheduleGoogleLessonPush(masterId)
+  await scheduleGoogleLessonPush(masterId)
 
   deletedIds.push(buildVirtualLessonId(masterId, occurrenceDate))
 
@@ -263,8 +280,10 @@ export async function deleteRecurringMasterSeries(
 
   if (futureExceptions?.length) {
     const ids = futureExceptions.map((item) => item.id)
+    const futureSnapshots = await loadGoogleDeleteSnapshots(supabase, ids)
     await bulkDeleteByIds(supabase, ids)
     deletedIds.push(...ids)
+    await scheduleGoogleLessonDeletes(futureSnapshots)
   }
 
   if (row.recurrence_group_id) {
@@ -279,8 +298,10 @@ export async function deleteRecurringMasterSeries(
       .map((item) => item.id)
       .filter((id) => id !== masterId)
     if (groupIds.length) {
+      const groupSnapshots = await loadGoogleDeleteSnapshots(supabase, groupIds)
       await bulkDeleteByIds(supabase, groupIds)
       deletedIds.push(...groupIds)
+      await scheduleGoogleLessonDeletes(groupSnapshots)
     }
   }
 
@@ -300,8 +321,10 @@ export async function deleteRecurringMasterSeries(
       slotDeleteIds.push(slotRow.id)
     }
     if (slotDeleteIds.length) {
+      const slotSnapshots = await loadGoogleDeleteSnapshots(supabase, slotDeleteIds)
       await bulkDeleteByIds(supabase, slotDeleteIds)
       deletedIds.push(...slotDeleteIds)
+      await scheduleGoogleLessonDeletes(slotSnapshots)
     }
   }
 

@@ -53,6 +53,7 @@ import {
 import {
   scheduleGoogleLessonPush,
   scheduleGoogleLessonDeletes,
+  loadGoogleDeleteSnapshots,
   touchAppModifiedAt,
 } from '@/lib/google-calendar/push-scheduler'
 import {
@@ -1075,7 +1076,7 @@ export async function createLesson(formData: LessonFormData): Promise<LessonMuta
     })()
   })
 
-  scheduleGoogleLessonPush(lesson.id)
+  await scheduleGoogleLessonPush(lesson.id)
   // 캘린더는 클라이언트 낙관적 갱신 — revalidate로 RSC 새로고침 유발하지 않음
   revalidateLessonDashboardPaths(lesson.member_id, { skipCalendar: true })
   return { data: lesson, warning }
@@ -1221,7 +1222,7 @@ async function createRecurringMasterLesson(
     }),
   )
 
-  scheduleGoogleLessonPush(lesson.id)
+  await scheduleGoogleLessonPush(lesson.id)
 
   if (!options.silent) {
     revalidateLessonDashboardPaths(lesson.member_id)
@@ -1486,7 +1487,7 @@ export async function createRecurringLessons(
     )
   }
 
-  scheduleGoogleLessonPush(savedLessons.map((lesson) => lesson.id))
+  await scheduleGoogleLessonPush(savedLessons.map((lesson) => lesson.id))
 
   if (!options.silent) {
     revalidateLessonDashboardPaths()
@@ -1746,7 +1747,7 @@ export async function updateLesson(id: string, updates: Partial<LessonFormData>)
     })()
   })
 
-  scheduleGoogleLessonPush(lesson.id)
+  await scheduleGoogleLessonPush(lesson.id)
   revalidateLessonDashboardPaths(lesson.member_id)
   return { data: lesson, warning }
 }
@@ -2193,7 +2194,7 @@ export async function updateLessonSeries(
 
   revalidateLessonDashboardPaths()
 
-  scheduleGoogleLessonPush(updatedLessons.map((lesson) => lesson.id))
+  await scheduleGoogleLessonPush(updatedLessons.map((lesson) => lesson.id))
 
   return { data: updatedLessons, warning }
 }
@@ -2268,12 +2269,7 @@ export async function deleteLessonsInSeries(
     return { error: '삭제할 수업을 찾을 수 없습니다.' }
   }
 
-  const { data: googleDeleteSnapshots } = await supabase
-    .from('lessons')
-    .select(
-      'id, google_event_id, google_calendar_id, google_account_id, event_type, session_deducted',
-    )
-    .in('id', uniqueTargetIds)
+  const googleDeleteSnapshots = await loadGoogleDeleteSnapshots(supabase, uniqueTargetIds)
 
   const deletedIds: string[] = []
   const chunkSize = 40
@@ -2304,8 +2300,8 @@ export async function deleteLessonsInSeries(
   revalidateLessonDashboardPaths()
 
   const deletedSet = new Set(uniqueDeletedIds)
-  scheduleGoogleLessonDeletes(
-    (googleDeleteSnapshots ?? []).filter((row) => deletedSet.has(row.id)),
+  await scheduleGoogleLessonDeletes(
+    googleDeleteSnapshots.filter((row) => deletedSet.has(row.id)),
   )
 
   return { deletedIds: uniqueDeletedIds }
@@ -2362,22 +2358,14 @@ export async function deleteLesson(id: string): Promise<{ error?: string }> {
   }
 
   const uniqueTargetIds = [...new Set(targetIds)]
+  const googleDeleteSnapshots = await loadGoogleDeleteSnapshots(supabase, uniqueTargetIds)
   const { error } = await supabase.from('lessons').delete().in('id', uniqueTargetIds)
   if (error) {
     console.error('Error deleting lesson:', error)
     return { error: mapLessonError(error.message) }
   }
 
-  scheduleGoogleLessonDeletes(
-    uniqueTargetIds.map((targetId) => ({
-      id: targetId,
-      google_event_id: targetId === lesson.id ? lesson.google_event_id : null,
-      google_calendar_id: targetId === lesson.id ? lesson.google_calendar_id : null,
-      google_account_id: targetId === lesson.id ? lesson.google_account_id : null,
-      event_type: targetId === lesson.id ? lesson.event_type : null,
-      session_deducted: targetId === lesson.id ? lesson.session_deducted : false,
-    })),
-  )
+  await scheduleGoogleLessonDeletes(googleDeleteSnapshots)
   revalidateLessonDashboardPaths(lesson.member_id)
   return {}
 }

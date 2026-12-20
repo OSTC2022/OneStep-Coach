@@ -28,6 +28,12 @@ import {
   shouldUpdateGoogleMirror,
 } from '@/lib/google-calendar/sync-mirror'
 import { GOOGLE_LESSON_ID_PROPERTY } from '@/lib/google-calendar/config'
+import {
+  googleEventLessonId,
+  isGoogleEventBlockedByAppDeletion,
+  loadGoogleAppDeletionIndex,
+  type GoogleAppDeletionIndex,
+} from '@/lib/google-calendar/deleted-events'
 import type { GoogleCalendarEvent, GoogleCalendarSyncResult } from '@/lib/google-calendar/types'
 
 export const MAX_EVENTS_PER_SYNC = 100
@@ -255,6 +261,13 @@ export async function enrichExistingMapFromGoogleLessonIds(
       .maybeSingle()
 
     if (error || !data?.id) continue
+    if (
+      data.event_type === 'recurring_master' &&
+      (Boolean(event.recurringEventId) ||
+        (data.google_event_id && data.google_event_id !== event.id))
+    ) {
+      continue
+    }
 
     existingMap.set(event.id, {
       id: data.id,
@@ -574,6 +587,14 @@ async function applyGoogleEventToExistingRow(
   },
 ): Promise<'updated' | 'skipped'> {
   if (existing.session_deducted) return 'skipped'
+  if (
+    existing.event_type === 'recurring_master' &&
+    (Boolean(event.recurringEventId) ||
+      (typeof fullPayload.event_type === 'string' &&
+        fullPayload.event_type !== 'recurring_master'))
+  ) {
+    return 'skipped'
+  }
 
   const mirrorOptions = {
     googleAccountId: options.googleAccountId,
@@ -748,6 +769,7 @@ export async function applyGoogleEventsBatch(
   const sorted = [...events].sort((a, b) => eventSortKey(a).localeCompare(eventSortKey(b)))
   const accountId = googleAccountId ?? 'default'
   const calId = calendarId ?? ''
+  const deletionIndex = await loadGoogleAppDeletionIndex()
 
   for (let offset = 0; offset < sorted.length; offset += APPLY_BATCH_SIZE) {
     const chunk = sorted.slice(offset, offset + APPLY_BATCH_SIZE)
@@ -759,6 +781,7 @@ export async function applyGoogleEventsBatch(
       calId,
       accountId,
       instructorId,
+      deletionIndex,
     )
     result.created += chunkResult.created
     result.updated += chunkResult.updated
@@ -889,6 +912,51 @@ async function loadLessonRowsForGoogleCancel(
     .in('id', unique)
   if (error) throw new Error(error.message)
   return data ?? []
+}
+
+async function lessonIdPointsToRecurringMaster(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  lessonId: string | null,
+): Promise<boolean> {
+  if (!lessonId) return false
+  const { data } = await supabase
+    .from('lessons')
+    .select('id, event_type')
+    .eq('id', lessonId)
+    .maybeSingle()
+  return data?.event_type === 'recurring_master'
+}
+
+async function deleteLessonRowsFromGoogle(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  rows: Array<{
+    id: string
+    session_deducted?: boolean | null
+    attendance_status?: string | null
+    event_status?: string | null
+    sync_origin?: string | null
+    event_type?: string | null
+    lesson_sessions?: Array<{ checked_in_at?: string | null }> | null
+  }>,
+  event: GoogleCalendarEvent,
+  options: { googleAccountId: string; googleCalendarId: string },
+): Promise<number> {
+  let removed = 0
+  const protectedRows = rows.filter(
+    (row) => row.event_type === 'recurring_master' || lessonHasProtectedAttendance(row),
+  )
+  if (protectedRows.length) {
+    removed += await cancelLessonRowsFromGoogle(supabase, protectedRows, event, options)
+  }
+
+  for (const row of rows) {
+    if (row.event_type === 'recurring_master') continue
+    if (lessonHasProtectedAttendance(row)) continue
+    const { error } = await supabase.from('lessons').delete().eq('id', row.id)
+    if (error) throw new Error(error.message)
+    removed += 1
+  }
+  return removed
 }
 
 async function cancelGoogleRecurringSeriesFromGoogle(
@@ -1054,6 +1122,34 @@ async function applyGoogleEventCancellation(
     options.googleCalendarId,
   )
 
+  const linkedLessonId = googleEventLessonId(event)
+  const protectsMaster =
+    !event.recurringEventId &&
+    (await lessonIdPointsToRecurringMaster(supabase, linkedLessonId))
+
+  if (protectsMaster) {
+    return 'skipped'
+  }
+
+  if (event.recurringEventId) {
+    if (existing && existing.event_type !== 'recurring_master') {
+      const rows = await loadLessonRowsForGoogleCancel(supabase, [existing.id])
+      const removed = await deleteLessonRowsFromGoogle(supabase, rows, event, options)
+      const excluded = await excludeCancelledGoogleOccurrence(
+        supabase,
+        event,
+        options.googleCalendarId,
+      )
+      return removed > 0 || excluded ? 'cancelled' : 'skipped'
+    }
+    const excluded = await excludeCancelledGoogleOccurrence(
+      supabase,
+      event,
+      options.googleCalendarId,
+    )
+    return excluded ? 'cancelled' : 'skipped'
+  }
+
   const seriesMasterId =
     existing?.event_type === 'recurring_master'
       ? existing.google_event_id ?? event.id
@@ -1074,16 +1170,10 @@ async function applyGoogleEventCancellation(
   }
 
   if (existing) {
+    if (existing.event_type === 'recurring_master') return 'skipped'
     const rows = await loadLessonRowsForGoogleCancel(supabase, [existing.id])
-    const cancelled = await cancelLessonRowsFromGoogle(supabase, rows, event, options)
-    const excluded = event.recurringEventId
-      ? await excludeCancelledGoogleOccurrence(
-          supabase,
-          event,
-          options.googleCalendarId,
-        )
-      : false
-    return cancelled > 0 || excluded ? 'cancelled' : 'skipped'
+    const removed = await deleteLessonRowsFromGoogle(supabase, rows, event, options)
+    return removed > 0 ? 'cancelled' : 'skipped'
   }
 
   if (event.recurringEventId) {
@@ -1106,8 +1196,10 @@ async function applyGoogleEventsChunk(
   calendarId: string,
   googleAccountId: string,
   instructorId?: string | null,
+  deletionIndex?: GoogleAppDeletionIndex,
 ): Promise<GoogleCalendarSyncResult> {
   const result = emptySyncResult()
+  const tombstones = deletionIndex ?? (await loadGoogleAppDeletionIndex())
   const masterIdCache = new Map<string, string | null>()
 
   async function resolveMasterIdCached(recurringEventId: string): Promise<string | null> {
@@ -1144,6 +1236,17 @@ async function applyGoogleEventsChunk(
 
   for (const event of masters) {
     if (!event.id) continue
+    if (isGoogleEventBlockedByAppDeletion(event, tombstones)) {
+      result.skipped += 1
+      continue
+    }
+    if (
+      !event.recurringEventId &&
+      (await lessonIdPointsToRecurringMaster(supabase, googleEventLessonId(event)))
+    ) {
+      result.skipped += 1
+      continue
+    }
 
     if (isGoogleEventCancelled(event)) {
       const outcome = await applyGoogleEventCancellation(
@@ -1229,6 +1332,10 @@ async function applyGoogleEventsChunk(
     const title = normalizeGoogleEventTitle(event.summary)
     const memberId = memberLookup.resolveMemberId(title)
     const masterId = await resolveMasterIdCached(event.recurringEventId)
+    if (isGoogleEventBlockedByAppDeletion(event, tombstones, masterId)) {
+      result.skipped += 1
+      continue
+    }
 
     if (isGoogleEventCancelled(event)) {
       const outcome = await applyGoogleEventCancellation(
@@ -1351,6 +1458,14 @@ async function applyGoogleEventsChunk(
   for (const event of singles) {
     if (!event.id) continue
     if (shouldSkipGoogleExpandedInstance(event)) {
+      result.skipped += 1
+      continue
+    }
+    if (isGoogleEventBlockedByAppDeletion(event, tombstones)) {
+      result.skipped += 1
+      continue
+    }
+    if (await lessonIdPointsToRecurringMaster(supabase, googleEventLessonId(event))) {
       result.skipped += 1
       continue
     }

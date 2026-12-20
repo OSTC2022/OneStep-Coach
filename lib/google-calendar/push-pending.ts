@@ -23,7 +23,7 @@ async function retryPendingDeletes(limit: number): Promise<number> {
   const supabase = createServiceRoleClient()
   const { data, error } = await supabase
     .from('google_calendar_push_deletes')
-    .select('lesson_id, google_event_id, google_calendar_id, google_account_id')
+    .select('lesson_id, google_event_id, google_calendar_id, google_account_id, last_error')
     .order('updated_at', { ascending: true })
     .limit(limit)
 
@@ -31,6 +31,8 @@ async function retryPendingDeletes(limit: number): Promise<number> {
 
   let retried = 0
   for (const row of data) {
+    const lastError = 'last_error' in row ? String((row as { last_error?: string | null }).last_error ?? '') : ''
+    if (lastError.startsWith('deleted_in_app:') && !lastError.includes('|')) continue
     try {
       await deleteLessonFromGoogleSnapshot({
         id: String(row.lesson_id),

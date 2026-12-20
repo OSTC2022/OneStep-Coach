@@ -123,6 +123,6 @@ export async function resolvePersistedLessonIdForWrite(
     }
   }
 
-  scheduleGoogleLessonPush(inserted.id)
+  await scheduleGoogleLessonPush(inserted.id)
   return { lessonId: inserted.id, materialized: true }
 }

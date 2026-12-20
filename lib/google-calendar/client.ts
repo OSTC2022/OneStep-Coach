@@ -308,6 +308,13 @@ export async function updateGoogleCalendarEvent(
   )
 }
 
+export function isGoogleCalendarDeleteAlreadyGone(error: unknown): boolean {
+  return (
+    error instanceof GoogleCalendarApiError &&
+    (error.status === 404 || error.status === 410)
+  )
+}
+
 export async function deleteGoogleCalendarEvent(
   accessToken: string,
   calendarId: string,
@@ -315,11 +322,16 @@ export async function deleteGoogleCalendarEvent(
 ): Promise<void> {
   const encodedCalendarId = encodeURIComponent(calendarId)
   const encodedEventId = encodeURIComponent(eventId)
-  await googleFetch(
-    accessToken,
-    `https://www.googleapis.com/calendar/v3/calendars/${encodedCalendarId}/events/${encodedEventId}`,
-    { method: 'DELETE' },
-  )
+  try {
+    await googleFetch(
+      accessToken,
+      `https://www.googleapis.com/calendar/v3/calendars/${encodedCalendarId}/events/${encodedEventId}`,
+      { method: 'DELETE' },
+    )
+  } catch (error) {
+    if (isGoogleCalendarDeleteAlreadyGone(error)) return
+    throw error
+  }
 }
 
 export async function moveGoogleCalendarEvent(
