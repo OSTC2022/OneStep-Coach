@@ -3,7 +3,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Send } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import type { NutritionChatProfile } from '@/lib/nutrition-chat'
+import {
+  emptyNutritionMemory,
+  sanitizeNutritionMemory,
+  type NutritionChatProfile,
+  type NutritionMemoryState,
+} from '@/lib/nutrition-chat'
 
 type ChatBubble = {
   id: string
@@ -30,6 +35,27 @@ function storageKey(memberId?: string | null) {
   return `onestep-nutrition-chat:${memberId ?? 'guest'}:${kstTodayKey()}`
 }
 
+function memoryStorageKey(memberId?: string | null) {
+  return `onestep-nutrition-memory:${memberId ?? 'guest'}`
+}
+
+function readStoredMemory(memberId?: string | null): NutritionMemoryState {
+  try {
+    const raw = localStorage.getItem(memoryStorageKey(memberId))
+    return raw ? sanitizeNutritionMemory(JSON.parse(raw)) : emptyNutritionMemory()
+  } catch {
+    return emptyNutritionMemory()
+  }
+}
+
+function writeStoredMemory(memberId: string | null | undefined, memory: NutritionMemoryState) {
+  try {
+    localStorage.setItem(memoryStorageKey(memberId), JSON.stringify(sanitizeNutritionMemory(memory)))
+  } catch {
+    // 사생활 모드에서는 기억 저장을 건너뛴다.
+  }
+}
+
 function welcomeMessage(): ChatBubble {
   return {
     id: 'welcome',
@@ -50,6 +76,7 @@ export function NutritionCoachChat({
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState(false)
   const [ready, setReady] = useState(false)
+  const [memory, setMemory] = useState<NutritionMemoryState>(emptyNutritionMemory())
   const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -64,6 +91,7 @@ export function NutritionCoachChat({
     } catch {
       // 저장소를 쓸 수 없으면 오늘 대화만 유지한다.
     }
+    setMemory(readStoredMemory(memberId))
     setReady(true)
   }, [memberId])
 
@@ -103,9 +131,19 @@ export function NutritionCoachChat({
             .filter((message) => message.id !== 'welcome')
             .map((message) => ({ role: message.role, content: message.content })),
           profile,
+          memberId,
+          memory,
         }),
       })
-      const payload = (await response.json().catch(() => null)) as { reply?: string } | null
+      const payload = (await response.json().catch(() => null)) as {
+        reply?: string
+        memory?: NutritionMemoryState
+      } | null
+      if (payload?.memory) {
+        const nextMemory = sanitizeNutritionMemory(payload.memory)
+        setMemory(nextMemory)
+        writeStoredMemory(memberId, nextMemory)
+      }
       const reply =
         payload?.reply?.trim() ||
         '지금은 답을 가져오지 못했어요. 잠시 후 다시 물어봐 주세요.'
