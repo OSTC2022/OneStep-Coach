@@ -547,15 +547,12 @@ const AthleteTile = memo(function AthleteTile({
                   'min-w-0 flex-1 truncate text-left font-semibold leading-tight text-foreground hover:text-primary hover:underline',
                   expanded ? 'text-sm' : compact ? 'text-xs' : 'text-[11px]',
                 )}
-                title={`${label} — 코치 브리핑 · 수업 수정 · 회원 페이지 · 성장 페이지`}
+                title={`${label} — 수업 수정 · 회원 페이지 · 성장 페이지 · 코치 브리핑`}
               >
                 {label}
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-[9.5rem]">
-              <DropdownMenuItem onSelect={() => setBriefingOpen(true)}>
-                코치 브리핑
-              </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => setEditLessonOpen(true)}
                 onPointerEnter={prefetchLessonEditDialog}
@@ -575,6 +572,9 @@ const AthleteTile = memo(function AthleteTile({
                   <TrendingUp className="size-4" />
                   성장 페이지
                 </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setBriefingOpen(true)}>
+                코치 브리핑
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

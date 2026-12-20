@@ -1433,28 +1433,30 @@ export function LessonCreateDialog({
         <CoachBriefingCard
           memberId={linkedMemberId || getLessonMemberId(lesson)}
           className="mb-1"
-        />
-      ) : null}
-      {isEditing && lesson && (linkedMemberId || getLessonMemberId(lesson)) ? (
-        <LessonAftercareButton
-          memberId={linkedMemberId || getLessonMemberId(lesson)}
-          memberName={
-            memberOptions.find(
-              (item) => item.id === (linkedMemberId || getLessonMemberId(lesson)),
-            )?.name ||
-            lesson.member?.name ||
-            '회원'
-          }
-          lessonId={lesson.id}
-          lessonDate={lesson.lesson_date}
-          lessonType={lesson.lesson_type}
-          startTime={lesson.start_time}
-          sport={
-            memberOptions.find(
-              (item) => item.id === (linkedMemberId || getLessonMemberId(lesson)),
-            )?.sport ?? lesson.member?.sport
-          }
-        />
+          collapsible
+        >
+          {lesson ? (
+            <LessonAftercareButton
+              memberId={linkedMemberId || getLessonMemberId(lesson)}
+              memberName={
+                memberOptions.find(
+                  (item) => item.id === (linkedMemberId || getLessonMemberId(lesson)),
+                )?.name ||
+                lesson.member?.name ||
+                '회원'
+              }
+              lessonId={lesson.id}
+              lessonDate={lesson.lesson_date}
+              lessonType={lesson.lesson_type}
+              startTime={lesson.start_time}
+              sport={
+                memberOptions.find(
+                  (item) => item.id === (linkedMemberId || getLessonMemberId(lesson)),
+                )?.sport ?? lesson.member?.sport
+              }
+            />
+          ) : null}
+        </CoachBriefingCard>
       ) : null}
       <div className="space-y-1">
         <div className="grid grid-cols-[3fr_2fr] gap-2">

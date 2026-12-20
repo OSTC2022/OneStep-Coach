@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
   getCoachBriefing,
@@ -23,15 +23,24 @@ function resizeNoteField(el: HTMLTextAreaElement | null) {
 export function CoachBriefingCard({
   memberId,
   className,
+  collapsible = false,
+  children,
 }: {
   memberId: string
   className?: string
+  collapsible?: boolean
+  children?: ReactNode
 }) {
   const [briefing, setBriefing] = useState<CoachBriefing | null>(null)
   const [note, setNote] = useState('')
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  const [expanded, setExpanded] = useState(!collapsible)
   const noteRef = useRef<HTMLTextAreaElement | null>(null)
+
+  useEffect(() => {
+    setExpanded(!collapsible)
+  }, [collapsible, memberId])
 
   useEffect(() => {
     let cancelled = false
@@ -59,8 +68,9 @@ export function CoachBriefingCard({
   }, [memberId])
 
   useLayoutEffect(() => {
+    if (collapsible && !expanded) return
     resizeNoteField(noteRef.current)
-  }, [note, loading, briefing])
+  }, [note, loading, briefing, collapsible, expanded])
 
   if (loading) {
     return (
@@ -77,6 +87,8 @@ export function CoachBriefingCard({
     )
   }
 
+  const summary = `코치 브리핑 · 최근 7일 ${briefing.weekKm.toFixed(1)}km · ${briefing.sessionLabel}`
+
   const latest =
     briefing.latestDate && briefing.latestKm != null
       ? `${briefing.latestDate} · ${briefing.latestKm.toFixed(1)}km${briefing.latestPace ? ` · ${briefing.latestPace}` : ''}`
@@ -88,7 +100,25 @@ export function CoachBriefingCard({
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <p className="text-[10px] font-semibold tracking-[0.16em] text-[#A3E635]">코치 브리핑</p>
+      {collapsible ? (
+        <button
+          type="button"
+          className="flex w-full min-w-0 items-center gap-2 text-left"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-[#A3E635]">
+            {summary}
+          </span>
+          <span className="shrink-0 text-[11px] text-white/70">
+            {expanded ? '접기 ▴' : '펼치기 ▾'}
+          </span>
+        </button>
+      ) : (
+        <p className="text-[10px] font-semibold tracking-[0.16em] text-[#A3E635]">코치 브리핑</p>
+      )}
+      {collapsible && !expanded ? null : (
+        <>
       <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
         <div>
           <p className="text-white/50">최근 7일</p>
@@ -129,6 +159,9 @@ export function CoachBriefingCard({
           className="mt-1 min-h-[56px] max-h-[180px] resize-y overflow-y-auto whitespace-pre-wrap break-words border-white/15 bg-white/5 text-xs text-white select-text field-sizing-fixed md:text-xs"
         />
       </label>
+      {children ? <div className="mt-2">{children}</div> : null}
+        </>
+      )}
     </section>
   )
 }
