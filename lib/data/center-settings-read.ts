@@ -1,7 +1,8 @@
 import 'server-only'
 
-import { unstable_cache } from 'next/cache'
+import { unstable_cache, unstable_noStore as noStore } from 'next/cache'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
+import { createClient } from '@/lib/supabase/server'
 import {
   DEFAULT_ADULT_RUNNING_PORTAL_LEAGUE_LABEL,
   DEFAULT_ADULT_RUNNING_PORTAL_TITLE,
@@ -18,8 +19,32 @@ export type { AdultRunningPortalHeaderStyle, PortalTextStyleConfig }
 
 const CENTER_SETTINGS_ID = 'default'
 
-const CENTER_SETTINGS_SELECT =
-  'id, name, kakao_id, instagram_id, blog_url, center_phone, naver_place_url, center_address, business_hours, show_instructor_contact, adult_running_portal_league_label, adult_running_portal_title, adult_running_portal_notice, adult_running_portal_ranking_reference_date, adult_running_portal_ranking_cycle_start_date, adult_running_portal_ranking_caption, adult_running_portal_header_style, adult_running_portal_ranking_caption_style, updated_at'
+const CENTER_SETTINGS_BASE_COLUMNS = [
+  'id',
+  'name',
+  'kakao_id',
+  'instagram_id',
+  'blog_url',
+  'center_phone',
+  'naver_place_url',
+  'center_address',
+  'business_hours',
+  'show_instructor_contact',
+  'updated_at',
+] as const
+
+const CENTER_SETTINGS_PORTAL_COLUMNS = [
+  'adult_running_portal_league_label',
+  'adult_running_portal_title',
+  'adult_running_portal_notice',
+  'adult_running_portal_ranking_reference_date',
+  'adult_running_portal_ranking_cycle_start_date',
+  'adult_running_portal_ranking_caption',
+  'adult_running_portal_header_style',
+  'adult_running_portal_ranking_caption_style',
+] as const
+
+const CENTER_SETTINGS_SELECT = [...CENTER_SETTINGS_BASE_COLUMNS, ...CENTER_SETTINGS_PORTAL_COLUMNS].join(', ')
 
 const CENTER_SETTINGS_SELECT_LEGACY =
   'id, name, kakao_id, instagram_id, blog_url, center_phone, naver_place_url, center_address, business_hours, show_instructor_contact, updated_at'
@@ -91,58 +116,78 @@ export function readAdultRunningPortalRankingCaptionStyle(
   return parsePortalTextStyleConfig(center.adult_running_portal_ranking_caption_style)
 }
 
-function isMissingPortalSettingsColumnError(error: { code?: string; message?: string } | null): boolean {
-  if (!error) return false
-  if (error.code === '42703') return true
-  const message = (error.message ?? '').toLowerCase()
-  return message.includes('adult_running_portal_')
+function missingColumnName(error: { code?: string; message?: string } | null): string | null {
+  if (!error) return null
+  const message = error.message ?? ''
+  const match =
+    message.match(/column\s+(?:[\w.]+\.)?([a-z0-9_]+)\s+does not exist/i) ??
+    message.match(/Could not find the '([a-z0-9_]+)' column/i)
+  if (match?.[1]) return match[1]
+  if (error.code === '42703' || error.code === 'PGRST204') {
+    const portalColumn = CENTER_SETTINGS_PORTAL_COLUMNS.find((column) => message.includes(column))
+    return portalColumn ?? null
+  }
+  return null
+}
+
+async function settingsReadClient() {
+  try {
+    return createServiceRoleClient()
+  } catch {
+    return createClient()
+  }
+}
+
+async function fetchCenterSettingsRow(): Promise<CenterSettings> {
+  const supabase = await settingsReadClient()
+  let columns = CENTER_SETTINGS_SELECT.split(', ')
+
+  for (let attempt = 0; attempt < CENTER_SETTINGS_PORTAL_COLUMNS.length + 1; attempt += 1) {
+    const { data, error } = await supabase
+      .from('center_settings')
+      .select(columns.join(', '))
+      .eq('id', CENTER_SETTINGS_ID)
+      .maybeSingle()
+
+    if (!error) {
+      if (!data) return DEFAULT_CENTER_SETTINGS
+      return normalizeCenterSettingsRow(data as unknown as Record<string, unknown>)
+    }
+
+    const missing = missingColumnName(error)
+    if (missing && columns.includes(missing)) {
+      columns = columns.filter((column) => column !== missing)
+      continue
+    }
+
+    const { data: legacy, error: legacyError } = await supabase
+      .from('center_settings')
+      .select(CENTER_SETTINGS_SELECT_LEGACY)
+      .eq('id', CENTER_SETTINGS_ID)
+      .maybeSingle()
+
+    if (legacyError || !legacy) {
+      return DEFAULT_CENTER_SETTINGS
+    }
+
+    return normalizeCenterSettingsRow(legacy as unknown as Record<string, unknown>)
+  }
+
+  return DEFAULT_CENTER_SETTINGS
 }
 
 async function fetchCenterSettingsUncached(): Promise<CenterSettings> {
   try {
-    const supabase = createServiceRoleClient()
-    const { data, error } = await supabase
-      .from('center_settings')
-      .select(CENTER_SETTINGS_SELECT)
-      .eq('id', CENTER_SETTINGS_ID)
-      .maybeSingle()
-
-    if (error) {
-      if (isMissingPortalSettingsColumnError(error)) {
-        const { data: legacy, error: legacyError } = await supabase
-          .from('center_settings')
-          .select(CENTER_SETTINGS_SELECT_LEGACY)
-          .eq('id', CENTER_SETTINGS_ID)
-          .maybeSingle()
-
-        if (legacyError || !legacy) {
-          return DEFAULT_CENTER_SETTINGS
-        }
-
-        return normalizeCenterSettingsRow(legacy as Record<string, unknown>)
-      }
-
-      const { data: legacy, error: legacyError } = await supabase
-        .from('center_settings')
-        .select('id, name, kakao_id, instagram_id, blog_url, updated_at')
-        .eq('id', CENTER_SETTINGS_ID)
-        .maybeSingle()
-
-      if (legacyError || !legacy) {
-        return DEFAULT_CENTER_SETTINGS
-      }
-
-      return normalizeCenterSettingsRow(legacy as Record<string, unknown>)
-    }
-
-    if (!data) {
-      return DEFAULT_CENTER_SETTINGS
-    }
-
-    return normalizeCenterSettingsRow(data as Record<string, unknown>)
+    return await fetchCenterSettingsRow()
   } catch {
     return DEFAULT_CENTER_SETTINGS
   }
+}
+
+/** 저장 직후·포털 화면용. 캐시된 이전 설정을 쓰지 않는다. */
+export async function getCenterSettingsFresh(): Promise<CenterSettings> {
+  noStore()
+  return fetchCenterSettingsUncached()
 }
 
 /** 센터 설정 — 페이지마다 DB 조회하지 않도록 캐시 (저장 시 tag 무효화) */
@@ -151,3 +196,5 @@ export const getCenterSettingsCached = unstable_cache(
   ['center-settings-default'],
   { revalidate: 300, tags: ['center-settings'] },
 )
+
+export { CENTER_SETTINGS_SELECT }

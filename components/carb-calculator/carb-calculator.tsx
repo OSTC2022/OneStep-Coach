@@ -38,6 +38,7 @@ import {
   type CarbSettings,
 } from '@/lib/carb-calculator'
 import { saveMemberProfileHeight } from '@/lib/actions/member-body-records'
+import { NutritionCoachChat } from '@/components/carb-calculator/nutrition-coach-chat'
 import { cn } from '@/lib/utils'
 
 type CarbCalculatorProps = {
@@ -520,6 +521,26 @@ export function CarbCalculator({
           설정 저장
         </button>
       </div>
+
+      <NutritionCoachChat
+        memberId={memberId}
+        profile={{
+          heightCm: settings.heightCm,
+          weightKg: settings.weightKg,
+          bmi,
+          intensity: settings.intensity,
+          intensityLabel: intensityLabel(settings.intensity),
+          diet: settings.diet,
+          runTime: settings.runTime,
+          runTimeLabel: runTimeLabel(settings.runTime),
+          meals: settings.meals,
+          mealsLabel: mealPlanLabel(settings.meals),
+          carbTargetMinG: carbs.min,
+          carbTargetMaxG: carbs.max,
+          proteinMinG: protein.min,
+          proteinMaxG: protein.max,
+        }}
+      />
     </section>
   )
 }

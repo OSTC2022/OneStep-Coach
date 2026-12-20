@@ -2,14 +2,11 @@ import 'server-only'
 
 import { getPasswordSetupSiteUrl } from '@/lib/site-url'
 
-export type PasswordSetupOtpType = 'recovery' | 'invite' | 'magiclink' | 'email' | 'signup'
+export type PasswordSetupOtpType = 'recovery' | 'invite'
 
 const PASSWORD_SETUP_OTP_TYPES = new Set<PasswordSetupOtpType>([
   'recovery',
   'invite',
-  'magiclink',
-  'email',
-  'signup',
 ])
 
 export function isPasswordSetupOtpType(value: string | null | undefined): value is PasswordSetupOtpType {
@@ -37,9 +34,9 @@ export function extractVerificationType(data: unknown): PasswordSetupOtpType | n
     props && typeof props === 'object'
       ? (props as Record<string, unknown>).verification_type
       : record.verification_type
-  if (typeof raw !== 'string') return null
-  if (raw === 'recovery' || raw === 'invite' || raw === 'magiclink' || raw === 'email' || raw === 'signup') {
-    return raw
+  if (raw === 'invite') return 'invite'
+  if (raw === 'recovery' || raw === 'magiclink' || raw === 'email' || raw === 'signup') {
+    return 'recovery'
   }
   return null
 }
@@ -51,11 +48,8 @@ export function buildPasswordSetupRelayUrl(
   siteUrl?: string,
 ): string {
   const base = (siteUrl ?? getPasswordSetupSiteUrl()).replace(/\/$/, '')
-  const params = new URLSearchParams({
-    token_hash: hashedToken,
-    type,
-  })
-  return `${base}/auth/set-password?${params.toString()}`
+  const relayType: PasswordSetupOtpType = type === 'invite' ? 'invite' : 'recovery'
+  return `${base}/auth/set-password?token_hash=${encodeURIComponent(hashedToken)}&type=${relayType}`
 }
 
 export function extractPasswordSetupRelayUrl(

@@ -4,10 +4,7 @@ import { PRODUCTION_SITE_URL } from '@/lib/env/config'
 
 /** 회원에게 직접 전달하는 비밀번호 설정 링크의 공개 호스트 */
 export function getPasswordSetupSiteUrl(): string {
-  if (process.env.VERCEL_ENV === 'production') {
-    return 'https://onesteptc.com'
-  }
-  return getSiteUrl()
+  return 'https://onesteptc.com'
 }
 
 /** Public site URL for auth redirects (invite, email confirm). */

@@ -7,7 +7,7 @@ import {
   sendPasswordResetEmailViaSmtp,
 } from '@/lib/mail/password-reset-mailer'
 import { extractPasswordSetupRelayUrl } from '@/lib/password-setup-link'
-import { getRecoveryEmailRedirectUrl, getSiteUrl } from '@/lib/site-url'
+import { isInternalAuthEmail } from '@/lib/auth-email'
 
 export function extractAuthActionLink(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null
@@ -24,8 +24,8 @@ export function extractAuthActionLink(data: unknown): string | null {
 
 export function formatRecoveryEmailError(message?: string): string {
   const lower = message?.toLowerCase() ?? ''
-  if (lower.includes('rate limit') || lower.includes('too many')) {
-    return '이메일 발송 한도를 초과했습니다. 잠시 후 다시 시도해주세요.'
+  if (lower.includes('rate limit') || lower.includes('too many') || lower.includes('over_email_send_rate_limit')) {
+    return '현재 메일 발송 한도에 도달했습니다. 잠시 후 다시 시도하거나 센터에 임시 비밀번호 발급을 요청해주세요.'
   }
   if (lower.includes('invalid') && lower.includes('redirect')) {
     return (
@@ -111,17 +111,13 @@ export async function generatePasswordRecoveryLink(
 ): Promise<string | null> {
   try {
     const admin = createServiceRoleClient()
-    const siteUrl = getSiteUrl()
-    const redirectTo = getRecoveryEmailRedirectUrl(siteUrl)
 
-    for (const type of ['recovery', 'magiclink'] as const) {
-      const { data, error } = await admin.auth.admin.generateLink({
-        type,
-        email,
-        options: { redirectTo },
-      })
-      if (error) continue
-      const link = extractPasswordSetupRelayUrl(data, type === 'recovery' ? 'recovery' : 'magiclink')
+    const { data, error } = await admin.auth.admin.generateLink({
+      type: 'recovery',
+      email,
+    })
+    if (!error) {
+      const link = extractPasswordSetupRelayUrl(data, 'recovery')
       if (link) return link
     }
   } catch {
@@ -131,29 +127,91 @@ export async function generatePasswordRecoveryLink(
   return null
 }
 
-export async function sendPasswordRecoveryEmail(
-  email: string,
-): Promise<{ sent: boolean; error?: string; via?: 'app-smtp' | 'supabase' }> {
-  const smtpConfig = getAppSmtpConfig()
+async function sendPasswordResetEmailViaResend(
+  to: string,
+  resetLink: string,
+): Promise<{ sent: boolean; error?: string }> {
+  const apiKey = process.env.RESEND_API_KEY?.trim()
+  if (!apiKey) return { sent: false, error: 'RESEND_API_KEY not configured' }
 
-  if (smtpConfig) {
-    const resetLink = await generatePasswordRecoveryLink(email)
-    if (resetLink) {
-      const smtpResult = await sendPasswordResetEmailViaSmtp(email, resetLink)
-      if (smtpResult.sent) {
-        return { sent: true, via: 'app-smtp' }
-      }
-      console.warn(
-        '[auth-recovery] app SMTP failed, falling back to Supabase email:',
-        smtpResult.error,
-      )
+  const from =
+    process.env.RESEND_FROM?.trim() ||
+    process.env.SMTP_FROM?.trim() ||
+    'OneStep Coach <beth.t@example.com>'
+
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject: '[OneStep Coach] 비밀번호 재설정',
+        text: [
+          '비밀번호 재설정을 요청하셨습니다.',
+          '아래 링크를 눌러 새 비밀번호를 설정해주세요.',
+          '',
+          resetLink,
+          '',
+          '본인이 요청하지 않았다면 이 메일을 무시하세요.',
+        ].join('\n'),
+        html: `<p>비밀번호 재설정을 요청하셨습니다.</p><p><a href="${resetLink}">비밀번호 재설정하기</a></p><p>${resetLink}</p>`,
+      }),
+    })
+    if (!response.ok) {
+      const body = await response.text().catch(() => '')
+      return { sent: false, error: body || `Resend ${response.status}` }
+    }
+    return { sent: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return { sent: false, error: message }
+  }
+}
+
+export async function sendPasswordRecoveryEmail(
+  authEmail: string,
+  deliverTo?: string,
+): Promise<{ sent: boolean; error?: string; via?: 'resend' | 'app-smtp' | 'supabase' }> {
+  const recipient = (deliverTo || authEmail).trim().toLowerCase()
+  const resetLink = await generatePasswordRecoveryLink(authEmail)
+
+  if (resetLink && process.env.RESEND_API_KEY?.trim()) {
+    const resendResult = await sendPasswordResetEmailViaResend(recipient, resetLink)
+    if (resendResult.sent) {
+      return { sent: true, via: 'resend' }
+    }
+    console.warn('[auth-recovery] Resend failed, trying next mailer:', resendResult.error)
+  }
+
+  const smtpConfig = getAppSmtpConfig()
+  if (smtpConfig && resetLink) {
+    const smtpResult = await sendPasswordResetEmailViaSmtp(recipient, resetLink)
+    if (smtpResult.sent) {
+      return { sent: true, via: 'app-smtp' }
+    }
+    console.warn(
+      '[auth-recovery] app SMTP failed, falling back to Supabase email:',
+      smtpResult.error,
+    )
+  }
+
+  if (isInternalAuthEmail(authEmail) || authEmail.toLowerCase().endsWith('.local')) {
+    return {
+      sent: false,
+      error:
+        '메일 발송에 실패했습니다. 센터에 임시 비밀번호 발급을 요청해주세요.',
     }
   }
 
   try {
     const anon = createAuthEmailClient()
-    const redirectTo = getRecoveryEmailRedirectUrl(getSiteUrl())
-    const { error } = await anon.auth.resetPasswordForEmail(email, { redirectTo })
+    const { error } = await anon.auth.resetPasswordForEmail(authEmail, {
+      redirectTo: 'https://onesteptc.com/auth/set-password',
+    })
     if (!error) {
       return { sent: true, via: 'supabase' }
     }

@@ -182,8 +182,9 @@ function TokenSetPasswordForm({
         return
       }
 
-      toast.success('비밀번호를 저장했습니다.')
-      router.replace('/dashboard/my')
+      toast.success('비밀번호를 저장했습니다. 새 비밀번호로 로그인해주세요.')
+      await supabase.auth.signOut()
+      router.replace('/auth/login')
       router.refresh()
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : '비밀번호 저장에 실패했습니다.'

@@ -71,6 +71,25 @@ function isPublicPacePath(pathname: string) {
 function isPublicApplyPath(pathname: string) {
   return pathname === '/apply' || pathname.startsWith('/apply/')
 }
+
+/** 비밀번호 설정 링크 — 로그인 여부와 관계없이 통과. 토큰은 저장 시에만 검증한다. */
+function isPublicSetPasswordPath(pathname: string) {
+  return pathname === '/auth/set-password' || pathname.startsWith('/auth/set-password/')
+}
+
+/** 로그인·콜백·비밀번호 재설정은 비로그인 상태에서도 통과한다. */
+function isPublicAuthRecoveryPath(pathname: string) {
+  return (
+    pathname === '/auth/login' ||
+    pathname.startsWith('/auth/login/') ||
+    pathname === '/auth/callback' ||
+    pathname.startsWith('/auth/callback/') ||
+    pathname === '/auth/reset-password' ||
+    pathname.startsWith('/auth/reset-password/') ||
+    isPublicSetPasswordPath(pathname)
+  )
+}
+
 function isDevEnvironment() {
   return process.env.NODE_ENV === 'development'
 }
@@ -273,7 +292,8 @@ export async function updateSession(request: NextRequest) {
     isPublicGarminWebhookPath(request.nextUrl.pathname) ||
     isPublicGoogleCalendarSyncPath(request.nextUrl.pathname) ||
     isPublicPacePath(request.nextUrl.pathname) ||
-    isPublicApplyPath(request.nextUrl.pathname)
+    isPublicApplyPath(request.nextUrl.pathname) ||
+    isPublicAuthRecoveryPath(request.nextUrl.pathname)
   ) {
     return NextResponse.next({ request })
   }
@@ -340,7 +360,8 @@ export async function updateSession(request: NextRequest) {
       isPublicGarminWebhookPath(request.nextUrl.pathname) ||
       isPublicGoogleCalendarSyncPath(request.nextUrl.pathname) ||
       isPublicPacePath(request.nextUrl.pathname) ||
-      isPublicApplyPath(request.nextUrl.pathname)
+      isPublicApplyPath(request.nextUrl.pathname) ||
+      isPublicSetPasswordPath(request.nextUrl.pathname)
     ) {
       return finalizeProxyResponse(request, supabaseResponse, staleSession)
     }
@@ -360,20 +381,6 @@ export async function updateSession(request: NextRequest) {
         request,
         supabaseResponse,
       )
-    }
-
-    if (
-      request.nextUrl.pathname === '/auth/set-password' &&
-      !user
-    ) {
-      // token_hash 링크는 페이지 로드 시 검증하지 않는다. 미리보기 봇이 토큰을 소비하지 않게 한다.
-      const tokenHash = request.nextUrl.searchParams.get('token_hash')
-      if (!tokenHash) {
-        const url = request.nextUrl.clone()
-        url.pathname = '/auth/login'
-        url.search = ''
-        return redirectWithSessionCookies(url, request, supabaseResponse)
-      }
     }
 
     if (user) {

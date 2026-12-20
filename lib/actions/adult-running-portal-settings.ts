@@ -2,7 +2,7 @@
 
 import { requireRole } from '@/lib/actions/auth'
 import {
-  getCenterSettingsCached,
+  getCenterSettingsFresh,
   readAdultRunningPortalHeaderStyle,
   readAdultRunningPortalRankingCaptionStyle,
 } from '@/lib/data/center-settings-read'
@@ -24,7 +24,7 @@ import {
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { updateRunningLeagueBeatRivalMember } from '@/lib/actions/running-league'
-import { revalidatePath, updateTag } from 'next/cache'
+import { revalidatePath, revalidateTag, unstable_noStore as noStore, updateTag } from 'next/cache'
 
 const CENTER_SETTINGS_ID = 'default'
 
@@ -64,7 +64,7 @@ async function settingsClient() {
 }
 
 function mapDisplayFromCenter(
-  center: Awaited<ReturnType<typeof getCenterSettingsCached>>,
+  center: Awaited<ReturnType<typeof getCenterSettingsFresh>>,
   beatRivalMemberId: string | null,
 ): AdultRunningPortalDisplaySettings {
   return {
@@ -84,7 +84,7 @@ function mapDisplayFromCenter(
 }
 
 async function resolvePortalRankingCycleStartDateFromSettings(): Promise<string> {
-  const center = await getCenterSettingsCached()
+  const center = await getCenterSettingsFresh()
   // 읽기 시 DB에 당월 1일을 쓰지 않음 — 월 경계에서 출석·룰렛 기간이 점프하는 것을 방지
   return resolvePortalRankingCycleStartDate(
     center.adult_running_portal_ranking_cycle_start_date,
@@ -92,8 +92,9 @@ async function resolvePortalRankingCycleStartDateFromSettings(): Promise<string>
 }
 
 export async function getAdultRunningPortalDisplaySettings(): Promise<AdultRunningPortalDisplaySettings> {
+  noStore()
   const [center, league, cycleStartDate] = await Promise.all([
-    getCenterSettingsCached(),
+    getCenterSettingsFresh(),
     ensureCenterPortalRankingLeague().catch(() => null),
     resolvePortalRankingCycleStartDateFromSettings(),
   ])
@@ -107,8 +108,9 @@ export async function getAdultRunningPortalAdminSettings(
 ): Promise<AdultRunningPortalAdminSettings> {
   await requireRole(['admin'])
 
+  noStore()
   const [center, league, cycleStartDate] = await Promise.all([
-    getCenterSettingsCached(),
+    getCenterSettingsFresh(),
     ensureCenterPortalRankingLeague().catch(() => null),
     resolvePortalRankingCycleStartDateFromSettings(),
   ])
@@ -153,7 +155,7 @@ export async function updateAdultRunningPortalSettings(input: {
     ? input.rankingReferenceDate.trim().slice(0, 10)
     : null
 
-  const current = await getCenterSettingsCached()
+  const current = await getCenterSettingsFresh()
   const headerStyle = parseAdultRunningPortalHeaderStyle(
     input.headerStyle ?? current.adult_running_portal_header_style ?? {},
   )
@@ -174,15 +176,21 @@ export async function updateAdultRunningPortalSettings(input: {
       updated_at: new Date().toISOString(),
     })
     .eq('id', CENTER_SETTINGS_ID)
-    .select('id')
+    .select(
+      'id, adult_running_portal_league_label, adult_running_portal_title, adult_running_portal_notice, adult_running_portal_ranking_reference_date, adult_running_portal_ranking_caption, adult_running_portal_header_style, adult_running_portal_ranking_caption_style',
+    )
     .maybeSingle()
 
   if (error) {
-    if (error.code === '42703' || error.message.includes('adult_running_portal_')) {
+    if (
+      error.code === '42703' ||
+      error.code === 'PGRST204' ||
+      error.message.includes('adult_running_portal_')
+    ) {
       return {
         ok: false,
         error:
-          '포털 설정 컬럼이 없습니다. supabase/add-adult-running-portal-settings.sql을 실행해주세요.',
+          '포털 설정 컬럼이 없습니다. supabase/add-adult-running-portal-settings-columns.sql을 실행해주세요.',
       }
     }
     return { ok: false, error: error.message }
@@ -211,20 +219,26 @@ export async function updateAdultRunningPortalSettings(input: {
     })
 
     if (insertError) {
-      if (insertError.code === '42703' || insertError.message.includes('adult_running_portal_')) {
+      if (
+        insertError.code === '42703' ||
+        insertError.code === 'PGRST204' ||
+        insertError.message.includes('adult_running_portal_')
+      ) {
         return {
           ok: false,
           error:
-            '포털 설정 컬럼이 없습니다. supabase/add-adult-running-portal-settings.sql을 실행해주세요.',
+            '포털 설정 컬럼이 없습니다. supabase/add-adult-running-portal-settings-columns.sql을 실행해주세요.',
         }
       }
       return { ok: false, error: insertError.message }
     }
   }
 
-  if (input.leagueId) {
+  const leagueId =
+    input.leagueId ?? (await ensureCenterPortalRankingLeague().catch(() => null))?.id ?? null
+  if (leagueId) {
     const rivalResult = await updateRunningLeagueBeatRivalMember(
-      input.leagueId,
+      leagueId,
       input.beatRivalMemberId ?? null,
     )
     if (!rivalResult.ok) {
@@ -232,12 +246,30 @@ export async function updateAdultRunningPortalSettings(input: {
     }
   }
 
+  const savedRow = updated ?? (await getCenterSettingsFresh())
+  const savedLabel =
+    (savedRow as { adult_running_portal_league_label?: string | null }).adult_running_portal_league_label?.trim() ||
+    DEFAULT_ADULT_RUNNING_PORTAL_LEAGUE_LABEL
+  const savedTitle =
+    (savedRow as { adult_running_portal_title?: string | null }).adult_running_portal_title?.trim() ||
+    DEFAULT_ADULT_RUNNING_PORTAL_TITLE
+  if (savedLabel !== leagueLabel || savedTitle !== portalTitle) {
+    return {
+      ok: false,
+      error: '설정이 저장되지 않았습니다. 잠시 후 다시 저장해주세요.',
+    }
+  }
+
   // Next.js 16: 저장 직후 읽기용 — stale-while-revalidate 방지
   updateTag('center-settings')
+  revalidateTag('center-settings', 'max')
   revalidatePath('/dashboard/settings/adult-running-portal')
   revalidatePath('/dashboard/running-portal')
+  revalidatePath('/dashboard/running-portal/league')
   revalidatePath('/dashboard/my')
+  revalidatePath('/dashboard/my/running-portal')
   revalidatePath('/dashboard/my/running-league')
+  revalidatePath('/dashboard/members')
 
   const saved: AdultRunningPortalDraftPreview = {
     leagueLabel,
@@ -249,4 +281,16 @@ export async function updateAdultRunningPortalSettings(input: {
   }
 
   return { ok: true, saved }
+}
+
+/** 설정 화면·포털이 같은 저장 값을 읽도록 하는 조회 별칭 */
+export async function getAdultRunningPortalSettings(): Promise<AdultRunningPortalDisplaySettings> {
+  return getAdultRunningPortalDisplaySettings()
+}
+
+/** 포털 설정 저장 별칭 */
+export async function saveAdultRunningPortalSettings(
+  input: Parameters<typeof updateAdultRunningPortalSettings>[0],
+): Promise<Awaited<ReturnType<typeof updateAdultRunningPortalSettings>>> {
+  return updateAdultRunningPortalSettings(input)
 }

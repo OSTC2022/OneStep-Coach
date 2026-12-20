@@ -213,11 +213,10 @@ async function generateManualAuthLink(
 ): Promise<string | null> {
   const setupSiteUrl = getPasswordSetupSiteUrl()
   const attempts: {
-    type: 'recovery' | 'magiclink' | 'invite'
+    type: 'recovery' | 'invite'
     redirectTo: string
   }[] = [
     { type: 'recovery', redirectTo: getRecoveryEmailRedirectUrl(siteUrl) },
-    { type: 'magiclink', redirectTo: getRecoveryEmailRedirectUrl(siteUrl) },
     { type: 'invite', redirectTo: getInviteEmailRedirectUrl(siteUrl) },
   ]
 
@@ -239,8 +238,16 @@ async function generateManualAuthLink(
       },
     })
     if (error) continue
-    const fallbackType = attempt.type === 'invite' ? 'invite' : attempt.type === 'magiclink' ? 'magiclink' : 'recovery'
-    const link = extractPasswordSetupRelayUrl(data, fallbackType, setupSiteUrl)
+    const hashedToken =
+      data && typeof data === 'object' && data.properties && typeof data.properties.hashed_token === 'string'
+        ? data.properties.hashed_token
+        : null
+    if (!hashedToken) continue
+    const link = extractPasswordSetupRelayUrl(
+      { properties: { hashed_token: hashedToken, verification_type: attempt.type } },
+      attempt.type,
+      setupSiteUrl,
+    )
     if (link) return link
   }
 

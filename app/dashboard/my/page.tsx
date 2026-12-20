@@ -15,6 +15,8 @@ import { isYouthAthleticsClassSport } from '@/lib/youth-athletics-class'
 import { isMemberPortalRole } from '@/lib/member-portal-routes'
 import { MemberMyPage } from './member-my-page'
 
+export const dynamic = 'force-dynamic'
+
 export default async function MyDashboardPage() {
   const profile = await getDashboardProfile()
 

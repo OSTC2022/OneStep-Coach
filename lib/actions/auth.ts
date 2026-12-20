@@ -16,7 +16,7 @@ import {
   getEffectiveApprovalStatus,
   isProfileAccessAllowed,
 } from '@/lib/profile-approval'
-import { resolveLoginAuthEmail } from '@/lib/auth/login-resolve'
+import { resolveLoginAuthEmail, resolvePasswordResetEmail } from '@/lib/auth/login-resolve'
 import { isProtectedAdminAccount } from '@/lib/protected-admin'
 import { appRoleToProfileRole, getDefaultDashboardPath, profileRoleToAppRole, type AppRole } from '@/lib/roles'
 import {
@@ -235,23 +235,18 @@ export async function requestPasswordReset(
     return { error: '이메일 또는 로그인 ID를 입력해주세요.' }
   }
 
-  const resolved = await resolveLoginAuthEmail(loginInput)
+  const resolved = await resolvePasswordResetEmail(loginInput)
   if (resolved.error) {
     return { error: resolved.error }
   }
 
-  if (!resolved.email.includes('@')) {
-    return {
-      error:
-        '비밀번호 재설정은 등록된 이메일이 필요합니다. 관리자에게 문의해주세요.',
-    }
-  }
-
   const hasServiceRole = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY)
-  let authEmail = resolved.email
+  let authEmail = resolved.authEmail || resolved.email
 
   if (hasServiceRole) {
-    const authUser = await findAuthUserByEmail(resolved.email)
+    const authUser =
+      (await findAuthUserByEmail(authEmail)) ??
+      (resolved.email !== authEmail ? await findAuthUserByEmail(resolved.email) : null)
     if (!authUser) {
       return {
         error:
@@ -261,8 +256,15 @@ export async function requestPasswordReset(
     authEmail = authUser.email
   }
 
-  const emailResult = await sendPasswordRecoveryEmail(authEmail)
+  const emailResult = await sendPasswordRecoveryEmail(authEmail, resolved.email)
   if (!emailResult.sent) {
+    const lower = emailResult.error?.toLowerCase() ?? ''
+    if (lower.includes('rate limit') || lower.includes('too many') || lower.includes('over_email_send_rate_limit')) {
+      return {
+        error:
+          '현재 메일 발송 한도에 도달했습니다. 잠시 후 다시 시도하거나 센터에 임시 비밀번호 발급을 요청해주세요.',
+      }
+    }
     return {
       error: formatRecoveryEmailError(emailResult.error),
     }
@@ -429,7 +431,8 @@ export async function setPasswordAfterInvite(
     return { error: error.message }
   }
 
-  redirect('/dashboard/my')
+  await supabase.auth.signOut({ scope: 'local' })
+  redirect('/auth/login')
 }
 
 export async function createMemberAuthAccount(
