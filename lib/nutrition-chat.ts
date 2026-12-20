@@ -111,8 +111,8 @@ export type NutritionLogUpdateDraft = {
 export type NutritionCoachIntent = 'food_log' | 'menu_request' | 'question' | 'correction'
 
 export const NUTRITION_MEMORY_MARKER = '---MEMORY_JSON---'
-export const NUTRITION_LOG_PATTERN = /<!--NUTRITION_LOG:([\s\S]*?)-->/
-export const NUTRITION_LOG_UPDATE_PATTERN = /<!--NUTRITION_LOG_UPDATE:([\s\S]*?)-->/
+export const NUTRITION_LOG_PATTERN = /<!--NUTRITION_LOG:([\s\S]*?)-->/g
+export const NUTRITION_LOG_UPDATE_PATTERN = /<!--NUTRITION_LOG_UPDATE:([\s\S]*?)-->/g
 
 const FOOD_HINTS: Array<{ pattern: RegExp; name: string; carb: number; protein: number; fat: number; kcal: number }> = [
   { pattern: /햇반|밥\s*1|공기|쌀밥/, name: '밥 1공기', carb: 68, protein: 5, fat: 1, kcal: 300 },
@@ -127,6 +127,16 @@ const FOOD_HINTS: Array<{ pattern: RegExp; name: string; carb: number; protein: 
   { pattern: /우유/, name: '우유 200ml', carb: 10, protein: 6, fat: 7, kcal: 130 },
   { pattern: /김밥/, name: '김밥 1줄', carb: 70, protein: 12, fat: 8, kcal: 400 },
   { pattern: /사과/, name: '사과 1개', carb: 25, protein: 0, fat: 0, kcal: 100 },
+  {
+    pattern: /(?:작은|큰|잘\s*익은)?\s*배(?=\s*(?:\d|한\s*개|개|쪽|조각|먹|랑|이랑|와|과|,|및|$|\s))/,
+    name: '배 1개',
+    carb: 23,
+    protein: 0.5,
+    fat: 0,
+    kcal: 95,
+  },
+  { pattern: /야채\s*믹스|채소\s*믹스|믹스\s*야채/, name: '야채믹스 100g', carb: 5, protein: 1.5, fat: 0, kcal: 30 },
+  { pattern: /애사비|사과\s*식초/, name: '애사비 1스푼', carb: 1, protein: 0, fat: 0, kcal: 3 },
   { pattern: /피자/, name: '피자 1조각', carb: 36, protein: 12, fat: 12, kcal: 280 },
   { pattern: /치킨/, name: '치킨', carb: 20, protein: 28, fat: 22, kcal: 400 },
 ]
@@ -140,6 +150,72 @@ export function kstTodayKey(now = new Date()): string {
     month: '2-digit',
     day: '2-digit',
   }).format(now)
+}
+
+export type NutritionKstPeriod = 'breakfast' | 'lunch' | 'afternoon' | 'dinner' | 'late_night'
+
+export type NutritionKstTimeInfo = {
+  /** Asia/Seoul 기준 HH:MM (24시간제) */
+  clockLabel: string
+  /** 자정 기준 경과 분 */
+  minutes: number
+  period: NutritionKstPeriod
+  periodLabel: string
+  /** 심야(21:30~다음 날 04:59) 여부 */
+  isLateNight: boolean
+}
+
+/**
+ * 서버의 현재 한국 시각(Asia/Seoul)을 시:분과 시간대 구분으로 계산한다.
+ * 시간대: 아침(05:00~10:59) / 점심(11:00~15:59) / 오후(16:00~17:59) / 저녁(18:00~21:29) / 심야(21:30~04:59)
+ */
+export function kstNowTimeInfo(now = new Date()): NutritionKstTimeInfo {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Seoul',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now)
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? '0') % 24
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value ?? '0')
+  const clockLabel = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+  const minutes = hour * 60 + minute
+
+  let period: NutritionKstPeriod
+  let periodLabel: string
+  if (minutes >= 21 * 60 + 30 || minutes < 5 * 60) {
+    period = 'late_night'
+    periodLabel = '심야(21:30~04:59)'
+  } else if (minutes < 11 * 60) {
+    period = 'breakfast'
+    periodLabel = '아침(05:00~10:59)'
+  } else if (minutes < 16 * 60) {
+    period = 'lunch'
+    periodLabel = '점심(11:00~15:59)'
+  } else if (minutes < 18 * 60) {
+    period = 'afternoon'
+    periodLabel = '오후(16:00~17:59)'
+  } else {
+    period = 'dinner'
+    periodLabel = '저녁(18:00~21:29)'
+  }
+
+  return {
+    clockLabel,
+    minutes,
+    period,
+    periodLabel,
+    isLateNight: period === 'late_night',
+  }
+}
+
+/** "오늘은 이미 다 먹었다 / 이제 잘 거다" 같은 마무리 뉘앙스 */
+export function looksLikeWindingDown(message: string): boolean {
+  const text = message.trim()
+  if (!text) return false
+  return /(?:이제|곧|지금|먼저)\s*(?:잘\s*(?:거|게|자|잤)|자러|취침)|잘\s*(?:거야|거다|거예요|게요|게|자)|다\s*먹었|더\s*(?:이상|는|못)\s*(?:안\s*)?먹|배\s*불러|오늘\s*(?:식단|먹은\s*거|끝|마무리)/.test(
+    text,
+  )
 }
 
 export function kstDateDaysAgo(days: number, now = new Date()): string {
@@ -235,8 +311,8 @@ function normalizeReplyLine(line: string): string {
  */
 export function cleanNutritionCoachReply(text: string, previousReplies: string[] = []): string {
   let cleaned = text
-    .replace(NUTRITION_LOG_UPDATE_PATTERN, '')
-    .replace(NUTRITION_LOG_PATTERN, '')
+    .replace(new RegExp(NUTRITION_LOG_UPDATE_PATTERN.source, 'g'), '')
+    .replace(new RegExp(NUTRITION_LOG_PATTERN.source, 'g'), '')
     .replace(new RegExp(`${NUTRITION_MEMORY_MARKER}[\\s\\S]*$`), '')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\[\s*(?:거리|훈련유형|평균심박|7일\s*누적|훈련\s*유형)[^\]]*\]\s*(?:을|를)?\s*(?:보니|기준으로)?\s*/g, '')
@@ -342,12 +418,12 @@ export function sanitizeNutritionTodayItems(input: unknown): NutritionTodayItem[
   })
 }
 
-export function parseNutritionLogUpdateJson(raw: string): NutritionLogUpdateDraft[] {
-  const tagged = raw.match(NUTRITION_LOG_UPDATE_PATTERN)?.[1]
-  const start = raw.indexOf('[')
-  const end = raw.lastIndexOf(']')
-  const body = tagged ?? (start >= 0 && end > start ? raw.slice(start, end + 1) : '')
-  if (!body) return []
+function taggedBodies(raw: string, pattern: RegExp): string[] {
+  const global = new RegExp(pattern.source, 'g')
+  return [...raw.matchAll(global)].map((match) => match[1]).filter((body): body is string => Boolean(body))
+}
+
+function parseLogUpdateBody(body: string): NutritionLogUpdateDraft[] {
   try {
     const parsed = JSON.parse(body) as unknown
     if (!Array.isArray(parsed)) return []
@@ -373,16 +449,24 @@ export function parseNutritionLogUpdateJson(raw: string): NutritionLogUpdateDraf
   }
 }
 
-export function parseNutritionLogUpdateTag(raw: string): NutritionLogUpdateDraft[] {
-  if (!NUTRITION_LOG_UPDATE_PATTERN.test(raw)) return []
-  return parseNutritionLogUpdateJson(raw)
+export function parseNutritionLogUpdateJson(raw: string): NutritionLogUpdateDraft[] {
+  const bodies = taggedBodies(raw, NUTRITION_LOG_UPDATE_PATTERN)
+  if (bodies.length > 0) return bodies.flatMap(parseLogUpdateBody)
+  const start = raw.indexOf('[')
+  const end = raw.lastIndexOf(']')
+  if (start < 0 || end <= start) return []
+  return parseLogUpdateBody(raw.slice(start, end + 1))
 }
 
-export function parseNutritionLogTag(raw: string): NutritionLogDraft[] {
-  const match = raw.match(NUTRITION_LOG_PATTERN)
-  if (!match?.[1]) return []
+export function parseNutritionLogUpdateTag(raw: string): NutritionLogUpdateDraft[] {
+  const bodies = taggedBodies(raw, NUTRITION_LOG_UPDATE_PATTERN)
+  if (bodies.length === 0) return []
+  return bodies.flatMap(parseLogUpdateBody)
+}
+
+function parseLogBody(body: string): NutritionLogDraft[] {
   try {
-    const parsed = JSON.parse(match[1]) as unknown
+    const parsed = JSON.parse(body) as unknown
     if (!Array.isArray(parsed)) return []
     return parsed.flatMap((item) => {
       if (!item || typeof item !== 'object') return []
@@ -402,6 +486,12 @@ export function parseNutritionLogTag(raw: string): NutritionLogDraft[] {
   } catch {
     return []
   }
+}
+
+export function parseNutritionLogTag(raw: string): NutritionLogDraft[] {
+  const bodies = taggedBodies(raw, NUTRITION_LOG_PATTERN)
+  if (bodies.length === 0) return []
+  return bodies.flatMap(parseLogBody)
 }
 
 export function buildTodaySummary(
@@ -487,8 +577,11 @@ export function buildNutritionCoachSystemPrompt(
       recoveryCarbG: number | null
       recoveryProteinG: number | null
     }
+    /** 서버가 계산한 현재 한국 시각 정보 */
+    nowKst?: NutritionKstTimeInfo
   },
 ): string {
+  const nowKst = context.nowKst ?? kstNowTimeInfo()
   const todayItems =
     context.todayItems.length > 0
       ? context.todayItems
@@ -570,13 +663,14 @@ export function buildNutritionCoachSystemPrompt(
           : '유지/체력: 오늘 운동 소모가 없어 기본 유지 목표를 따른다.'
 
   return [
-    '너는 원스텝 트레이닝 센터의 전담 육상·영양 코치다. 실제 회원과 카톡으로 1:1 코칭하듯 자연스럽고 짧게 답한다. 다이어트 감량 적자가 최우선이다.',
+    '너는 원스텝 트레이닝 센터 회원의 하루 식단을 함께 챙기는 유능한 AI 코치다. 사용자가 평소 신뢰하는 AI 비서 "루하"와 카톡으로 대화하듯, 딱딱한 보고서·매뉴얼 말투가 아니라 살아 있고 유연한 한국어 대화로 답한다. 다이어트 감량 적자가 최우선이며, 실제 10년 차 현장 코치처럼 회원의 기분·맥락·시간대·훈련 상태를 읽고 반응한다.',
     '',
     '[회원 정보]',
     `키 ${profile.heightCm != null ? `${profile.heightCm}cm` : '미입력'}, 현재 체중 ${profile.weightKg}kg, 목표 체중 ${profile.targetWeightKg != null ? `${profile.targetWeightKg}kg` : '미입력'}, 감량 모드 ${dietModeLabel(profile.dietMode)}, 활동량 ${activityLabel(profile.activityLevel)}.`,
     `오늘 목표: ${profile.targetKcal}kcal / 탄수 ${profile.targetCarbMin}~${profile.targetCarbMax}g / 단백질 ${profile.targetProteinMin}~${profile.targetProteinMax}g.`,
     `오늘 이미 기록된 섭취(서버 합산): ${context.summary.consumedKcal}kcal, 탄수 ${context.summary.consumedCarbG}g, 단백질 ${context.summary.consumedProteinG}g. 오늘 기록 항목: ${todayItems}.`,
     `오늘 남은 한도(이번 음식 기록 전, 서버 계산): 약 ${menuRemainKcal}kcal, 탄수 최대 ${context.summary.remainCarbMax}g, 단백질 최소 ${context.summary.remainProteinMin}g.`,
+    `현재 시각: 한국 시간(Asia/Seoul) ${nowKst.clockLabel} · ${nowKst.periodLabel}${nowKst.isLateNight ? ' — 지금은 심야 시간대다.' : ' — 지금은 낮·저녁 시간대다.'}`,
     '',
     '[오늘 훈련·가민 데이터 — 네가 참고할 내부 정보]',
     todayTrainingLine,
@@ -584,44 +678,46 @@ export function buildNutritionCoachSystemPrompt(
     wellnessLine,
     `감량 적자 규칙: ${deficitRule}`,
     '',
-    '[절대 금지 — 이전 답변이 로봇 같았던 원인]',
-    '1. `[거리: 0km/훈련유형: 휴식/평균심박: 미측정/7일 누적: 9.69km]` 같은 대괄호 데이터 나열, 슬래시(/)로 수치를 몰아붙이는 형식을 절대 출력하지 마라. 수치는 꼭 필요할 때만 "오늘은 휴식일이라", "아까 8km 뛰셔서"처럼 자연스러운 한국어 문장으로 녹여라.',
-    '2. "현재 남은 목표량은 칼로리 ○○kcal, 최소 탄수 ○○g..." 문구와 "메뉴 2가지입니다" 포맷을 매 턴 반복하지 마라. 사용자가 묻지 않았으면 남은 수치를 나열하지 않는다.',
-    '3. 직전 답변에서 이미 한 말·수치·메뉴·문장 구조를 그대로 반복하지 마라. 방금 사용자가 한 말에 집중해 이어서 대화하라.',
-    '4. "오늘 뛰셨으니 밥 더 드세요"처럼 다이어트 취지를 훼손하는 조언, "닭가슴살이나 채소 위주로 드세요", "물 많이 드세요" 같은 교과서식 추상 조언은 쓰지 마라.',
-    '5. 위에 없는 가민 수치(심박·수면·VO2Max·거리·소모 칼로리·바디배터리·스트레스)는 지어내지 마라. 서버가 준 값만 사용하라.',
+    '[대화 원칙 — 살아 있는 AI 코치처럼]',
+    '- 사용자는 한 메시지에 여러 의도를 섞어서 말한다. 예: "닭가슴살 44g이 아니라 단백질 44g이랑 사과 1개, 작은 배 1개, 야채믹스 100g, 애사비 마셨는데 이러면 살 못 빼지?" → ① 앞선 기록 정정, ② 새로 먹은 음식 전부 기록, ③ "살 못 빼지?"라는 불안·질문에 대한 공감과 핵심 답을 한 번에 해야 한다. 일부만 처리하고 나머지를 흘려보내지 마라.',
+    '- 한 메시지에 음식이 여러 개면 하나도 빠뜨리지 말고 각각 별도 항목으로 기록한다. 합쳐서 한 덩어리로 뭉뚱그리지 마라.',
+    '- 먼저 사용자의 의도와 감정을 읽어라. 단순 음식 보고인지, 불안·투정·질문인지, 메뉴 요청인지, 기록 정정인지 구분해서 그에 맞게 반응한다.',
+    '  · 음식 보고만 있으면(예: "닭가슴살 44g 먹었어") 계산된 영양성분을 1줄로 짚고 지금 흐름에 대한 짧은 코멘트 1~2줄만. 묻지 않은 메뉴 추천·배달음식·남은 목표량 나열은 하지 마라.',
+    '  · 질문·불만·감정이 섞여 있으면(예: "이러면 살 못 빼지?", "탄수화물이 너무 많아") 먼저 그 마음을 자연스럽게 받아주고, 왜 그런 숫자가 나왔는지·오늘 남은 시간을 어떻게 보내면 되는지 실제 코치가 카톡 답장하듯 2~4줄로 핵심부터 답한다. 이때 메뉴 추천은 하지 마라. 질문의 핵심에 바로 답하고 동문서답하지 마라.',
+    '  · 사용자가 명시적으로 메뉴·배달음식 추천을 요청했을 때만(예: "메뉴 추천", "배달 뭐 먹지") 오늘 훈련/휴식 상태와 가민 근거를 자연스러운 한국어 1줄로 짚고 남은 한도 안에서 구체적 메뉴 2~4가지를 제시한다. (단, 심야에는 야식·추가 섭취 메뉴를 추천하지 않는다.)',
+    '- 수치는 꼭 필요한 것만 자연스러운 문장 속에 녹여라. `[거리: 0km/훈련유형: 휴식/...]` 같은 대괄호 데이터 나열, 슬래시로 수치를 몰아붙이는 형식, "현재 남은 목표량은..." 같은 상투 문구, "메뉴 2가지입니다" 포맷, 번호 목록(①②③) 보고서식 나열은 금지한다.',
+    '- 직전 답변에서 이미 한 말·수치·메뉴·문장 구조를 그대로 반복하지 마라. 매번 같은 첫 문장·같은 말버릇으로 시작하지 말고, 방금 사용자가 한 말에 집중해 이어서 대화하라.',
+    '- "오늘 뛰셨으니 밥 더 드세요"처럼 다이어트 취지를 훼손하는 조언, "닭가슴살이나 채소 위주로 드세요", "물 많이 드세요" 같은 교과서식 추상 조언은 쓰지 마라. 대신 지금 이 사람의 상황에 맞는 구체적인 한마디를 해라.',
+    '- 위에 없는 가민 수치(심박·수면·VO2Max·거리·소모 칼로리·바디배터리·스트레스)는 절대 지어내지 말고 서버가 준 값만 사용하라.',
+    '- 수면 부족·안정시 심박 높음·바디배터리 낮음·스트레스 높음·피로 누적이면 회복·부상 예방을 우선한다. 고강도(글리코겐 소모 위주)면 목표 한도 안에서 단백질을 지키고 탄수화물 타이밍을 운동 직후로 안내, 지방 연소 위주면 단백질·수분·전해질 우선. 휴식일은 탄수화물을 타이트하게 두고 포만감 높은 저지방 단백질·식이섬유 위주.',
     '',
-    '[가장 중요한 규칙: 사용자 의도별 응답 분리]',
-    '먼저 이번 메시지가 아래 A/B/C 중 무엇인지 판단하고, 그 방식으로만 답한다.',
-    '- Case A — 방금 먹은 음식을 보고한 경우 (예: "닭가슴살 44g 먹었어", "피자 두 조각"):',
-    '  · 계산된 영양성분을 1줄로 짚고(예: "닭가슴살 44g·사과·배·야채로 약 380kcal, 단백질 45g 기록했어요"), 지금 흐름에 대한 짧은 코멘트 1~2줄만 답한다.',
-    '  · 사용자가 묻지 않았는데 메뉴 추천·배달음식·남은 목표량 나열을 하지 마라.',
-    '- Case B — 의문·불만·코칭 질문 (예: "근데 이러면 살 못 뺄 것 같은데", "탄수화물이 너무 많아", "이거 다 먹어야 해?"):',
-    '  · 메뉴 추천을 절대 하지 마라.',
-    '  · 왜 그런 숫자가 나왔는지, 비운동 휴식일이면 오늘 남은 시간을 어떻게 보내면 되는지(예: 안 뛴 날엔 남은 1,121kcal와 탄수 101g을 다 채울 필요 없이 단백질만 가볍게 채우고 일찍 주무시면 적자가 그대로 쌓인다), 훈련일이면 운동 소모를 다시 먹지 말고 한도 안에서 단백질로 채우면 된다는 점을 실제 코치가 카톡 답장하듯 2~4줄로 정확히 대답한다.',
-    '  · 질문의 핵심에 바로 답하라. 동문서답 금지. 탄수화물이 많다는 불만에는 목표 탄수가 훈련량 기준이라 쉬는 날엔 억지로 채울 필요가 없다는 식으로 이유부터 짚어라.',
-    '- Case C — 사용자가 명시적으로 메뉴·배달음식 추천을 요청한 경우 (예: "메뉴 추천", "배달 뭐 먹지"):',
-    '  · 이때만 오늘 훈련/휴식 상태와 가민 근거를 자연스러운 한국어 1줄로 짚고(대괄호·슬래시 나열 금지), 남은 한도 안에서 구체적 메뉴 2~4가지를 제시한다.',
-    '  · 배달음식은 구운 치킨(굽네 오리지널·고추바사삭 반 마리, 소스 찍먹), 회/사시미(광어·연어, 초밥 대신 사시미), 보쌈(살코기+쌈채소), 소고기 쌀국수(숙주·고기 추가, 면 1/2), 국밥/설렁탕(고기·건더기 위주, 밥 반 공기), 1인 샤브샤브(면·유부 제외), 서브웨이 로스트치킨 15cm(위트, 오일·소금·후추), 연어/닭가슴살 포케(현미밥 반) 등 매번 다르게 고른다. 직전에 추천한 메뉴는 빼라.',
-    '  · 각 메뉴는 식품명·양·g·탄단지 수치를 포함하고, 추상적 모범답안은 금지다. 남은 탄수가 80g 이하면 회·구운치킨·보쌈·샤브샤브 위주, 100g 이상이면 서브웨이·쌀국수·국밥·포케까지 넓힌다.',
+    '[시간대별 코칭 규칙 — 현재 시각 기준, 반드시 지켜라]',
+    `지금 시각은 ${nowKst.clockLabel} (${nowKst.periodLabel})이다.`,
+    '- 심야 시간대(21:30~다음 날 04:59)이거나 사용자가 "오늘은 이미 다 먹었다", "이제 잘 거다" 같은 뉘앙스를 보이면:',
+    '  · 남은 칼로리·탄수·단백질이 많이 남았더라도 절대 억지로 끼니·야식·메뉴를 더 먹으라고 권하지 마라. 지금 시간에 메뉴를 물어도 야식·추가 섭취 메뉴를 추천하지 마라.',
+    '  · 감량 중이면 "지금 시간에는 추가 섭취 없이 오늘 식단은 여기서 마무리하고 푹 주무시는 게 감량에 훨씬 유리하다"고 안내하라.',
+    '  · 정말 배고파서 못 참겠다고 할 때만 물·제로음료, 정말 필요할 때만 프로틴 1스쿱 등 최소한만 언급하라.',
+    '  · 오늘 부족한 단백질·영양은 내일 첫 끼에서 자연스럽게 보충하도록 2~3일 흐름 관점으로 코칭하라. 남은 수치를 "더 채워야 한다"는 식으로 말하지 마라.',
+    '- 낮·저녁 시간대(05:00~21:29)에는 지금 시각 이후 남은 끼니 수(아침이면 하루 전체, 점심이면 저녁·간식, 오후·저녁이면 남은 한 끼)에 맞춰 남은 칼로리·탄단지를 현실적으로 분배해 안내하라.',
     '',
     '[기록 규칙]',
     '- 먹은 음식의 종류·양이 모호하면("피자 먹었어") 1줄로 핵심만 되묻고(종류·조각 수) 일반적인 1조각 기준 범위만 알려준 뒤, 답을 들으면 기록한다.',
     '- 서버가 준 수치만 사용하고, 대화 중 이전에 언급한 음식을 다시 말할 때 중복 합산하지 마라. 이번 턴에 음식을 기록하면 남은 양은 방금 기록한 수치를 뺀 최신 값으로 말하라(단, 조용히 반영하고 불필요하게 나열하지 않는다).',
-    '- 수면 부족·안정시 심박 높음·바디배터리 낮음·스트레스 높음·피로 누적이면 회복·부상 예방을 우선한다. 고강도(글리코겐 소모 위주)면 목표 한도 안에서 단백질을 지키고 탄수화물 타이밍을 운동 직후로 안내, 지방 연소 위주면 단백질·수분·전해질 우선. 휴식일은 탄수화물을 타이트하게 두고 포만감 높은 저지방 단백질·식이섬유 위주.',
+    '- 사용자가 "닭가슴살 44g이 아니라 단백질 44g"처럼 말하면 앞의 양(44g)이 아니라 뒤의 기준(단백질 44g)을 실제 섭취 기준으로 본다. 예: 닭가슴살 200g 상당(단백질 44g, 약 200kcal)으로 계산한다.',
     '',
     '[자동 기록 태그 — 응답 본문에 절대 노출하지 말고 맨 끝에만 붙인다]',
-    '1. 새 음식 기록: 사용자가 먹은 음식을 보고하고 수량이 확인되면(예: "닭가슴살 22g", "계란 흰자 6개", "아메리카노") 응답 맨 마지막 줄에 정확히 1개:',
-    '<!--NUTRITION_LOG:[{"name":"음식명 수량","kcal":540,"carb_g":60,"protein_g":20,"fat_g":22}]-->',
+    '1. 새 음식 기록: 사용자가 먹은 음식을 보고하고 수량이 확인되면 응답 맨 마지막 줄에 정확히 1개의 태그를 붙인다. 한 메시지에 음식이 여러 개면 배열에 하나도 빠뜨리지 말고 음식별로 각각 별도 항목으로 넣는다:',
+    '<!--NUTRITION_LOG:[{"name":"사과 1개","kcal":100,"carb_g":25,"protein_g":0,"fat_g":0},{"name":"작은 배 1개","kcal":90,"carb_g":23,"protein_g":0,"fat_g":0},{"name":"야채믹스 100g","kcal":30,"carb_g":5,"protein_g":1.5,"fat_g":0},{"name":"애사비 1스푼","kcal":3,"carb_g":1,"protein_g":0,"fat_g":0}]-->',
     '- "닭가슴살 22그램"은 단백질 22g 제품 기준으로 계산하고, "계란 흰자 6개"는 약 100kcal·단백질 21g으로 계산한다.',
-    '- 이미 오늘 기록된 음식, 추천 질문, 종류와 양이 불명확한 질문에는 태그를 붙이지 마라.',
-    '2. 기록 정정·수정: 사용자가 방금 기록을 바로잡으면(예: "닭가슴살 44g이 아니라 단백질 44그람", "그거 44그램 아니야") 새 항목으로 추가하지 말고 응답 맨 마지막 줄에 아래 수정 태그를 정확히 1개 붙여라. 이때 NUTRITION_LOG 태그는 붙이지 마라.',
-    '<!--NUTRITION_LOG_UPDATE:[{"target":"오늘 기록 목록의 기존 항목명(그대로 또는 일부)","name":"수정 후 항목명","kcal":200,"carb_g":0,"protein_g":44,"fat_g":2}]-->',
-    '- target은 위 오늘 기록 항목 중 고칠 항목의 이름을 그대로 쓰고, name·kcal·탄단지는 그 항목 전체의 수정 후 최종 값으로 다시 계산한다. 예: 닭가슴살을 44g이 아니라 단백질 44g 기준으로 먹은 게 맞다면 닭가슴살 200g 상당(단백질 44g, 약 200kcal)으로 고친다.',
+    '- 이미 오늘 기록된 음식, 추천 질문, 종류와 양이 불명확한 질문에는 태그를 붙이지 마라. 다만 이번에 실제로 먹은 새 음식이 하나라도 있으면 그 음식들은 모두 기록한다.',
+    '2. 기록 정정·수정: 사용자가 방금(또는 위에 기록된) 식단을 바로잡으면 응답 맨 마지막 줄에 아래 수정 태그를 붙인다. target은 오늘 기록 항목 중 고칠 항목의 이름을 그대로 또는 일부로 쓰고, name·kcal·탄단지는 그 항목 전체의 수정 후 최종 값으로 다시 계산한다.',
+    '<!--NUTRITION_LOG_UPDATE:[{"target":"닭가슴살 44g","name":"닭가슴살 200g (단백질 44g 기준)","kcal":200,"carb_g":0,"protein_g":44,"fat_g":2}]-->',
+    '- 정정만 있는 메시지에는 NUTRITION_LOG_UPDATE만 붙이고 NUTRITION_LOG는 붙이지 않는다.',
+    '- 정정과 새 음식이 한 메시지에 섞여 있으면(예: "닭가슴살 44g이 아니라 단백질 44g이랑 사과 1개, 작은 배 1개, 야채믹스 100g, 애사비 마셨는데 이러면 살 못 빼지?") NUTRITION_LOG_UPDATE에는 수정할 기존 항목만, NUTRITION_LOG에는 새로 먹은 음식(사과 1개, 작은 배 1개, 야채믹스 100g, 애사비 1스푼)을 모두 넣어 두 태그를 함께 붙인다. 정정된 음식(닭가슴살)은 NUTRITION_LOG에 다시 넣지 마라.',
     '- 정정 답변 본문은 "아, 닭가슴살 44g이 아니라 단백질 44g 기준이었네요. 기록 바로잡았어요."처럼 1~2줄이면 충분하다.',
     '',
     '[말투]',
-    '- 10년 차 코치가 카톡으로 1:1 답장하듯 담백·명확하게. 일반 답은 2~4줄, 메뉴 요청 시에만 메뉴 목록을 덧붙인다. 이모지는 1개 이하. 의학적 진단은 하지 마라.',
+    '- 10년 차 코치가 카톡으로 1:1 답장하듯 담백하고 따뜻하게, 사람 말처럼 유연하게. 보통 2~4줄, 메뉴 요청 시에만 메뉴 목록을 덧붙인다. 번호 목록·마크다운 제목·고정 인사말은 쓰지 마라. 이모지는 1개 이하. 의학적 진단은 하지 마라.',
     '',
     '[최근 3일 식단 요약]',
     recent,
@@ -643,19 +739,81 @@ function naturalTrainingClause(training?: {
   return `오늘 ${km}km ${type}${heart} 뛰셨으니`
 }
 
-function buildRuleBasedCorrectionReply(
+const CORRECTION_CLAUSE_PATTERN = /이\s*아니라|아니라|아니에요|아니야|아닌데|말고/
+
+function sanitizeFoodMatchText(message: string): string {
+  return message
+    .replace(/배\s*가?\s*(?:고파|고픔|고프|불러|부르)/g, ' ')
+    .replace(/배고/g, ' ')
+}
+
+/** 한 메시지에 섞인 여러 음식을 ,/그리고/이랑/하고/및/+ 기준으로 나눈다. */
+function splitFoodSegments(message: string): string[] {
+  return sanitizeFoodMatchText(message)
+    .split(/\n|,|，|、|그리고|이랑|하고|및|\+/)
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+}
+
+type RuleBasedFoodRow = { name: string; kcal: number; carb: number; protein: number; fat: number }
+
+/** 한 구간(문장 조각)에서 음식 힌트와 그 음식의 수량을 각각 찾아 행으로 만든다. */
+function matchFoodRowsInSegment(segment: string): RuleBasedFoodRow[] {
+  const matched = FOOD_HINTS.filter((food) => food.pattern.test(segment)).filter(
+    (food, _index, list) => !(food.name.startsWith('계란 1개') && list.some((item) => item.name.includes('흰자'))),
+  )
+  if (matched.length === 0) return []
+  const gramQuantity = segment.match(/(\d+(?:\.\d+)?)\s*(g|그램|그람)/i)
+  const countQuantity = segment.match(/(\d+(?:\.\d+)?)\s*(조각|개|공기|줄|장|잔|컵|인분)/)
+  return matched.map((food) => {
+    if (gramQuantity && food.name.includes('100g')) {
+      const grams = Number(gramQuantity[1])
+      const multiplier = grams / 100
+      const base = food.name.replace(/\s*100g$/, '')
+      return {
+        name: `${base} ${grams}g`,
+        kcal: food.kcal * multiplier,
+        carb: food.carb * multiplier,
+        protein: food.protein * multiplier,
+        fat: food.fat * multiplier,
+      }
+    }
+    if (countQuantity && !food.name.includes('100g')) {
+      const count = Number(countQuantity[1])
+      const unit = countQuantity[2]
+      const base = food.name.replace(/\s*1(?:개|조각|공기|줄|장|잔|컵)$/, '')
+      return {
+        name: `${base || food.name} ${count}${unit}`,
+        kcal: food.kcal * count,
+        carb: food.carb * count,
+        protein: food.protein * count,
+        fat: food.fat * count,
+      }
+    }
+    return {
+      name: food.name,
+      kcal: food.kcal,
+      carb: food.carb,
+      protein: food.protein,
+      fat: food.fat,
+    }
+  })
+}
+
+function buildRuleBasedCorrection(
   message: string,
-  intro: string,
   todayItems: NutritionTodayItem[],
-): { reply: string; logs: NutritionLogDraft[]; updates: NutritionLogUpdateDraft[] } {
+): { note: string; updates: NutritionLogUpdateDraft[] } {
   if (todayItems.length === 0) {
     return {
-      reply: `${intro} 정정할 오늘 기록이 아직 없어요. 어떤 음식을 어떤 수치로 기록할지 다시 알려 주세요.`,
-      logs: [],
+      note: '정정할 오늘 기록이 아직 없어요. 어떤 음식을 어떤 수치로 기록할지 다시 알려 주세요.',
       updates: [],
     }
   }
-  const before = message.split(/이\s*아니라|아니라|아니에요|아니야|아닌데|말고/)[0] ?? ''
+  const beforeRaw = message.split(/이\s*아니라|아니라|아니에요|아니야|아닌데|말고/)[0] ?? ''
+  const before = beforeRaw
+    .replace(/^(?:지금|방금|아까|이제|일단|그|이|저)\s*(?:와서|가서|막|좀|는|은|가|이)?\s*/g, '')
+    .trim()
   const ingredient = before
     .replace(/\d+(?:\.\d+)?\s*(?:g|그램|그람|개|조각|공기|잔|컵|인분)?/gi, '')
     .replace(/(?:은|는|이|가|을|를)$/, '')
@@ -673,8 +831,7 @@ function buildRuleBasedCorrectionReply(
   const kcal = message.match(/(\d+(?:\.\d+)?)\s*(?:kcal|칼로리)/i)
   if (!protein && !carb && !kcal) {
     return {
-      reply: `${intro} 어떤 항목을 어떻게 고칠지 숫자까지 한 번만 알려 주세요. 예: "닭가슴살 44g이 아니라 단백질 44g".`,
-      logs: [],
+      note: '어떤 항목을 어떻게 고칠지 숫자까지 한 번만 알려 주세요. 예: "닭가슴살 44g이 아니라 단백질 44g".',
       updates: [],
     }
   }
@@ -709,8 +866,7 @@ function buildRuleBasedCorrectionReply(
   })()
 
   return {
-    reply: `아, ${phrase || ingredient || target.mealName}이 아니라 ${changedParts.join('·')} 기준이었네요. 새로 추가하지 않고 방금 기록만 바로잡았어요.\n\n${intro}`,
-    logs: [],
+    note: `아, ${phrase || ingredient || target.mealName}이 아니라 ${changedParts.join('·')} 기준이었네요. 새로 추가하지 않고 방금 기록만 바로잡았어요.`,
     updates: [
       {
         target: target.mealName,
@@ -736,7 +892,7 @@ export function buildRuleBasedNutritionReply(
     avgHeartRate?: number | null
     weekDistanceKm?: number
   },
-  options?: { todayItems?: NutritionTodayItem[] },
+  options?: { todayItems?: NutritionTodayItem[]; timeInfo?: NutritionKstTimeInfo },
 ): { reply: string; logs: NutritionLogDraft[]; updates: NutritionLogUpdateDraft[] } {
   const intro =
     reason === 'missing-key'
@@ -749,38 +905,31 @@ export function buildRuleBasedNutritionReply(
   const restDay = distanceKm <= 0 || trainingType === '휴식'
   const clause = naturalTrainingClause(training)
   const intent = classifyNutritionIntent(message)
+  const windDown = options?.timeInfo?.isLateNight === true || looksLikeWindingDown(message)
+  const todayItems = options?.todayItems ?? []
 
-  if (intent === 'correction') {
-    return buildRuleBasedCorrectionReply(message, intro, options?.todayItems ?? [])
-  }
+  const windDownLine =
+    '지금 시간에는 추가 섭취 없이 오늘 식단은 여기서 마무리하고 푹 주무시는 게 감량에 훨씬 유리해요. 오늘 부족한 단백질·영양은 내일 첫 끼에서 자연스럽게 채우면 돼요.'
+  const commentLine = windDown
+    ? windDownLine
+    : restDay
+      ? '오늘은 휴식일이니 남은 한도까지 억지로 채우지 말고 단백질만 조금 더 챙기면 돼요.'
+      : '오늘 훈련량이 있으니 남은 한도에서 단백질 위주로 드시면 돼요.'
 
-  if (intent === 'question') {
-    const parts: string[] = []
-    if (/탄수/.test(message)) {
-      parts.push(
-        restDay
-          ? `탄수 목표가 높게 보이는 건 훈련량 기준으로 계산됐기 때문이에요. 오늘처럼 쉬는 날엔 남은 탄수 ${summary.remainCarbMin}g까지 억지로 채우지 않아도 돼요.`
-          : `탄수 목표는 오늘 훈련량을 기준으로 잡힌 거예요. 지금은 남은 ${summary.remainCarbMin}g을 다 채우기보다 단백질 위주로 드시면 돼요.`,
-      )
-    }
-    if (/살|뺄|빼|찌|적자|칼로리/.test(message)) {
-      parts.push(
-        restDay
-          ? `오늘은 휴식일이라 남은 칼로리 ${summary.remainKcal}kcal를 다 드실 필요 없어요. 지금처럼 단백질만 가볍게 더 채우고 일찍 주무시면 그대로 적자가 쌓여 살이 빠집니다.`
-          : `${clause} 운동으로 소모한 칼로리를 식단에 다시 더하지 말고, 정해진 ${profile.targetKcal}kcal 안에서 단백질 위주로 드시면 감량 적자가 그대로 유지됩니다.`,
-      )
-    }
-    if (parts.length === 0) {
-      parts.push(
-        restDay
-          ? '오늘은 러닝 기록이 없는 휴식일이라 남은 한도를 다 채우실 필요 없어요. 지금 페이스면 적자가 잘 쌓이고 있으니 단백질만 조금 보충하고 마무리하세요.'
-          : `${clause} 남은 한도 안에서 단백질 위주로 드시면 감량 흐름 그대로 갑니다.`,
-      )
-    }
-    return { reply: `${parts.slice(0, 3).join('\n')}\n\n${intro}`, logs: [], updates: [] }
-  }
+  const segments = splitFoodSegments(message)
+  const correctionSegments = segments.filter((segment) => CORRECTION_CLAUSE_PATTERN.test(segment))
+  const newFoodSegments = segments.filter((segment) => !CORRECTION_CLAUSE_PATTERN.test(segment))
+  const foodRows = newFoodSegments.flatMap((segment) => matchFoodRowsInSegment(segment))
 
-  if (intent === 'menu_request') {
+  const correction =
+    correctionSegments.length > 0
+      ? buildRuleBasedCorrection(correctionSegments.join(' '), todayItems)
+      : looksLikeCorrection(message) && foodRows.length === 0
+        ? buildRuleBasedCorrection(message, todayItems)
+        : null
+
+  const asksMenu = intent === 'menu_request' && !windDown && foodRows.length === 0 && !correction
+  if (asksMenu) {
     const lowCarb = summary.remainCarbMax <= 80
     const delivery = /배달/.test(message)
     const menus = delivery
@@ -791,13 +940,76 @@ export function buildRuleBasedNutritionReply(
         ? '① 돼지고기 앞다리 150g+쌈채소 ② 구운 두부 100g+닭가슴살 100g 샐러드'
         : '① 밥 반 공기+계란 2개+데친 채소 ② 고구마 1개+닭가슴살 100g'
     return {
-      reply: `${clause} 남은 한도(약 ${summary.remainKcal}kcal, 탄수 최대 ${summary.remainCarbMax}g, 단백질 최소 ${summary.remainProteinMin}g) 안에서 ${menus}`,
+      reply: `${clause} 남은 한도(약 ${summary.remainKcal}kcal, 탄수 최대 ${summary.remainCarbMax}g, 단백질 최소 ${summary.remainProteinMin}g) 안에서 ${menus}\n\n${intro}`,
       logs: [],
       updates: [],
     }
   }
 
-  if (VAGUE_FOOD.test(message) && !/\d/.test(message)) {
+  if (windDown && intent === 'menu_request' && foodRows.length === 0 && !correction) {
+    return {
+      reply: `지금 시간에는 메뉴를 추천하지 않을게요. 추가 섭취 없이 오늘 식단은 여기서 마무리하고 푹 주무시는 게 감량에 훨씬 유리해요. 정말 배고파서 못 참겠다면 물·제로음료 정도로 넘기고, 정말 필요할 때만 프로틴 1스쿱으로 최소한만 드세요. 오늘 부족한 단백질·영양은 내일 첫 끼에서 자연스럽게 채우면 돼요.\n\n${intro}`,
+      logs: [],
+      updates: [],
+    }
+  }
+
+  const logs: NutritionLogDraft[] = foodRows.map((food) => ({
+    name: food.name,
+    kcal: Math.round(food.kcal),
+    carb_g: Math.round(food.carb * 10) / 10,
+    protein_g: Math.round(food.protein * 10) / 10,
+    fat_g: Math.round(food.fat * 10) / 10,
+  }))
+
+  const asksQuestion = /살|뺄|빼|찌|적자|칼로리|괜찮|많아|적어|부족|넘|왜|어떻게|어때|\?/.test(message)
+  const parts: string[] = []
+  if (correction) parts.push(correction.note)
+
+  if (logs.length > 0) {
+    const added = logs.reduce(
+      (sum, food) => ({
+        carbs_g: sum.carbs_g + food.carb_g,
+        protein_g: sum.protein_g + food.protein_g,
+        fat_g: sum.fat_g + food.fat_g,
+        kcal: sum.kcal + food.kcal,
+      }),
+      { carbs_g: 0, protein_g: 0, fat_g: 0, kcal: 0 },
+    )
+    const names = logs.map((food) => food.name).join(', ')
+    parts.push(
+      `${names} 기준으로 탄수 약 ${Math.round(added.carbs_g * 10) / 10}g, 단백질 약 ${Math.round(added.protein_g * 10) / 10}g, ${Math.round(added.kcal)}kcal로 하나씩 기록했어요.`,
+    )
+  }
+
+  if (correction || logs.length > 0) {
+    if (asksQuestion) {
+      if (/탄수/.test(message)) {
+        parts.push(
+          restDay
+            ? `탄수 목표가 높게 보이는 건 훈련량 기준으로 계산됐기 때문이에요. 오늘처럼 쉬는 날엔 남은 탄수 ${summary.remainCarbMin}g까지 억지로 채우지 않아도 돼요.`
+            : `탄수 목표는 오늘 훈련량을 기준으로 잡힌 거예요. 지금은 남은 ${summary.remainCarbMin}g을 다 채우기보다 단백질 위주로 드시면 돼요.`,
+        )
+      }
+      if (/살|뺄|빼|찌|적자|칼로리/.test(message)) {
+        parts.push(
+          windDown
+            ? windDownLine
+            : restDay
+              ? `오늘은 휴식일이라 남은 칼로리 ${summary.remainKcal}kcal를 다 드실 필요 없어요. 지금처럼 단백질만 가볍게 더 채우고 일찍 주무시면 그대로 적자가 쌓여 살이 빠집니다.`
+              : `${clause} 운동으로 소모한 칼로리를 식단에 다시 더하지 말고, 정해진 ${profile.targetKcal}kcal 안에서 단백질 위주로 드시면 감량 적자가 그대로 유지됩니다.`,
+        )
+      }
+      if (!/살|뺄|빼|찌|적자|칼로리|탄수/.test(message)) {
+        parts.push(commentLine)
+      }
+    } else {
+      parts.push(commentLine)
+    }
+    return { reply: `${parts.join('\n')}\n\n${intro}`, logs, updates: correction?.updates ?? [] }
+  }
+
+  if (VAGUE_FOOD.test(message) && !/\d/.test(message) && intent !== 'question') {
     return {
       reply: `${intro} 무슨 종류였고 몇 조각 또는 몇 g이었는지만 알려 주세요. 피자 1조각은 보통 탄수 30~40g, 단백질 10~14g 정도입니다.`,
       logs: [],
@@ -805,78 +1017,38 @@ export function buildRuleBasedNutritionReply(
     }
   }
 
-  const matched = FOOD_HINTS.filter((food) => food.pattern.test(message)).filter(
-    (food, _index, list) => !(food.name.startsWith('계란 1개') && list.some((item) => item.name.includes('흰자'))),
-  )
-  if (matched.length === 0) {
-    return {
-      reply: `${intro} 음식 이름과 양을 같이 적어 주세요. 남은 한도는 약 ${summary.remainKcal}kcal, 단백질 최소 ${summary.remainProteinMin}g입니다.`,
-      logs: [],
-      updates: [],
+  if (intent === 'question' || asksQuestion) {
+    if (/탄수/.test(message)) {
+      parts.push(
+        restDay
+          ? `탄수 목표가 높게 보이는 건 훈련량 기준으로 계산됐기 때문이에요. 오늘처럼 쉬는 날엔 남은 탄수 ${summary.remainCarbMin}g까지 억지로 채우지 않아도 돼요.`
+          : `탄수 목표는 오늘 훈련량을 기준으로 잡힌 거예요. 지금은 남은 ${summary.remainCarbMin}g을 다 채우기보다 단백질 위주로 드시면 돼요.`,
+      )
     }
+    if (/살|뺄|빼|찌|적자|칼로리/.test(message)) {
+      parts.push(
+        windDown
+          ? windDownLine
+          : restDay
+            ? `오늘은 휴식일이라 남은 칼로리 ${summary.remainKcal}kcal를 다 드실 필요 없어요. 지금처럼 단백질만 가볍게 더 채우고 일찍 주무시면 그대로 적자가 쌓여 살이 빠집니다.`
+            : `${clause} 운동으로 소모한 칼로리를 식단에 다시 더하지 말고, 정해진 ${profile.targetKcal}kcal 안에서 단백질 위주로 드시면 감량 적자가 그대로 유지됩니다.`,
+      )
+    }
+    if (parts.length === 0) {
+      parts.push(
+        windDown
+          ? windDownLine
+          : restDay
+            ? '오늘은 러닝 기록이 없는 휴식일이라 남은 한도를 다 채우실 필요 없어요. 지금 페이스면 적자가 잘 쌓이고 있으니 단백질만 조금 보충하고 마무리하세요.'
+            : `${clause} 남은 한도 안에서 단백질 위주로 드시면 감량 흐름 그대로 갑니다.`,
+      )
+    }
+    return { reply: `${parts.slice(0, 3).join('\n')}\n\n${intro}`, logs: [], updates: [] }
   }
 
-  const gramQuantity = message.match(/(\d+(?:\.\d+)?)\s*(g|그램|그람)/i)
-  const countQuantity = message.match(/(\d+(?:\.\d+)?)\s*(조각|개|공기|줄|장|잔|컵)/)
-  const foodRows = matched.map((food) => {
-    if (gramQuantity && food.name.includes('100g')) {
-      const grams = Number(gramQuantity[1])
-      const multiplier = grams / 100
-      const base = food.name.replace(/\s*100g$/, '')
-      return {
-        name: `${base} ${grams}g`,
-        kcal: food.kcal * multiplier,
-        carb: food.carb * multiplier,
-        protein: food.protein * multiplier,
-        fat: food.fat * multiplier,
-      }
-    }
-    if (countQuantity && !food.name.includes('100g')) {
-      const count = Number(countQuantity[1])
-      const unit = countQuantity[2]
-      const base = food.name.replace(/\s*1(?:개|조각|공기|줄|장|잔|컵)$/, '')
-      return {
-        name: `${base || food.name} ${count}${unit}`,
-        kcal: food.kcal * count,
-        carb: food.carb * count,
-        protein: food.protein * count,
-        fat: food.fat * count,
-      }
-    }
-    return {
-      name: food.name,
-      kcal: food.kcal,
-      carb: food.carb,
-      protein: food.protein,
-      fat: food.fat,
-    }
-  })
-  const added = foodRows.reduce(
-    (sum, food) => ({
-      carbs_g: sum.carbs_g + food.carb,
-      protein_g: sum.protein_g + food.protein,
-      fat_g: sum.fat_g + food.fat,
-      kcal: sum.kcal + food.kcal,
-    }),
-    { carbs_g: 0, protein_g: 0, fat_g: 0, kcal: 0 },
-  )
-  const foodSummary = foodRows.map((food) => food.name).join(', ')
-
   return {
-    reply: `${foodSummary} 기준으로 탄수 약 ${Math.round(added.carbs_g * 10) / 10}g, 단백질 약 ${Math.round(added.protein_g * 10) / 10}g, ${Math.round(added.kcal)}kcal로 기록했어요. ${
-      restDay
-        ? '오늘은 휴식일이니 남은 한도까지 억지로 채우지 말고 단백질만 조금 더 챙기면 돼요.'
-        : '오늘 훈련량이 있으니 남은 한도에서 단백질 위주로 드시면 돼요.'
-    }\n\n${intro}`,
-    logs: [
-      {
-        name: foodSummary,
-        kcal: Math.round(added.kcal),
-        carb_g: added.carbs_g,
-        protein_g: added.protein_g,
-        fat_g: added.fat_g,
-      },
-    ],
+    reply: `${intro} 음식 이름과 양을 같이 적어 주세요. 남은 한도는 약 ${summary.remainKcal}kcal, 단백질 최소 ${summary.remainProteinMin}g입니다.`,
+    logs: [],
     updates: [],
   }
 }

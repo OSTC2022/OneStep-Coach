@@ -5,6 +5,7 @@ import {
   buildTodaySummary,
   cleanNutritionCoachReply,
   kstDateDaysAgo,
+  kstNowTimeInfo,
   kstTodayKey,
   hasConfirmedFoodQuantity,
   looksLikeCorrection,
@@ -41,7 +42,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.5-flash'] as const
+const GEMINI_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'] as const
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
 const GROQ_MODEL = 'llama-3.3-70b-versatile'
 
@@ -139,8 +140,8 @@ async function callGemini(
           parts: [{ text: message.content }],
         })),
         generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: 700,
+          temperature: 0.5,
+          maxOutputTokens: 1200,
         },
       }),
     })
@@ -174,8 +175,8 @@ async function callGroq(
       },
       body: JSON.stringify({
         model: GROQ_MODEL,
-        temperature: 0.3,
-        max_tokens: 700,
+        temperature: 0.5,
+        max_tokens: 1200,
         messages: [
           { role: 'system', content: systemPrompt },
           ...messages.map((message) => ({ role: message.role, content: message.content })),
@@ -452,12 +453,41 @@ function correctionExtractionPrompt(todayItems: NutritionTodayItem[]): string {
           .join('\n')
       : '없음'
   return [
-    '사용자가 방금 직전 식단 기록을 정정했다. 새 항목을 추가하지 말고, 아래 오늘 기록 중 정정 대상 항목을 찾아 수정 후 전체 값으로 바꿔라.',
+    '사용자 메시지에 섞여 있는 식단 기록 정정 부분만 뽑아라. 새로 먹은 음식은 여기서 다루지 않는다.',
+    '아래 오늘 기록 중 정정 대상 항목을 찾아 수정 후 전체 값으로 바꿔라.',
     '오늘 기록:',
     items,
     '형식: [{"target":"정정 대상 기존 항목명","name":"수정 후 항목명","kcal":0,"carb_g":0,"protein_g":0,"fat_g":0}]',
+    '예: "닭가슴살 44g이 아니라 단백질 44g" → 닭가슴살 200g 상당(단백질 44g, 약 200kcal, 지방 2g).',
     '정정 대상이 없거나 불명확하면 [] 만 출력하라. 설명 문장은 쓰지 마라.',
   ].join('\n')
+}
+
+function foodExtractionPrompt(): string {
+  return [
+    '사용자 문장에서 실제로 새로 먹은 음식만 모두 뽑아 JSON 배열로 추출하라.',
+    '한 문장에 여러 음식이 있으면 하나도 빠뜨리지 말고 음식별로 각각 별도 항목으로 넣어라.',
+    '형식: [{"name":"음식명 수량","kcal":0,"carb_g":0,"protein_g":0,"fat_g":0}]',
+    '예: "사과 1개, 작은 배 1개, 야채믹스 100g, 애사비 마셨는데" → [{"name":"사과 1개","kcal":100,"carb_g":25,"protein_g":0,"fat_g":0},{"name":"작은 배 1개","kcal":90,"carb_g":23,"protein_g":0,"fat_g":0},{"name":"야채믹스 100g","kcal":30,"carb_g":5,"protein_g":1.5,"fat_g":0},{"name":"애사비 1스푼","kcal":3,"carb_g":1,"protein_g":0,"fat_g":0}]',
+    '"닭가슴살 44g이 아니라 단백질 44g"처럼 정정 문구의 대상 음식은 새 음식으로 넣지 마라.',
+    '닭가슴살 22g은 단백질 22g 제품 기준으로, 계란 흰자 6개는 약 100kcal·단백질 21g으로 계산하라.',
+    '추천 질문이거나 먹은 음식이 없으면 [] 만 출력하라. 음식 이름은 알겠는데 수량·종류가 불명확하면 [] 만 출력하라. 설명 문장은 쓰지 마라.',
+  ].join('\n')
+}
+
+/**
+ * 정정으로 처리된 항목(또는 그 이름과 같은 항목)이 새 기록 배열에 다시 섞여 들어오지 않게 거른다.
+ */
+function isCorrectionDraft(draft: NutritionLogDraft, updates: NutritionLogUpdateDraft[]): boolean {
+  const name = normalizeFoodKey(draft.name)
+  if (!name) return false
+  return updates.some((update) => {
+    const target = normalizeFoodKey(update.target)
+    const nextName = normalizeFoodKey(update.name)
+    const matchesTarget = Boolean(target) && (name === target || name.includes(target) || target.includes(name))
+    const matchesNext = Boolean(nextName) && (name === nextName || name.includes(nextName) || nextName.includes(name))
+    return matchesTarget || matchesNext
+  })
 }
 
 export async function GET(request: Request) {
@@ -579,11 +609,13 @@ export async function POST(request: Request) {
     profile,
     memberId ? [] : sanitizeNutritionTodayItems(record.todayItems),
   )
+  const nowKst = kstNowTimeInfo()
   const systemPrompt = buildNutritionCoachSystemPrompt(profile, {
     todayItems: context.todayItems,
     recentLogs: context.recentLogs,
     summary: context.summary,
     todayRun: context.todayRun,
+    nowKst,
   })
 
   const correction = looksLikeCorrection(lastUser)
@@ -592,6 +624,7 @@ export async function POST(request: Request) {
     generated.text == null
       ? buildRuleBasedNutritionReply(lastUser, profile, generated.reason, context.summary, context.todayRun, {
           todayItems: context.todayItems,
+          timeInfo: nowKst,
         })
       : null
   const rawReply = generated.text ?? fallback?.reply ?? ''
@@ -600,61 +633,74 @@ export async function POST(request: Request) {
     ? parseNutritionLogUpdateTag(generated.text)
     : (fallback?.updates ?? [])
 
-  // 정정 메시지는 새 기록으로 중복 추가하지 않고 기존 기록만 수정한다.
+  // 정정 문장이 있는데 모델이 수정 태그를 빠뜨렸으면 기존 기록에서 정정 부분만 보완 추출한다.
   if (correction && updates.length === 0 && generated.text) {
     const corrected = await generateCoachText(correctionExtractionPrompt(context.todayItems), [
       { role: 'user', content: lastUser },
     ])
     if (corrected.text) updates = parseNutritionLogUpdateJson(corrected.text)
   }
-  if (correction || updates.length > 0) {
-    drafts = []
-  }
 
-  if (!correction && updates.length === 0 && drafts.length === 0 && looksLikeFoodIntake(lastUser)) {
-    const extracted = await generateCoachText(
-      [
-        '사용자 문장에서 실제로 먹은 음식만 JSON 배열로 추출하라.',
-        '형식: [{"name":"음식명 수량","kcal":0,"carb_g":0,"protein_g":0,"fat_g":0}]',
-        '닭가슴살 22g은 단백질 22g 제품 기준으로, 계란 흰자 6개는 약 100kcal·단백질 21g으로 계산하라.',
-        '추천 질문이거나 먹은 음식이 없으면 [] 만 출력하라. 수량이나 종류가 불명확하면 [] 만 출력하라. 설명 문장은 쓰지 마라.',
-      ].join('\n'),
-      [{ role: 'user', content: lastUser }],
-    )
-    drafts = extracted.text ? parseNutritionLogJson(extracted.text) : []
-    if (drafts.length === 0 && hasConfirmedFoodQuantity(lastUser)) {
-      drafts = buildRuleBasedNutritionReply(
-        lastUser,
-        profile,
-        generated.text == null ? generated.reason : 'unavailable',
-        context.summary,
-        context.todayRun,
-        { todayItems: context.todayItems },
-      ).logs
+  // 본 응답 모델이 새 음식 태그를 빠뜨리거나 일부만 넣는 경우를 대비해,
+  // 보조 추출기로 모든 새 음식을 한 번 더 확인하고 아직 없는 항목만 합친다.
+  if (generated.text && looksLikeFoodIntake(lastUser)) {
+    const extracted = await generateCoachText(foodExtractionPrompt(), [{ role: 'user', content: lastUser }])
+    const extraDrafts = extracted.text ? parseNutritionLogJson(extracted.text) : []
+    if (extraDrafts.length > 0) {
+      const seen = drafts.map((draft) => normalizeFoodKey(draft.name)).filter(Boolean)
+      for (const draft of extraDrafts) {
+        const key = normalizeFoodKey(draft.name)
+        if (!key) continue
+        const duplicate = seen.some((existing) => existing === key || existing.includes(key) || key.includes(existing))
+        if (duplicate) continue
+        drafts.push(draft)
+        seen.push(key)
+      }
     }
   }
 
-  let persisted: {
-    todayItems: NutritionTodayItem[]
-    summary: NutritionTodaySummary
-    loggedItems: NutritionTodayItem[]
-    saveError?: string
+  // 정정으로 처리된 항목은 새 기록으로 중복 추가하지 않는다. (정정과 새 음식이 섞인 경우 새 음식만 남긴다)
+  if (updates.length > 0) {
+    drafts = drafts.filter((draft) => !isCorrectionDraft(draft, updates))
   }
+
+  // AI가 응답하지 못한 경우에도 규칙 기반으로 다중 음식 기록을 확보한다.
+  if (generated.text == null && drafts.length === 0 && hasConfirmedFoodQuantity(lastUser)) {
+    drafts = buildRuleBasedNutritionReply(
+      lastUser,
+      profile,
+      generated.reason,
+      context.summary,
+      context.todayRun,
+      { todayItems: context.todayItems, timeInfo: nowKst },
+    ).logs
+  }
+
+  let todayItems = context.todayItems
+  let summary = context.summary
+  let loggedItems: NutritionTodayItem[] = []
+  let saveError: string | undefined
   let updatedItems: NutritionTodayItem[] = []
+
+  // 1) 기존 기록 정정
   if (updates.length > 0) {
     const updated = await persistUpdates(context, updates)
-    persisted = {
-      todayItems: updated.todayItems,
-      summary: updated.summary,
-      loggedItems: [],
-      saveError: updated.saveError,
-    }
+    todayItems = updated.todayItems
+    summary = updated.summary
     updatedItems = updated.updatedItems
-  } else if (correction) {
-    persisted = { todayItems: context.todayItems, summary: context.summary, loggedItems: [] }
-  } else {
-    persisted = await persistLogs(context, drafts)
+    saveError = updated.saveError
   }
+
+  // 2) 새 음식 기록 (정정과 새 음식이 한 메시지에 함께 있어도 둘 다 반영)
+  if (drafts.length > 0) {
+    const logged = await persistLogs({ ...context, todayItems, summary }, drafts)
+    todayItems = logged.todayItems
+    summary = logged.summary
+    loggedItems = logged.loggedItems
+    saveError = saveError ?? logged.saveError
+  }
+
+  const persisted = { todayItems, summary, loggedItems, saveError }
 
   const previousReplies = messages
     .filter((message) => message.role === 'assistant')
