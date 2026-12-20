@@ -16,6 +16,12 @@ import {
 import type { ProfileApprovalStatus } from '@/lib/types'
 import { getPublicSupabaseEnv, hasPublicSupabaseEnv } from '@/lib/supabase/env'
 import { buildLoginRedirectUrl, getSafeNextPath } from '@/lib/auth/safe-next-path'
+import {
+  SUPABASE_AUTH_COOKIE_OPTIONS,
+  getRememberMeFromCookieList,
+  mergeSupabaseAuthCookieOptions,
+} from '@/lib/auth/remember-me'
+import { shouldBypassSupabaseSession } from '@/lib/supabase/auth-bypass'
 
 const AUTH_STATUS_PATHS = ['/auth/pending', '/auth/rejected'] as const
 
@@ -218,17 +224,44 @@ function finalizeProxyResponse(
   return applySupabaseAuthCookieClears(request, response, staleSession)
 }
 
-function redirectWithSessionCookies(url: URL, supabaseResponse: NextResponse) {
-  const redirectResponse = NextResponse.redirect(url)
-  supabaseResponse.cookies.getAll().forEach((cookie) => {
+function copySessionCookies(
+  request: NextRequest,
+  from: NextResponse,
+  to: NextResponse,
+) {
+  const rememberMe = getRememberMeFromCookieList(request.cookies.getAll())
+  from.cookies.getAll().forEach((cookie) => {
     const { name, value, domain: _domain, ...options } = cookie
-    redirectResponse.cookies.set(name, value, options)
+    to.cookies.set(
+      name,
+      value,
+      mergeSupabaseAuthCookieOptions(name, options, rememberMe, value),
+    )
   })
-  return redirectResponse
+  for (const header of ['cache-control', 'expires', 'pragma'] as const) {
+    const value = from.headers.get(header)
+    if (value) to.headers.set(header, value)
+  }
+  return to
+}
+
+function redirectWithSessionCookies(
+  url: URL,
+  request: NextRequest,
+  supabaseResponse: NextResponse,
+) {
+  return copySessionCookies(
+    request,
+    supabaseResponse,
+    NextResponse.redirect(url),
+  )
 }
 
 export async function updateSession(request: NextRequest) {
-  if (request.nextUrl.pathname.startsWith('/_next')) {
+  if (
+    request.nextUrl.pathname.startsWith('/_next') ||
+    shouldBypassSupabaseSession(request.nextUrl.pathname)
+  ) {
     return NextResponse.next({ request })
   }
 
@@ -260,11 +293,19 @@ export async function updateSession(request: NextRequest) {
 
   try {
     const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+      cookieOptions: {
+        path: SUPABASE_AUTH_COOKIE_OPTIONS.path,
+        sameSite: SUPABASE_AUTH_COOKIE_OPTIONS.sameSite,
+        httpOnly: SUPABASE_AUTH_COOKIE_OPTIONS.httpOnly,
+        secure: SUPABASE_AUTH_COOKIE_OPTIONS.secure,
+        maxAge: SUPABASE_AUTH_COOKIE_OPTIONS.maxAge,
+      },
       cookies: {
         getAll() {
           return request.cookies.getAll()
         },
-        setAll(cookiesToSet) {
+        setAll(cookiesToSet, headers) {
+          const rememberMe = getRememberMeFromCookieList(request.cookies.getAll())
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value),
           )
@@ -272,8 +313,14 @@ export async function updateSession(request: NextRequest) {
             request,
           })
           cookiesToSet.forEach(({ name, value, options }) => {
-            const { domain: _domain, ...cookieOptions } = options ?? {}
-            supabaseResponse.cookies.set(name, value, cookieOptions)
+            supabaseResponse.cookies.set(
+              name,
+              value,
+              mergeSupabaseAuthCookieOptions(name, options, rememberMe, value),
+            )
+          })
+          Object.entries(headers).forEach(([key, value]) => {
+            supabaseResponse.headers.set(key, value)
           })
         },
       },
@@ -310,6 +357,7 @@ export async function updateSession(request: NextRequest) {
           ),
           request.nextUrl.origin,
         ),
+        request,
         supabaseResponse,
       )
     }
@@ -321,7 +369,7 @@ export async function updateSession(request: NextRequest) {
       const url = request.nextUrl.clone()
       url.pathname = '/auth/login'
       url.search = ''
-      return redirectWithSessionCookies(url, supabaseResponse)
+      return redirectWithSessionCookies(url, request, supabaseResponse)
     }
 
     if (user) {
@@ -356,7 +404,7 @@ export async function updateSession(request: NextRequest) {
         const url = request.nextUrl.clone()
         url.pathname =
           approvalStatus === 'rejected' ? '/auth/rejected' : '/auth/pending'
-        return redirectWithSessionCookies(url, supabaseResponse)
+        return redirectWithSessionCookies(url, request, supabaseResponse)
       }
 
       if (
@@ -366,7 +414,7 @@ export async function updateSession(request: NextRequest) {
         const role = await resolveUserSessionRole(supabase, user)
         const url = request.nextUrl.clone()
         url.pathname = getDefaultDashboardPath(role)
-        return redirectWithSessionCookies(url, supabaseResponse)
+        return redirectWithSessionCookies(url, request, supabaseResponse)
       }
     }
 
@@ -386,7 +434,7 @@ export async function updateSession(request: NextRequest) {
         } else {
           url.pathname = getDefaultDashboardPath(role)
         }
-        return redirectWithSessionCookies(url, supabaseResponse)
+        return redirectWithSessionCookies(url, request, supabaseResponse)
       }
     }
 
@@ -403,7 +451,7 @@ export async function updateSession(request: NextRequest) {
       const [pathname, search = ''] = nextPath.split('?')
       url.pathname = pathname
       url.search = search ? `?${search}` : ''
-      return redirectWithSessionCookies(url, supabaseResponse)
+      return redirectWithSessionCookies(url, request, supabaseResponse)
     }
 
     return finalizeProxyResponse(request, supabaseResponse, staleSession)

@@ -4,6 +4,7 @@ import { getPublicSupabaseEnv } from '@/lib/supabase/env'
 import {
   SUPABASE_AUTH_COOKIE_OPTIONS,
   getRememberMeFromCookieList,
+  mergeSupabaseAuthCookieOptions,
 } from '@/lib/auth/remember-me'
 
 /**
@@ -16,6 +17,13 @@ export async function createClient() {
   const cookieStore = await cookies()
 
   return createServerClient(url, anonKey, {
+    cookieOptions: {
+      path: SUPABASE_AUTH_COOKIE_OPTIONS.path,
+      sameSite: SUPABASE_AUTH_COOKIE_OPTIONS.sameSite,
+      httpOnly: SUPABASE_AUTH_COOKIE_OPTIONS.httpOnly,
+      secure: SUPABASE_AUTH_COOKIE_OPTIONS.secure,
+      maxAge: SUPABASE_AUTH_COOKIE_OPTIONS.maxAge,
+    },
     cookies: {
       getAll() {
         return cookieStore.getAll()
@@ -24,13 +32,10 @@ export async function createClient() {
         try {
           const rememberMe = getRememberMeFromCookieList(cookieStore.getAll())
           cookiesToSet.forEach(({ name, value, options }) => {
-            const { domain: _domain, ...cookieOptions } = options ?? {}
             cookieStore.set(
               name,
               value,
-              rememberMe && name.startsWith('sb-')
-                ? { ...cookieOptions, ...SUPABASE_AUTH_COOKIE_OPTIONS }
-                : cookieOptions,
+              mergeSupabaseAuthCookieOptions(name, options, rememberMe, value),
             )
           })
         } catch (error) {

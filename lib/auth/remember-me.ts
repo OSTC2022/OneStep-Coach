@@ -26,7 +26,7 @@ export function getRememberMeFromCookieList(
 
 type CookieOptionBag = {
   maxAge?: number
-  expires?: Date
+  expires?: Date | number
   path?: string
   sameSite?: 'lax' | 'strict' | 'none' | boolean
   secure?: boolean
@@ -67,5 +67,91 @@ export const SUPABASE_AUTH_COOKIE_OPTIONS = {
   path: '/',
   sameSite: 'lax' as const,
   httpOnly: false,
+  secure: process.env.NODE_ENV === 'production',
   maxAge: REMEMBER_ME_MAX_AGE_SECONDS,
+}
+
+function isCookieRemoval(options: CookieOptionBag | undefined, value?: string) {
+  if (value === '') return true
+  if (options?.maxAge === 0) return true
+  if (options?.expires instanceof Date && options.expires.getTime() <= Date.now()) {
+    return true
+  }
+  if (typeof options?.expires === 'number' && options.expires <= Date.now()) {
+    return true
+  }
+  return false
+}
+
+/**
+ * Supabase가 넘긴 쿠키 옵션 위에 자동 로그인 기간을 다시 씌웁니다.
+ * `@supabase/ssr`는 cookieOptions.maxAge를 400일로 덮어쓰므로, set 직전에 반드시 호출합니다.
+ * 삭제(maxAge 0)에는 90일을 다시 넣지 않습니다.
+ */
+export function mergeSupabaseAuthCookieOptions<T extends CookieOptionBag>(
+  name: string,
+  options: T | undefined,
+  rememberMe: boolean,
+  value?: string,
+): T {
+  const incoming = { ...(options ?? {}) } as T & CookieOptionBag
+  delete incoming.domain
+
+  if (!name.startsWith('sb-')) return incoming as T
+
+  if (isCookieRemoval(incoming, value)) {
+    return {
+      ...incoming,
+      path: '/',
+      sameSite: 'lax',
+      secure: SUPABASE_AUTH_COOKIE_OPTIONS.secure,
+      httpOnly: false,
+      maxAge: 0,
+      expires: new Date(0),
+    } as T
+  }
+
+  if (!rememberMe) {
+    const sessionCookie = {
+      ...incoming,
+      path: '/',
+      sameSite: 'lax' as const,
+      secure: SUPABASE_AUTH_COOKIE_OPTIONS.secure,
+      httpOnly: false,
+    }
+    delete sessionCookie.maxAge
+    delete sessionCookie.expires
+    return sessionCookie as T
+  }
+
+  const persisted = {
+    ...incoming,
+    ...SUPABASE_AUTH_COOKIE_OPTIONS,
+  }
+  delete persisted.expires
+  return persisted as T
+}
+
+/** 브라우저에서 자동 로그인 여부를 읽습니다. 쿠키가 없으면 유지가 기본값입니다. */
+export function readBrowserRememberMe(): boolean {
+  if (typeof document === 'undefined') return true
+
+  const prefix = `${REMEMBER_ME_COOKIE}=`
+  for (const part of document.cookie.split(';')) {
+    const trimmed = part.trim()
+    if (!trimmed.startsWith(prefix)) continue
+    try {
+      return decodeURIComponent(trimmed.slice(prefix.length)) !== '0'
+    } catch {
+      return trimmed.slice(prefix.length) !== '0'
+    }
+  }
+
+  try {
+    if (window.localStorage.getItem(REMEMBER_ME_STORAGE_KEY) === '0') return false
+  } catch {
+    // ignore storage errors
+  }
+
+  return true
 }

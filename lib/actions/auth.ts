@@ -38,31 +38,31 @@ async function applyRememberMeCookies(rememberMe: boolean) {
   const cookieStore = await cookies()
   const secure = process.env.NODE_ENV === 'production'
 
-  if (rememberMe) {
-    cookieStore.set(REMEMBER_ME_COOKIE, '1', {
-      path: '/',
-      maxAge: REMEMBER_ME_MAX_AGE_SECONDS,
-      sameSite: 'lax',
-      secure,
-      httpOnly: true,
-    })
-    for (const cookie of cookieStore.getAll()) {
-      if (!cookie.name.startsWith('sb-')) continue
-      cookieStore.set(cookie.name, cookie.value, {
-        ...SUPABASE_AUTH_COOKIE_OPTIONS,
-        secure,
-      })
-    }
-    return
-  }
-
-  cookieStore.set(REMEMBER_ME_COOKIE, '0', {
+  cookieStore.set(REMEMBER_ME_COOKIE, rememberMe ? '1' : '0', {
     path: '/',
     maxAge: REMEMBER_ME_MAX_AGE_SECONDS,
     sameSite: 'lax',
     secure,
-    httpOnly: true,
+    // 브라우저 클라이언트가 자동 로그인 해제 여부를 읽을 수 있게 한다.
+    httpOnly: false,
   })
+
+  for (const cookie of cookieStore.getAll()) {
+    if (!cookie.name.startsWith('sb-')) continue
+    if (rememberMe) {
+      cookieStore.set(cookie.name, cookie.value, {
+        ...SUPABASE_AUTH_COOKIE_OPTIONS,
+        secure,
+      })
+      continue
+    }
+    cookieStore.set(cookie.name, cookie.value, {
+      path: '/',
+      sameSite: 'lax',
+      secure,
+      httpOnly: false,
+    })
+  }
 }
 
 export async function signIn(
@@ -74,6 +74,8 @@ export async function signIn(
   const loginInput = (formData.get('email') as string)?.trim() ?? ''
   const password = formData.get('password') as string
   const rememberMe = formData.get('remember_me') === 'on'
+  // 로그인 쿠키를 쓰기 전에 자동 로그인 선택을 먼저 저장한다.
+  await applyRememberMeCookies(rememberMe)
 
   const resolved = await resolveLoginAuthEmail(loginInput)
   if (resolved.error) {

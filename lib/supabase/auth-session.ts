@@ -85,14 +85,6 @@ export function forgetInvalidAuthCookieKey(cookieKey: string) {
   invalidAuthCookieKeys.delete(cookieKey)
 }
 
-async function clearStaleAuthSession(supabase: SupabaseClient) {
-  try {
-    await supabase.auth.signOut({ scope: 'local' })
-  } catch {
-    // Stale cookies may already be unusable — best effort only.
-  }
-}
-
 export type SafeSessionUserResult = {
   user: User | null
   staleSession: boolean
@@ -116,7 +108,6 @@ export async function getSafeSessionUser(
     if (error) {
       if (isInvalidRefreshTokenError(error)) {
         rememberInvalidAuthCookieKey(cookieKey)
-        await clearStaleAuthSession(supabase)
         return { user: null, staleSession: true }
       }
       return { user: null, staleSession: false }
@@ -130,7 +121,6 @@ export async function getSafeSessionUser(
   } catch (error) {
     if (isInvalidRefreshTokenError(error)) {
       rememberInvalidAuthCookieKey(cookieKey)
-      await clearStaleAuthSession(supabase)
       return { user: null, staleSession: true }
     }
     return { user: null, staleSession: false }

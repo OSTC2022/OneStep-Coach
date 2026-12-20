@@ -1,17 +1,13 @@
 import { updateSession } from '@/lib/supabase/update-session'
+import { shouldBypassSupabaseSession } from '@/lib/supabase/auth-bypass'
 import { NextResponse, type NextRequest } from 'next/server'
 
 export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith('/api/auth/')) {
     return NextResponse.next()
   }
-  // Garmin·Google webhook, Vercel cron — 로그인 세션과 무관하게 즉시 통과
-  if (
-    request.nextUrl.pathname === '/api/garmin/webhook' ||
-    request.nextUrl.pathname.startsWith('/api/garmin/webhook/') ||
-    request.nextUrl.pathname === '/api/google-calendar/webhook' ||
-    request.nextUrl.pathname.startsWith('/api/cron/')
-  ) {
+  // 정적 리소스·공개 웹훅은 세션 쿠키를 읽거나 갱신하지 않는다.
+  if (shouldBypassSupabaseSession(request.nextUrl.pathname)) {
     return NextResponse.next()
   }
   return await updateSession(request)
