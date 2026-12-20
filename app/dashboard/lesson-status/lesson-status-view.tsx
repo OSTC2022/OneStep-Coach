@@ -679,7 +679,10 @@ const AthleteTile = memo(function AthleteTile({
 
       {lesson.member_id ? (
         <Sheet open={briefingOpen} onOpenChange={setBriefingOpen}>
-          <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto">
+          <SheetContent
+            side="bottom"
+            className="max-h-[90dvh] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]"
+          >
             <SheetHeader>
               <SheetTitle>{label} 코치 브리핑</SheetTitle>
             </SheetHeader>

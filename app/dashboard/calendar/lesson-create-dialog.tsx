@@ -1560,141 +1560,128 @@ export function LessonCreateDialog({
         />
       </LessonFormSection>
 
-      {isCompactForm ? (
-        <div className="grid grid-cols-2 gap-1.5">
-          <div className={POPUP_SECTION}>
-            <InstructorSelectField
-              id="lesson-instructor"
-              label="강사"
-              value={instructorId}
-              onChange={setInstructorId}
-              instructors={instructors}
-              compact
-              labelClassName={POPUP_FIELD_LABEL}
-              triggerClassName="h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none"
-            />
-          </div>
-          <div className={POPUP_SECTION}>
-            <p className={POPUP_FIELD_LABEL}>수업 유형</p>
-            <Select value={lessonType} onValueChange={setLessonType}>
-              <SelectTrigger className="h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {LESSON_TYPES.map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {t}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      ) : (
-        <>
+      <div className={cn('grid gap-2', linkedMemberId ? 'grid-cols-3' : 'grid-cols-2')}>
+        <div className={cn('min-w-0', isCompactForm ? POPUP_SECTION : 'space-y-1.5')}>
           <InstructorSelectField
             id="lesson-instructor"
             label="강사"
             value={instructorId}
             onChange={setInstructorId}
             instructors={instructors}
+            compact={isCompactForm}
+            className="min-w-0"
+            labelClassName="text-xs"
+            triggerClassName={cn(
+              'w-full min-w-0 truncate',
+              isCompactForm &&
+                'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none',
+            )}
           />
-          <div className="space-y-1.5">
-            <Label>수업 유형</Label>
-            <Select value={lessonType} onValueChange={setLessonType}>
-              <SelectTrigger>
-                <SelectValue />
+        </div>
+        <div className={cn('min-w-0', isCompactForm ? POPUP_SECTION : 'space-y-1.5')}>
+          {isCompactForm ? (
+            <p className="text-xs font-medium text-muted-foreground">수업 유형</p>
+          ) : (
+            <Label className="text-xs">수업 유형</Label>
+          )}
+          <Select value={lessonType} onValueChange={setLessonType}>
+            <SelectTrigger
+              className={cn(
+                'w-full min-w-0 truncate',
+                isCompactForm &&
+                  'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none',
+              )}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {LESSON_TYPES.map((t) => (
+                <SelectItem key={t} value={t}>
+                  {t}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {linkedMemberId ? (
+          <div className={cn('min-w-0', isCompactForm ? POPUP_SECTION : 'space-y-1.5')}>
+            {isCompactForm ? (
+              <p className="text-xs font-medium text-muted-foreground">수업권</p>
+            ) : (
+              <Label htmlFor="lesson-session-package" className="text-xs">
+                수업권
+              </Label>
+            )}
+            <Select
+              value={sessionPackageId || 'auto'}
+              onValueChange={(value) =>
+                setSessionPackageId(value === 'auto' ? '' : value)
+              }
+              disabled={
+                !packagesLoading &&
+                !packagesError &&
+                selectablePackages.length === 0 &&
+                !sessionPackageId
+              }
+            >
+              <SelectTrigger
+                id="lesson-session-package"
+                className={cn(
+                  'w-full min-w-0 truncate',
+                  isCompactForm &&
+                    'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none',
+                )}
+              >
+                <SelectValue
+                  placeholder={
+                    selectablePackages.length === 0 && !sessionPackageId
+                      ? packagesError
+                        ? '수업권 확인 필요'
+                        : '수업권 선택'
+                      : '수업권 선택'
+                  }
+                />
               </SelectTrigger>
               <SelectContent>
-                {LESSON_TYPES.map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {t}
+                {sessionPackageId &&
+                !selectablePackages.some((pkg) => pkg.id === sessionPackageId) ? (
+                  <SelectItem value={sessionPackageId}>연결된 수업권</SelectItem>
+                ) : null}
+                {selectablePackages.map((pkg) => (
+                  <SelectItem key={pkg.id} value={pkg.id}>
+                    {formatPackagePlanLabel(pkg.total_sessions, pkg.note)} · 잔여{' '}
+                    {pkg.remaining_sessions}회
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-        </>
-      )}
-
-      {linkedMemberId ? (
-        <div className={cn(isCompactForm ? POPUP_SECTION : 'space-y-1.5')}>
-          <p className={isCompactForm ? POPUP_FIELD_LABEL : undefined}>
-            {isCompactForm ? (
-              '수업권'
-            ) : (
-              <Label htmlFor="lesson-session-package">수업권</Label>
-            )}
-          </p>
-          <Select
-            value={sessionPackageId || 'auto'}
-            onValueChange={(value) =>
-              setSessionPackageId(value === 'auto' ? '' : value)
-            }
-            disabled={
-              !packagesLoading &&
-              !packagesError &&
-              selectablePackages.length === 0 &&
-              !sessionPackageId
-            }
-          >
-            <SelectTrigger
-              id="lesson-session-package"
-              className={
-                isCompactForm
-                  ? 'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none'
-                  : undefined
-              }
-            >
-              <SelectValue
-                placeholder={
-                  selectablePackages.length === 0 && !sessionPackageId
-                    ? packagesError
-                      ? '수업권 확인 필요'
-                      : '수업권 선택'
-                    : '수업권 선택'
-                }
-              />
-            </SelectTrigger>
-            <SelectContent>
-              {sessionPackageId &&
-              !selectablePackages.some((pkg) => pkg.id === sessionPackageId) ? (
-                <SelectItem value={sessionPackageId}>연결된 수업권</SelectItem>
-              ) : null}
-              {selectablePackages.map((pkg) => (
-                <SelectItem key={pkg.id} value={pkg.id}>
-                  {formatPackagePlanLabel(pkg.total_sessions, pkg.note)} · 잔여{' '}
-                  {pkg.remaining_sessions}회
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {packagesError ? (
-            <button
-              type="button"
-              className="mt-1 text-[10px] font-medium text-primary underline-offset-2 hover:underline"
-              onClick={() => {
-                if (!linkedMemberId) return
-                setPackagesLoading(true)
+        ) : null}
+      </div>
+      {linkedMemberId && packagesError ? (
+        <button
+          type="button"
+          className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
+          onClick={() => {
+            if (!linkedMemberId) return
+            setPackagesLoading(true)
+            setPackagesError(false)
+            void loadMemberSessionPackages(linkedMemberId, { force: true })
+              .then((data) => {
+                packagesMemberIdRef.current = linkedMemberId
+                setMemberPackages(data)
                 setPackagesError(false)
-                void loadMemberSessionPackages(linkedMemberId, { force: true })
-                  .then((data) => {
-                    packagesMemberIdRef.current = linkedMemberId
-                    setMemberPackages(data)
-                    setPackagesError(false)
-                  })
-                  .catch(() => {
-                    setPackagesError(true)
-                  })
-                  .finally(() => {
-                    setPackagesLoading(false)
-                  })
-              }}
-            >
-              다시 시도
-            </button>
-          ) : null}
-        </div>
+              })
+              .catch(() => {
+                setPackagesError(true)
+              })
+              .finally(() => {
+                setPackagesLoading(false)
+              })
+          }}
+        >
+          다시 시도
+        </button>
       ) : null}
 
       {fixedLessonPayHint ? (
@@ -2079,7 +2066,7 @@ export function LessonCreateDialog({
           </div>
         </div>
         <form onSubmit={handleSubmit} className="text-xs sm:text-sm">
-          <div className="max-h-[min(70vh,32rem)] space-y-1.5 overflow-y-auto overscroll-contain px-2.5 py-1.5">
+          <div className="max-h-[min(70vh,32rem)] space-y-1.5 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-2.5 py-1.5">
             {formFields}
           </div>
           <div className="border-t border-border px-2.5 py-1.5">{popupFooter}</div>
@@ -2132,7 +2119,7 @@ export function LessonCreateDialog({
               onSubmit={handleSubmit}
               className="flex min-h-0 flex-1 flex-col"
             >
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-4 py-3">
                 <div className={cn('space-y-3', isCompactForm && 'text-sm')}>
                   {formFields}
                 </div>

@@ -10,7 +10,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
-const NOTE_MIN_HEIGHT = 72
+const NOTE_MIN_HEIGHT = 56
 const NOTE_MAX_HEIGHT = 180
 
 function resizeNoteField(el: HTMLTextAreaElement | null) {
@@ -110,7 +110,7 @@ export function CoachBriefingCard({
         <Textarea
           ref={noteRef}
           value={note}
-          rows={3}
+          rows={2}
           onChange={(event) => {
             setNote(event.target.value)
             resizeNoteField(event.target)
@@ -126,7 +126,7 @@ export function CoachBriefingCard({
             })
           }}
           placeholder="메모를 여러 줄로 입력하거나 드래그해서 복사할 수 있습니다"
-          className="mt-1 min-h-[72px] max-h-[180px] resize-y overflow-y-auto whitespace-pre-wrap break-words border-white/15 bg-white/5 text-xs text-white select-text field-sizing-fixed md:text-xs"
+          className="mt-1 min-h-[56px] max-h-[180px] resize-y overflow-y-auto whitespace-pre-wrap break-words border-white/15 bg-white/5 text-xs text-white select-text field-sizing-fixed md:text-xs"
         />
       </label>
     </section>

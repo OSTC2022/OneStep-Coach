@@ -305,7 +305,7 @@ export function PastLessonSignatureDialog({
                 </div>
               ) : null}
 
-              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-6 py-4">
                 {isLoading ? (
                   <div className="flex items-center justify-center py-16 text-muted-foreground">
                     <Loader2 className="mr-2 h-5 w-5 animate-spin" />
@@ -404,7 +404,7 @@ export function PastLessonSignatureDialog({
               </div>
             </>
           ) : (
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-6 py-4">
               <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-2">
                 <p className="text-sm font-semibold">{selectedLesson.memberLabel}</p>
                 <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">

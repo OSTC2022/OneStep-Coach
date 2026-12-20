@@ -841,7 +841,7 @@ export function SignaturePadDialog({
                 )}
               </DialogHeader>
 
-              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-2 pb-2 sm:px-6">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-4 py-2 pb-2 sm:px-6">
                 {signatureBody}
               </div>
               {footer}
