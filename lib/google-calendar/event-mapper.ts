@@ -88,6 +88,15 @@ export function getGoogleSyncTimeBounds() {
   }
 }
 
+/** syncToken 410 복구용 — 최근 30일 ~ 향후 60일 */
+export function getGoogleSyncRecoveryTimeBounds() {
+  const now = new Date()
+  return {
+    timeMin: toKstDayBoundaryIso(addCalendarDays(now, -30)),
+    timeMax: toKstDayBoundaryIso(addCalendarDays(now, 60), true),
+  }
+}
+
 /** @deprecated 전체 동기화와 동일 범위 사용 */
 export function getGoogleRecentSyncWindow() {
   return getGoogleSyncTimeBounds()

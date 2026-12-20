@@ -20,7 +20,7 @@ import {
   syncGoogleCalendarLessons,
   upsertGoogleCalendarSyncRow,
 } from '@/lib/google-calendar/sync'
-import { pushPendingGoogleLessons } from '@/lib/google-calendar/push-pending'
+import { countPendingGooglePushes, pushPendingGoogleLessons } from '@/lib/google-calendar/push-pending'
 import type { GoogleCalendarSyncStatus } from '@/lib/google-calendar/types'
 
 function buildStatusFromRow(
@@ -29,14 +29,16 @@ function buildStatusFromRow(
   const calendarNames = getConnectedCalendarNames(row)
   const watchExpiresAt = row?.watch_expiration ?? null
   const watchExpiresAt2 = row?.watch_expiration_2 ?? null
-  const watchActive = Boolean(
-    (row?.watch_channel_id &&
-      watchExpiresAt &&
-      Date.parse(watchExpiresAt) > Date.now()) ||
+  const primaryWatchActive = Boolean(
+    row?.watch_channel_id && watchExpiresAt && Date.parse(watchExpiresAt) > Date.now(),
+  )
+  const secondaryWatchActive = Boolean(
+    !row?.calendar_id_2 ||
       (row?.watch_channel_id_2 &&
         watchExpiresAt2 &&
         Date.parse(watchExpiresAt2) > Date.now()),
   )
+  const watchActive = primaryWatchActive && secondaryWatchActive
   const detail = parseGoogleCalendarSyncDetail(row?.sync_status_detail)
   const isSyncing = row?.sync_status === 'syncing'
 
@@ -54,6 +56,7 @@ function buildStatusFromRow(
     runStats: detail.run ?? null,
     isSyncing,
     pendingMemberCount: row?.pending_member_count ?? 0,
+    pendingPushCount: 0,
     watchActive,
     watchExpiresAt,
   }
@@ -78,15 +81,18 @@ export async function getGoogleCalendarSyncStatus(): Promise<GoogleCalendarSyncS
       runStats: null,
       isSyncing: false,
       pendingMemberCount: 0,
+      pendingPushCount: 0,
       watchActive: false,
       watchExpiresAt: null,
     }
   }
 
   const row = await getGoogleCalendarSyncRow()
+  const pendingPushCount = await countPendingGooglePushes().catch(() => 0)
   return {
     configured: true,
     ...buildStatusFromRow(row),
+    pendingPushCount,
   }
 }
 

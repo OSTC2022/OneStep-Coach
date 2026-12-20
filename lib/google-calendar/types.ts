@@ -55,6 +55,7 @@ export type GoogleCalendarSyncStatus = {
   runStats: GoogleCalendarSyncRunStats | null
   isSyncing: boolean
   pendingMemberCount: number
+  pendingPushCount: number
   watchActive: boolean
   watchExpiresAt: string | null
 }

@@ -39,9 +39,17 @@ export type GoogleEventsIncrementalListQuery = {
   pageToken?: string | null
 }
 
+/** 삭제 tombstone은 timeMin/timeMax 전체 조회에서 빠질 수 있어 updatedMin으로 따로 읽는다. */
+export type GoogleEventsDeletedListQuery = {
+  mode: 'deleted'
+  updatedMin: string
+  pageToken?: string | null
+}
+
 export type GoogleEventsListQuery =
   | GoogleEventsFullListQuery
   | GoogleEventsIncrementalListQuery
+  | GoogleEventsDeletedListQuery
 
 export async function exchangeGoogleOAuthCode(
   code: string,
@@ -160,7 +168,8 @@ export async function createGoogleCalendar(
 /**
  * Google Calendar events.list
  * - 증분(syncToken): syncToken + showDeleted + maxResults (+ pageToken) 만 사용
- * - 전체: timeMin/timeMax + singleEvents=true + orderBy=startTime (+ pageToken)
+ * - 전체: timeMin/timeMax + singleEvents=true + showDeleted + orderBy=startTime (+ pageToken)
+ * - 삭제분: updatedMin + showDeleted (시작 시각이 없는 cancelled 이벤트 수집)
  */
 export async function listGoogleCalendarEvents(
   accessToken: string,
@@ -177,13 +186,19 @@ export async function listGoogleCalendarEvents(
     if (query.pageToken) {
       params.set('pageToken', query.pageToken)
     }
+  } else if (query.mode === 'deleted') {
+    params.set('updatedMin', query.updatedMin)
+    params.set('showDeleted', 'true')
+    if (query.pageToken) {
+      params.set('pageToken', query.pageToken)
+    }
   } else {
     params.set('timeMin', query.timeMin)
     params.set('timeMax', query.timeMax)
     params.set('singleEvents', 'true')
     params.set('orderBy', 'startTime')
     params.set('sortOrder', 'ascending')
-    params.set('showDeleted', 'false')
+    params.set('showDeleted', 'true')
     if (query.pageToken) {
       params.set('pageToken', query.pageToken)
     }

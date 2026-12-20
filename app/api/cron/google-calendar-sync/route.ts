@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { runGoogleCalendarCronSync } from '@/lib/google-calendar/cron-sync'
 
-/** Vercel Hobby는 Cron 1일 1회 제한 — vercel.json에 등록하지 않음. 수동·캘린더 페이지 동기화 사용 */
+/** 매시간 Watch 갱신, 수업·수업2 증분 pull, Google 미반영 수업 재시도 */
 
 export const maxDuration = 120
 

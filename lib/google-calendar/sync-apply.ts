@@ -21,20 +21,12 @@ import {
   preserveInstructorOnGoogleSync,
   shouldApplyGoogleEvent,
 } from '@/lib/google-calendar/sync-conflict'
-import {
-  logGoogleSyncConsolidationStart,
-  shouldDeleteOnGoogleConsolidation,
-  type GoogleSyncConsolidationCandidate,
-} from '@/lib/google-calendar/sync-consolidation-log'
+import { logGoogleSyncConsolidationStart } from '@/lib/google-calendar/sync-consolidation-log'
 import {
   buildGoogleMirrorPayload,
   shouldApplyGoogleContentFromGoogle,
   shouldUpdateGoogleMirror,
 } from '@/lib/google-calendar/sync-mirror'
-import {
-  buildLessonOccurrenceKey,
-  lessonToOccurrenceKeyInput,
-} from '@/lib/lesson-occurrence-key'
 import { GOOGLE_LESSON_ID_PROPERTY } from '@/lib/google-calendar/config'
 import type { GoogleCalendarEvent, GoogleCalendarSyncResult } from '@/lib/google-calendar/types'
 
@@ -44,92 +36,6 @@ const APPLY_BATCH_SIZE = 100
 
 const GOOGLE_PENDING_MEMBER_NOTE =
   '[구글 캘린더] 회원 자동 연결 실패 — 캘린더에서 회원을 지정해 주세요.'
-
-const CONSOLIDATION_LESSON_SELECT =
-  'id, session_deducted, event_type, sync_origin, attendance_status, app_modified_at, lesson_sessions(checked_in_at)'
-
-async function loadLessonIdsLinkedToAttendanceRecords(
-  supabase: ReturnType<typeof createServiceRoleClient>,
-  lessonIds: string[],
-): Promise<Set<string>> {
-  const unique = [...new Set(lessonIds.filter(Boolean))]
-  if (!unique.length) return new Set()
-
-  const linked = new Set<string>()
-  const chunkSize = 100
-  for (let i = 0; i < unique.length; i += chunkSize) {
-    const chunk = unique.slice(i, i + chunkSize)
-    const { data } = await supabase
-      .from('attendance_records')
-      .select('lesson_id')
-      .in('lesson_id', chunk)
-    for (const row of data ?? []) {
-      if (row.lesson_id) linked.add(row.lesson_id as string)
-    }
-  }
-  return linked
-}
-
-function shouldDeleteLessonRow(
-  row: {
-    id: string
-    session_deducted?: boolean | null
-    sync_origin?: string | null
-    app_modified_at?: string | null
-    attendance_status?: string | null
-    event_type?: string | null
-    lesson_sessions?: Array<{ checked_in_at?: string | null }> | null
-  },
-  attendanceLinkedLessonIds: Set<string>,
-): boolean {
-  return shouldDeleteOnGoogleConsolidation({
-    ...row,
-    has_attendance_record: attendanceLinkedLessonIds.has(row.id),
-  })
-}
-
-async function canDeleteLessonOnGoogleSync(
-  supabase: ReturnType<typeof createServiceRoleClient>,
-  row: GoogleSyncConsolidationCandidate,
-  attendanceLinkedLessonIds?: Set<string>,
-): Promise<boolean> {
-  const linked =
-    attendanceLinkedLessonIds ??
-    (await loadLessonIdsLinkedToAttendanceRecords(supabase, [row.id]))
-
-  let hasAttendanceRecord = linked.has(row.id)
-
-  if (!hasAttendanceRecord) {
-    const { data: fullRow } = await supabase
-      .from('lessons')
-      .select(
-        'id, member_id, lesson_date, start_time, title, content, google_recurring_event_id, google_event_id, recurring_master_id, original_start_time',
-      )
-      .eq('id', row.id)
-      .maybeSingle()
-
-    if (fullRow?.member_id) {
-      const occurrenceKey = buildLessonOccurrenceKey(
-        lessonToOccurrenceKeyInput(
-          fullRow as Parameters<typeof lessonToOccurrenceKeyInput>[0],
-        ),
-      )
-      if (occurrenceKey) {
-        const { data: record } = await supabase
-          .from('attendance_records')
-          .select('id')
-          .eq('lesson_occurrence_key', occurrenceKey)
-          .maybeSingle()
-        hasAttendanceRecord = Boolean(record)
-      }
-    }
-  }
-
-  return shouldDeleteOnGoogleConsolidation({
-    ...row,
-    has_attendance_record: hasAttendanceRecord,
-  })
-}
 
 export function preserveLinkedMemberOnGoogleSync(
   payload: Record<string, unknown>,
@@ -206,25 +112,11 @@ async function bulkUpsertLessonRows(
   }
 }
 
-async function bulkCancelLessonIds(
-  supabase: ReturnType<typeof createServiceRoleClient>,
-  ids: string[],
-) {
-  if (ids.length === 0) return
-  const unique = [...new Set(ids)]
-  for (let offset = 0; offset < unique.length; offset += BULK_UPSERT_SIZE) {
-    const chunk = unique.slice(offset, offset + BULK_UPSERT_SIZE)
-    const { error } = await supabase
-      .from('lessons')
-      .update({ attendance_status: 'cancelled', event_status: 'cancelled' })
-      .in('id', chunk)
-    if (error) throw new Error(error.message)
-  }
-}
 type ExistingLesson = {
   id: string
   session_deducted: boolean
   google_event_id?: string | null
+  google_calendar_id?: string | null
   event_type?: string | null
   member_id?: string | null
   instructor_id?: string | null
@@ -232,7 +124,52 @@ type ExistingLesson = {
   google_event_updated_at?: string | null
   sync_origin?: string | null
   attendance_status?: string | null
+  event_status?: string | null
   lesson_sessions?: Array<{ checked_in_at?: string | null }> | null
+}
+
+const EXISTING_LESSON_SELECT =
+  'id, google_event_id, google_calendar_id, google_account_id, session_deducted, event_type, member_id, instructor_id, app_modified_at, google_event_updated_at, sync_origin, attendance_status, event_status, lesson_sessions(checked_in_at)'
+
+function mapExistingLesson(row: {
+  id: string
+  google_event_id?: string | null
+  google_calendar_id?: string | null
+  session_deducted?: boolean | null
+  event_type?: string | null
+  member_id?: string | null
+  instructor_id?: string | null
+  app_modified_at?: string | null
+  google_event_updated_at?: string | null
+  sync_origin?: string | null
+  attendance_status?: string | null
+  event_status?: string | null
+  lesson_sessions?: Array<{ checked_in_at?: string | null }> | null
+}): ExistingLesson {
+  return {
+    id: row.id,
+    session_deducted: Boolean(row.session_deducted),
+    google_event_id: row.google_event_id,
+    google_calendar_id: row.google_calendar_id,
+    event_type: row.event_type,
+    member_id: row.member_id,
+    instructor_id: row.instructor_id,
+    app_modified_at: row.app_modified_at,
+    google_event_updated_at: row.google_event_updated_at,
+    sync_origin: row.sync_origin,
+    attendance_status: row.attendance_status,
+    event_status: row.event_status,
+    lesson_sessions: row.lesson_sessions,
+  }
+}
+
+function lessonCalendarMatches(
+  rowCalendarId: string | null | undefined,
+  requestedCalendarId: string | null | undefined,
+): boolean {
+  if (!requestedCalendarId) return true
+  if (!rowCalendarId) return true
+  return rowCalendarId === requestedCalendarId
 }
 
 export async function loadExistingByGoogleEventId(
@@ -251,7 +188,7 @@ export async function loadExistingByGoogleEventId(
     const chunk = googleEventIds.slice(offset, offset + chunkSize)
     let query = supabase
       .from('lessons')
-      .select('id, google_event_id, google_calendar_id, google_account_id, session_deducted, event_type, member_id, instructor_id, app_modified_at, google_event_updated_at, sync_origin, attendance_status, lesson_sessions(checked_in_at)')
+      .select(EXISTING_LESSON_SELECT)
       .in('google_event_id', chunk)
 
     if (options?.googleAccountId) {
@@ -271,18 +208,27 @@ export async function loadExistingByGoogleEventId(
     for (const row of data ?? []) {
       if (!row.google_event_id) continue
       if (!map.has(row.google_event_id)) {
-        map.set(row.google_event_id, {
-          id: row.id,
-          session_deducted: Boolean(row.session_deducted),
-          google_event_id: row.google_event_id,
-          event_type: row.event_type,
-          member_id: row.member_id,
-          instructor_id: row.instructor_id as string | null | undefined,
-          app_modified_at: row.app_modified_at as string | null | undefined,
-          google_event_updated_at: row.google_event_updated_at as string | null | undefined,
-          sync_origin: row.sync_origin as string | null | undefined,
-        })
+        map.set(row.google_event_id, mapExistingLesson(row))
       }
+    }
+
+    const missing = chunk.filter((id) => !map.has(id))
+    if (missing.length === 0) continue
+
+    const fallback = await supabase
+      .from('lessons')
+      .select(EXISTING_LESSON_SELECT)
+      .in('google_event_id', missing)
+
+    if (fallback.error) {
+      if (fallback.error.message.includes('google_event_id')) continue
+      throw new Error(fallback.error.message)
+    }
+
+    for (const row of fallback.data ?? []) {
+      if (!row.google_event_id || map.has(row.google_event_id)) continue
+      if (!lessonCalendarMatches(row.google_calendar_id, options?.googleCalendarId)) continue
+      map.set(row.google_event_id, mapExistingLesson(row))
     }
   }
 
@@ -638,10 +584,13 @@ async function applyGoogleEventToExistingRow(
   if (shouldApplyGoogleContentFromGoogle(existing)) {
     if (!shouldApplyGoogleEvent(event, existing)) return 'skipped'
     const updatePayload = applyGoogleUpdatePayload(
-      withGoogleSyncMetadata(
-        withGoogleSyncKeys(fullPayload, options.googleAccountId, options.googleCalendarId),
-        event,
-      ),
+      {
+        ...withGoogleSyncMetadata(
+          withGoogleSyncKeys(fullPayload, options.googleAccountId, options.googleCalendarId),
+          event,
+        ),
+        ...(existing.sync_origin === 'app' ? {} : { sync_origin: 'google' }),
+      },
       existing,
     )
     const { error } = await supabase
@@ -837,93 +786,6 @@ async function resolveMasterIdByGoogleRecurringEventId(
   return data?.id ?? null
 }
 
-async function bulkDeleteLessonIds(
-  supabase: ReturnType<typeof createServiceRoleClient>,
-  ids: string[],
-) {
-  const unique = [...new Set(ids.filter(Boolean))]
-  if (!unique.length) return
-
-  const chunkSize = 100
-  for (let i = 0; i < unique.length; i += chunkSize) {
-    const chunk = unique.slice(i, i + chunkSize)
-    const { error } = await supabase.from('lessons').delete().in('id', chunk)
-    if (error) throw new Error(error.message)
-  }
-}
-
-async function deleteGoogleRecurringSeries(
-  supabase: ReturnType<typeof createServiceRoleClient>,
-  masterGoogleEventId: string,
-  knownMasterDbId?: string | null,
-): Promise<number> {
-  logGoogleSyncConsolidationStart('deleteGoogleRecurringSeries', { masterGoogleEventId })
-  const groupId = googleRecurrenceGroupId(masterGoogleEventId)
-  const deleteIds = new Set<string>()
-  const candidates: Array<{
-    id: string
-    session_deducted?: boolean | null
-    sync_origin?: string | null
-    app_modified_at?: string | null
-    attendance_status?: string | null
-    event_type?: string | null
-    lesson_sessions?: Array<{ checked_in_at?: string | null }> | null
-  }> = []
-
-  const { data: masters } = await supabase
-    .from('lessons')
-    .select('id')
-    .eq('event_type', 'recurring_master')
-    .or(`google_event_id.eq.${masterGoogleEventId},recurrence_group_id.eq.${groupId}`)
-
-  const masterIds = new Set<string>()
-  if (knownMasterDbId) masterIds.add(knownMasterDbId)
-  for (const row of masters ?? []) {
-    masterIds.add(row.id)
-  }
-
-  for (const masterId of masterIds) {
-    deleteIds.add(masterId)
-    const { data: exceptions } = await supabase
-      .from('lessons')
-      .select(CONSOLIDATION_LESSON_SELECT)
-      .eq('recurring_master_id', masterId)
-    candidates.push(...((exceptions ?? []) as typeof candidates))
-  }
-
-  const { data: groupRows } = await supabase
-    .from('lessons')
-    .select(CONSOLIDATION_LESSON_SELECT)
-    .eq('recurrence_group_id', groupId)
-
-  candidates.push(
-    ...((groupRows ?? []).filter((row) => row.event_type !== 'recurring_master') as typeof candidates),
-  )
-
-  const { data: linkedRows } = await supabase
-    .from('lessons')
-    .select(CONSOLIDATION_LESSON_SELECT)
-    .eq('google_recurring_event_id', masterGoogleEventId)
-
-  candidates.push(...((linkedRows ?? []) as typeof candidates))
-
-  const attendanceLinked = await loadLessonIdsLinkedToAttendanceRecords(
-    supabase,
-    candidates.map((row) => row.id),
-  )
-
-  for (const row of candidates) {
-    if (shouldDeleteLessonRow(row, attendanceLinked)) {
-      deleteIds.add(row.id)
-    }
-  }
-
-  const ids = [...deleteIds]
-  if (!ids.length) return 0
-  await bulkDeleteLessonIds(supabase, ids)
-  return ids.length
-}
-
 async function consolidateGoogleRecurringSeriesRows(
   supabase: ReturnType<typeof createServiceRoleClient>,
   options: {
@@ -939,6 +801,301 @@ async function consolidateGoogleRecurringSeriesRows(
     note: 'auto_delete_disabled_supabase_sot',
   })
   return 0
+}
+
+function lessonAlreadyCancelled(row: {
+  attendance_status?: string | null
+  event_status?: string | null
+}): boolean {
+  return row.event_status === 'cancelled' || row.attendance_status === 'cancelled'
+}
+
+function lessonHasProtectedAttendance(row: {
+  session_deducted?: boolean | null
+  lesson_sessions?: Array<{ checked_in_at?: string | null }> | null
+}): boolean {
+  if (row.session_deducted) return true
+  return Boolean(row.lesson_sessions?.some((session) => session.checked_in_at))
+}
+
+function googleCancellationUpdatedAt(event: GoogleCalendarEvent): string {
+  return event.updated ?? new Date().toISOString()
+}
+
+async function cancelLessonRowsFromGoogle(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  rows: Array<{
+    id: string
+    session_deducted?: boolean | null
+    attendance_status?: string | null
+    event_status?: string | null
+    sync_origin?: string | null
+    lesson_sessions?: Array<{ checked_in_at?: string | null }> | null
+  }>,
+  event: GoogleCalendarEvent,
+  options: { googleAccountId: string; googleCalendarId: string },
+): Promise<number> {
+  let cancelled = 0
+  const updatedAt = googleCancellationUpdatedAt(event)
+  const now = new Date().toISOString()
+
+  for (const row of rows) {
+    if (lessonAlreadyCancelled(row) && row.event_status === 'cancelled') continue
+
+    const preserveAttendance = lessonHasProtectedAttendance(row)
+    const patch: Record<string, unknown> = {
+      event_status: 'cancelled',
+      google_event_updated_at: updatedAt,
+      last_synced_at: now,
+    }
+    if (options.googleCalendarId) patch.google_calendar_id = options.googleCalendarId
+    if (options.googleAccountId) patch.google_account_id = options.googleAccountId
+    if (!preserveAttendance) {
+      patch.attendance_status = 'cancelled'
+    }
+    if (row.sync_origin !== 'app') {
+      patch.sync_origin = 'google'
+    }
+
+    const { error } = await supabase.from('lessons').update(patch).eq('id', row.id)
+    if (error) throw new Error(error.message)
+    cancelled += 1
+  }
+
+  return cancelled
+}
+
+async function loadLessonRowsForGoogleCancel(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  ids: string[],
+): Promise<
+  Array<{
+    id: string
+    session_deducted?: boolean | null
+    attendance_status?: string | null
+    event_status?: string | null
+    sync_origin?: string | null
+    event_type?: string | null
+    lesson_sessions?: Array<{ checked_in_at?: string | null }> | null
+  }>
+> {
+  const unique = [...new Set(ids.filter(Boolean))]
+  if (!unique.length) return []
+  const { data, error } = await supabase
+    .from('lessons')
+    .select(
+      'id, session_deducted, attendance_status, event_status, sync_origin, event_type, lesson_sessions(checked_in_at)',
+    )
+    .in('id', unique)
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+async function cancelGoogleRecurringSeriesFromGoogle(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  masterGoogleEventId: string,
+  knownMasterDbId: string | null | undefined,
+  event: GoogleCalendarEvent,
+  options: { googleAccountId: string; googleCalendarId: string },
+): Promise<number> {
+  const groupId = googleRecurrenceGroupId(masterGoogleEventId)
+  const ids = new Set<string>()
+  if (knownMasterDbId) ids.add(knownMasterDbId)
+
+  const { data: masters } = await supabase
+    .from('lessons')
+    .select('id')
+    .eq('event_type', 'recurring_master')
+    .or(`google_event_id.eq.${masterGoogleEventId},recurrence_group_id.eq.${groupId}`)
+
+  for (const row of masters ?? []) ids.add(row.id)
+
+  for (const masterId of [...ids]) {
+    const { data: exceptions } = await supabase
+      .from('lessons')
+      .select('id')
+      .eq('recurring_master_id', masterId)
+    for (const row of exceptions ?? []) ids.add(row.id)
+  }
+
+  const { data: groupRows } = await supabase
+    .from('lessons')
+    .select('id')
+    .eq('recurrence_group_id', groupId)
+  for (const row of groupRows ?? []) ids.add(row.id)
+
+  const { data: linkedRows } = await supabase
+    .from('lessons')
+    .select('id')
+    .eq('google_recurring_event_id', masterGoogleEventId)
+  for (const row of linkedRows ?? []) ids.add(row.id)
+
+  const rows = await loadLessonRowsForGoogleCancel(supabase, [...ids])
+  return cancelLessonRowsFromGoogle(supabase, rows, event, options)
+}
+
+function occurrenceDateFromCancelledEvent(event: GoogleCalendarEvent): string | null {
+  const schedule = parseGoogleEventDateTime({
+    ...event,
+    start: event.originalStartTime ?? event.start,
+  })
+  return schedule?.lessonDate ?? null
+}
+
+async function excludeCancelledGoogleOccurrence(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  event: GoogleCalendarEvent,
+  calendarId: string,
+): Promise<boolean> {
+  if (!event.recurringEventId) return false
+  const occurrenceDate = occurrenceDateFromCancelledEvent(event)
+  if (!occurrenceDate) return false
+
+  const masterId = await resolveMasterIdByGoogleRecurringEventId(
+    supabase,
+    event.recurringEventId,
+  )
+  if (!masterId) return false
+
+  const { data: master, error } = await supabase
+    .from('lessons')
+    .select('id, recurrence, start_time, event_status, google_calendar_id')
+    .eq('id', masterId)
+    .maybeSingle()
+  if (error || !master?.id) return false
+  if (!lessonCalendarMatches(master.google_calendar_id, calendarId)) return false
+  if (master.event_status === 'cancelled') return false
+
+  const currentRecurrence = (master.recurrence as string[] | null) ?? []
+  const compact = occurrenceDate.replace(/-/g, '')
+  const alreadyExcluded = currentRecurrence.some((line) => line.includes(compact))
+  const nextRecurrence = addExdateToRecurrence(
+    currentRecurrence,
+    occurrenceDate,
+    master.start_time,
+  )
+  const { error: updateError } = await supabase
+    .from('lessons')
+    .update({
+      recurrence: nextRecurrence,
+      last_synced_at: new Date().toISOString(),
+      google_event_updated_at: googleCancellationUpdatedAt(event),
+    })
+    .eq('id', master.id)
+  if (updateError) throw new Error(updateError.message)
+
+  const { data: occurrenceRows } = await supabase
+    .from('lessons')
+    .select(
+      'id, session_deducted, attendance_status, event_status, sync_origin, lesson_sessions(checked_in_at)',
+    )
+    .eq('recurring_master_id', master.id)
+    .eq('lesson_date', occurrenceDate)
+
+  const cancelledOccurrences = occurrenceRows?.length
+    ? await cancelLessonRowsFromGoogle(supabase, occurrenceRows, event, {
+        googleAccountId: '',
+        googleCalendarId: calendarId,
+      })
+    : 0
+
+  return !alreadyExcluded || cancelledOccurrences > 0
+}
+
+async function findLessonForGoogleCancellation(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  event: GoogleCalendarEvent,
+  existingMap: Map<string, ExistingLesson>,
+  calendarId: string,
+): Promise<ExistingLesson | null> {
+  if (event.id && existingMap.has(event.id)) {
+    return existingMap.get(event.id) ?? null
+  }
+
+  if (event.id) {
+    const { data } = await supabase
+      .from('lessons')
+      .select(EXISTING_LESSON_SELECT)
+      .eq('google_event_id', event.id)
+      .limit(5)
+    const match = (data ?? []).find((row) =>
+      lessonCalendarMatches(row.google_calendar_id, calendarId),
+    )
+    if (match) return mapExistingLesson(match)
+  }
+
+  const originalStart = parseGoogleOriginalStartIso(event)
+  if (event.recurringEventId && originalStart) {
+    const { data } = await supabase
+      .from('lessons')
+      .select(EXISTING_LESSON_SELECT)
+      .eq('google_recurring_event_id', event.recurringEventId)
+      .eq('original_start_time', originalStart)
+      .limit(5)
+    const match = (data ?? []).find((row) =>
+      lessonCalendarMatches(row.google_calendar_id, calendarId),
+    )
+    if (match) return mapExistingLesson(match)
+  }
+
+  return null
+}
+
+async function applyGoogleEventCancellation(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  event: GoogleCalendarEvent,
+  existingMap: Map<string, ExistingLesson>,
+  options: { googleAccountId: string; googleCalendarId: string },
+): Promise<'cancelled' | 'skipped'> {
+  const existing = await findLessonForGoogleCancellation(
+    supabase,
+    event,
+    existingMap,
+    options.googleCalendarId,
+  )
+
+  const seriesMasterId =
+    existing?.event_type === 'recurring_master'
+      ? existing.google_event_id ?? event.id
+      : isGoogleRecurringMaster(event)
+        ? event.id
+        : null
+
+  if (seriesMasterId) {
+    const removed = await cancelGoogleRecurringSeriesFromGoogle(
+      supabase,
+      seriesMasterId,
+      existing?.id,
+      event,
+      options,
+    )
+    if (event.id) existingMap.delete(event.id)
+    return removed > 0 ? 'cancelled' : 'skipped'
+  }
+
+  if (existing) {
+    const rows = await loadLessonRowsForGoogleCancel(supabase, [existing.id])
+    const cancelled = await cancelLessonRowsFromGoogle(supabase, rows, event, options)
+    const excluded = event.recurringEventId
+      ? await excludeCancelledGoogleOccurrence(
+          supabase,
+          event,
+          options.googleCalendarId,
+        )
+      : false
+    return cancelled > 0 || excluded ? 'cancelled' : 'skipped'
+  }
+
+  if (event.recurringEventId) {
+    const excluded = await excludeCancelledGoogleOccurrence(
+      supabase,
+      event,
+      options.googleCalendarId,
+    )
+    return excluded ? 'cancelled' : 'skipped'
+  }
+
+  return 'skipped'
 }
 
 async function applyGoogleEventsChunk(
@@ -989,26 +1146,14 @@ async function applyGoogleEventsChunk(
     if (!event.id) continue
 
     if (isGoogleEventCancelled(event)) {
-      const existing = existingMap.get(event.id)
-      if (existing?.session_deducted || existing?.sync_origin === 'app') {
-        result.skipped += 1
-        continue
-      }
-      if (existing && !shouldApplyGoogleEvent(event, existing)) {
-        result.skipped += 1
-        continue
-      }
-      const removed = await deleteGoogleRecurringSeries(
+      const outcome = await applyGoogleEventCancellation(
         supabase,
-        event.id,
-        existing?.id,
+        event,
+        existingMap,
+        { googleAccountId, googleCalendarId: calendarId },
       )
-      if (removed > 0) {
-        result.cancelled += removed
-        existingMap.delete(event.id)
-      } else {
-        result.skipped += 1
-      }
+      if (outcome === 'cancelled') result.cancelled += 1
+      else result.skipped += 1
       continue
     }
 
@@ -1085,25 +1230,15 @@ async function applyGoogleEventsChunk(
     const memberId = memberLookup.resolveMemberId(title)
     const masterId = await resolveMasterIdCached(event.recurringEventId)
 
-    if (isGoogleEventCancelled(event) && masterId) {
-      const existing = existingMap.get(event.id)
-      if (existing) {
-        const outcome = await applyGoogleEventToExistingRow(
-          supabase,
-          event,
-          existing,
-          {},
-          {
-            googleAccountId,
-            googleCalendarId: calendarId,
-            googleRecurringEventId: event.recurringEventId,
-          },
-        )
-        if (outcome === 'updated') result.updated += 1
-        else result.skipped += 1
-      } else {
-        result.skipped += 1
-      }
+    if (isGoogleEventCancelled(event)) {
+      const outcome = await applyGoogleEventCancellation(
+        supabase,
+        event,
+        existingMap,
+        { googleAccountId, googleCalendarId: calendarId },
+      )
+      if (outcome === 'cancelled') result.cancelled += 1
+      else result.skipped += 1
       continue
     }
 
@@ -1222,19 +1357,14 @@ async function applyGoogleEventsChunk(
 
     const existing = existingMap.get(event.id)
     if (isGoogleEventCancelled(event)) {
-      if (existing) {
-        const outcome = await applyGoogleEventToExistingRow(
-          supabase,
-          event,
-          existing,
-          {},
-          { googleAccountId, googleCalendarId: calendarId },
-        )
-        if (outcome === 'updated') result.updated += 1
-        else result.skipped += 1
-      } else {
-        result.skipped += 1
-      }
+      const outcome = await applyGoogleEventCancellation(
+        supabase,
+        event,
+        existingMap,
+        { googleAccountId, googleCalendarId: calendarId },
+      )
+      if (outcome === 'cancelled') result.cancelled += 1
+      else result.skipped += 1
       continue
     }
 

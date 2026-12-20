@@ -113,6 +113,11 @@ export function shouldPushAppLesson(lesson: {
   const appMs = parseTs(lesson.app_modified_at)
   const googleMs = parseTs(lesson.google_event_updated_at)
 
+  // Google에서 반영된 변경은 앱 수정 시각이 더 최근일 때만 다시 보낸다.
+  if (lesson.sync_origin === 'google') {
+    return appMs > 0 && appMs > googleMs
+  }
+
   if (!lesson.app_modified_at || !lesson.google_event_updated_at) return true
 
   return appMs > googleMs

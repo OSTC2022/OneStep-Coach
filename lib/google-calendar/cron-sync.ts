@@ -9,17 +9,37 @@ import {
   syncGoogleCalendarLessons,
 } from '@/lib/google-calendar/sync'
 import { pushPendingGoogleLessons } from '@/lib/google-calendar/push-pending'
+import { loadGoogleCalendarWatchRecords } from '@/lib/google-calendar/calendar-watch-store'
 
 /** 마지막 성공 동기화가 이 시간보다 오래되면 cron에서 상태까지 갱신 */
 const STALE_SYNC_MS = 20 * 60 * 1000
 
-function isWatchActive(row: NonNullable<Awaited<ReturnType<typeof getGoogleCalendarSyncRow>>>) {
-  const primaryExpires = row.watch_expiration ? Date.parse(row.watch_expiration) : 0
-  const secondaryExpires = row.watch_expiration_2 ? Date.parse(row.watch_expiration_2) : 0
-  return (
-    (row.watch_channel_id && primaryExpires > Date.now()) ||
-    (row.watch_channel_id_2 && secondaryExpires > Date.now())
+function channelStillActive(channelId: string | null | undefined, expiration: string | null | undefined) {
+  if (!channelId || !expiration) return false
+  const expiresAt = Date.parse(expiration)
+  return Number.isFinite(expiresAt) && expiresAt > Date.now()
+}
+
+async function isWatchActive(
+  row: NonNullable<Awaited<ReturnType<typeof getGoogleCalendarSyncRow>>>,
+) {
+  const mappings = await loadGoogleCalendarWatchRecords()
+  const primaryMapping = mappings.find((item) => item.calendarId === row.calendar_id)
+  const secondaryMapping = row.calendar_id_2
+    ? mappings.find((item) => item.calendarId === row.calendar_id_2)
+    : null
+
+  const primaryActive = channelStillActive(
+    primaryMapping?.channelId ?? row.watch_channel_id,
+    primaryMapping?.expiration ?? row.watch_expiration,
   )
+  if (!row.calendar_id_2) return primaryActive
+
+  const secondaryActive = channelStillActive(
+    secondaryMapping?.channelId ?? row.watch_channel_id_2,
+    secondaryMapping?.expiration ?? row.watch_expiration_2,
+  )
+  return primaryActive && secondaryActive
 }
 
 function isSyncStale(row: NonNullable<Awaited<ReturnType<typeof getGoogleCalendarSyncRow>>>) {
@@ -59,14 +79,13 @@ export async function runGoogleCalendarCronSync(): Promise<{
   }
 
   const stale = isSyncStale(row)
-  const watchWasInactive = !isWatchActive(row)
+  const watchWasInactive = !(await isWatchActive(row))
 
   try {
     const result = await syncGoogleCalendarLessons({
       reason: 'cron',
       skipDedupe: true,
       lightweight: !stale && !watchWasInactive,
-      forceFull: !row.sync_token && !row.sync_token_2,
     })
     const changed = countGoogleSyncChanges(result)
 

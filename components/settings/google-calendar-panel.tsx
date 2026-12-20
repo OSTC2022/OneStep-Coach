@@ -362,6 +362,12 @@ export function GoogleCalendarPanel({ initialStatus }: GoogleCalendarPanelProps)
                 회원 미연결 임시 등록 {status.pendingMemberCount}건 — 상단 알림에서 확인하세요.
               </p>
             ) : null}
+
+            {status.pendingPushCount > 0 ? (
+              <p className="mt-3 text-xs text-amber-600 dark:text-amber-400">
+                Google 반영 대기 {status.pendingPushCount}건 — 다음 자동 동기화에서 다시 시도합니다.
+              </p>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap gap-2">

@@ -44,6 +44,7 @@ const LESSON_PUSH_SELECT = `
   google_recurring_event_id,
   app_modified_at,
   google_event_updated_at,
+  sync_origin,
   session_deducted,
   member:members(id, name, sport, age, birth_date)
 `
@@ -87,6 +88,7 @@ function isMissingSyncColumn(error: { message?: string } | null): boolean {
   return (
     msg.includes('app_modified_at') ||
     msg.includes('google_event_updated_at') ||
+    msg.includes('sync_origin') ||
     msg.includes('google_calendar_id')
   )
 }
@@ -459,12 +461,46 @@ async function pushLessonToGoogleInternal(lessonId: string): Promise<void> {
   })
 }
 
+function isMissingPushStatusColumn(error: { message?: string } | null): boolean {
+  if (!error?.message) return false
+  return (
+    error.message.includes('google_push_status') ||
+    error.message.includes('google_push_error') ||
+    error.message.includes('google_push_attempted_at')
+  )
+}
+
+async function markLessonPushStatus(
+  lessonId: string,
+  status: 'pending' | 'synced' | 'failed',
+  errorMessage?: string | null,
+) {
+  const supabase = createServiceRoleClient()
+  const { error } = await supabase
+    .from('lessons')
+    .update({
+      google_push_status: status,
+      google_push_error: status === 'failed' ? (errorMessage ?? 'Google 반영 실패') : null,
+      google_push_attempted_at: new Date().toISOString(),
+    })
+    .eq('id', lessonId)
+  if (error && !isMissingPushStatusColumn(error)) {
+    console.warn('[google-calendar] push status update failed:', error.message)
+  }
+}
+
 export async function pushLessonToGoogle(lessonId: string): Promise<void> {
   let existing = pushInFlight.get(lessonId)
   if (!existing) {
     existing = (async () => {
       try {
+        await markLessonPushStatus(lessonId, 'pending')
         await pushLessonToGoogleInternal(lessonId)
+        await markLessonPushStatus(lessonId, 'synced')
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        await markLessonPushStatus(lessonId, 'failed', message.slice(0, 300))
+        throw error
       } finally {
         pushInFlight.delete(lessonId)
       }
@@ -472,6 +508,41 @@ export async function pushLessonToGoogle(lessonId: string): Promise<void> {
     pushInFlight.set(lessonId, existing)
   }
   await existing
+}
+
+async function queueGoogleDeleteRetry(
+  snapshot: GoogleLessonDeleteSnapshot,
+  errorMessage: string,
+) {
+  if (!snapshot.google_event_id || !snapshot.google_calendar_id) return
+  const supabase = createServiceRoleClient()
+  const { error } = await supabase.from('google_calendar_push_deletes').upsert(
+    {
+      lesson_id: snapshot.id,
+      google_event_id: snapshot.google_event_id,
+      google_calendar_id: snapshot.google_calendar_id,
+      google_account_id: snapshot.google_account_id ?? null,
+      last_error: errorMessage.slice(0, 300),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'google_calendar_id,google_event_id' },
+  )
+  if (error && !error.message.includes('google_calendar_push_deletes')) {
+    console.warn('[google-calendar] delete retry queue failed:', error.message)
+  }
+}
+
+async function clearGoogleDeleteRetry(snapshot: GoogleLessonDeleteSnapshot) {
+  if (!snapshot.google_event_id || !snapshot.google_calendar_id) return
+  const supabase = createServiceRoleClient()
+  const { error } = await supabase
+    .from('google_calendar_push_deletes')
+    .delete()
+    .eq('google_calendar_id', snapshot.google_calendar_id)
+    .eq('google_event_id', snapshot.google_event_id)
+  if (error && !error.message.includes('google_calendar_push_deletes')) {
+    console.warn('[google-calendar] delete retry clear failed:', error.message)
+  }
 }
 
 export async function deleteLessonFromGoogleSnapshot(
@@ -483,20 +554,27 @@ export async function deleteLessonFromGoogleSnapshot(
   const row = await getGoogleCalendarSyncRow()
   if (!row?.sync_enabled || !row.refresh_token) return
 
-  await withGoogleAccessToken(row.refresh_token, async (accessToken) => {
-    try {
-      await deleteGoogleCalendarEvent(
-        accessToken,
-        snapshot.google_calendar_id!,
-        snapshot.google_event_id!,
-      )
-    } catch (error) {
-      if (error instanceof GoogleCalendarApiError && error.status === 404) {
-        return
+  try {
+    await withGoogleAccessToken(row.refresh_token, async (accessToken) => {
+      try {
+        await deleteGoogleCalendarEvent(
+          accessToken,
+          snapshot.google_calendar_id!,
+          snapshot.google_event_id!,
+        )
+      } catch (error) {
+        if (error instanceof GoogleCalendarApiError && error.status === 404) {
+          return
+        }
+        throw error
       }
-      throw error
-    }
-  })
+    })
+    await clearGoogleDeleteRetry(snapshot)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    await queueGoogleDeleteRetry(snapshot, message)
+    throw error
+  }
 }
 
 export async function pushLessonsToGoogle(lessonIds: string[]): Promise<void> {

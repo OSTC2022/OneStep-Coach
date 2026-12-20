@@ -17,6 +17,7 @@ import {
   stopGoogleCalendarWatch,
   watchGoogleCalendarEvents,
   withGoogleAccessToken,
+  type GoogleEventsDeletedListQuery,
   type GoogleEventsFullListQuery,
   type GoogleEventsIncrementalListQuery,
 } from '@/lib/google-calendar/client'
@@ -26,8 +27,15 @@ import {
   isGoogleOAuthTokenRevoked,
 } from '@/lib/google-calendar/errors'
 import {
+  getGoogleSyncRecoveryTimeBounds,
   getGoogleSyncTimeBounds,
 } from '@/lib/google-calendar/event-mapper'
+import {
+  clearGoogleCalendarSyncToken,
+  loadGoogleCalendarWatchRecords,
+  saveGoogleCalendarWatchRecord,
+} from '@/lib/google-calendar/calendar-watch-store'
+import { isGoogleCalendarSyncTokenGone } from '@/lib/google-calendar/errors'
 import { buildGoogleCalendarInstructorResolver, backfillGoogleCalendarInstructor, type GoogleCalendarInstructorResolver } from '@/lib/google-calendar/calendar-instructor'
 import { buildMemberLookup, type MemberLookup } from '@/lib/google-calendar/member-matcher'
 import {
@@ -311,7 +319,10 @@ type CalendarFetchResult = {
 async function paginateGoogleCalendarEvents(
   accessToken: string,
   calendarId: string,
-  query: GoogleEventsFullListQuery | GoogleEventsIncrementalListQuery,
+  query:
+    | GoogleEventsFullListQuery
+    | GoogleEventsIncrementalListQuery
+    | GoogleEventsDeletedListQuery,
 ): Promise<{ events: GoogleCalendarEvent[]; nextSyncToken: string | null }> {
   const events: GoogleCalendarEvent[] = []
   let pageToken: string | null = null
@@ -340,17 +351,50 @@ async function paginateGoogleCalendarEvents(
   return { events, nextSyncToken }
 }
 
+function mergeCancelledGoogleEvents(
+  primary: GoogleCalendarEvent[],
+  deleted: GoogleCalendarEvent[],
+): GoogleCalendarEvent[] {
+  const byId = new Map<string, GoogleCalendarEvent>()
+  for (const event of primary) {
+    if (event.id) byId.set(event.id, event)
+  }
+  for (const event of deleted) {
+    if (!event.id || event.status !== 'cancelled') continue
+    if (!byId.has(event.id)) byId.set(event.id, event)
+  }
+  return [...byId.values()]
+}
+
 async function fetchEventsFullSync(
   accessToken: string,
   calendarId: string,
+  recovery = false,
 ): Promise<{ events: GoogleCalendarEvent[]; nextSyncToken: string | null }> {
-  const bounds = getGoogleSyncTimeBounds()
+  const bounds = recovery ? getGoogleSyncRecoveryTimeBounds() : getGoogleSyncTimeBounds()
 
-  return paginateGoogleCalendarEvents(accessToken, calendarId, {
+  const full = await paginateGoogleCalendarEvents(accessToken, calendarId, {
     mode: 'full',
     timeMin: bounds.timeMin,
     timeMax: bounds.timeMax,
   })
+
+  try {
+    const deleted = await paginateGoogleCalendarEvents(accessToken, calendarId, {
+      mode: 'deleted',
+      updatedMin: bounds.timeMin,
+    })
+    return {
+      events: mergeCancelledGoogleEvents(full.events, deleted.events),
+      nextSyncToken: full.nextSyncToken,
+    }
+  } catch (error) {
+    console.warn(
+      '[google-calendar] deleted-event scan skipped:',
+      error instanceof Error ? error.message : error,
+    )
+    return full
+  }
 }
 
 async function fetchEventsForCalendar(
@@ -371,10 +415,27 @@ async function fetchEventsForCalendar(
       if (!isGoogleCalendarInvalidSyncQuery(error)) {
         throw error
       }
-      console.info(
-        `[google-calendar] syncToken invalid for ${calendarId}, retrying full sync`,
+      if (isGoogleCalendarSyncTokenGone(error)) {
+        await clearGoogleCalendarSyncToken(calendarId)
+        const current = await getGoogleCalendarSyncRow()
+        if (current?.calendar_id === calendarId) {
+          await upsertGoogleCalendarSyncRow({ sync_token: null })
+        } else if (current?.calendar_id_2 === calendarId) {
+          await upsertGoogleCalendarSyncRow({ sync_token_2: null })
+        }
+        console.info(
+          `[google-calendar] syncToken 410 for ${calendarId}, cleared token and running recovery sync`,
+        )
+      } else {
+        console.info(
+          `[google-calendar] syncToken invalid for ${calendarId}, retrying full sync`,
+        )
+      }
+      const full = await fetchEventsFullSync(
+        accessToken,
+        calendarId,
+        isGoogleCalendarSyncTokenGone(error),
       )
-      const full = await fetchEventsFullSync(accessToken, calendarId)
       return { ...full, recoveredFromExpiredToken: true }
     }
   }
@@ -450,6 +511,7 @@ export async function syncGoogleCalendarLessons(options?: {
   forceFull?: boolean
   skipDedupe?: boolean
   lightweight?: boolean
+  calendarId?: string | null
 }): Promise<GoogleCalendarSyncResult> {
   const emptyResult = {
     created: 0,
@@ -522,6 +584,11 @@ export async function syncGoogleCalendarLessons(options?: {
         lightweight,
       )
 
+      const currentRow = row!
+      const mappingWatches = await loadGoogleCalendarWatchRecords()
+      const mappingToken = (calendarId: string, fallback: string | null) =>
+        mappingWatches.find((item) => item.calendarId === calendarId)?.syncToken ?? fallback
+
       const calendarsToSync: {
         calendarId: string
         calendarName: string
@@ -529,24 +596,28 @@ export async function syncGoogleCalendarLessons(options?: {
         syncTokenKey: 'sync_token' | 'sync_token_2'
       }[] = [
         {
-          calendarId: row.calendar_id!,
-          calendarName: row.calendar_name ?? '수업',
-          syncToken: row.sync_token,
+          calendarId: currentRow.calendar_id!,
+          calendarName: currentRow.calendar_name ?? '수업',
+          syncToken: mappingToken(currentRow.calendar_id!, currentRow.sync_token),
           syncTokenKey: 'sync_token',
         },
       ]
 
-      if (row.calendar_id_2) {
+      if (currentRow.calendar_id_2) {
         calendarsToSync.push({
-          calendarId: row.calendar_id_2,
-          calendarName: row.calendar_name_2 ?? '수업2',
-          syncToken: row.sync_token_2,
+          calendarId: currentRow.calendar_id_2,
+          calendarName: currentRow.calendar_name_2 ?? '수업2',
+          syncToken: mappingToken(currentRow.calendar_id_2, currentRow.sync_token_2),
           syncTokenKey: 'sync_token_2',
         })
       }
 
+      const scopedCalendars = options?.calendarId
+        ? calendarsToSync.filter((calendar) => calendar.calendarId === options.calendarId)
+        : calendarsToSync
+
       await Promise.all(
-        calendarsToSync.map(async (calendar) => {
+        scopedCalendars.map(async (calendar) => {
           try {
             const { events, nextSyncToken } = await fetchEventsForCalendar(
               accessToken,
@@ -561,6 +632,11 @@ export async function syncGoogleCalendarLessons(options?: {
 
             if (nextSyncToken) {
               syncTokenPatch[calendar.syncTokenKey] = nextSyncToken
+              await saveGoogleCalendarWatchRecord({
+                calendarId: calendar.calendarId,
+                calendarName: calendar.calendarName,
+                syncToken: nextSyncToken,
+              })
             }
 
             if (events.length === 0) {
@@ -765,7 +841,7 @@ async function ensureWatchForCalendar(
   watch: WatchChannelFields,
 ): Promise<{ watch_channel_id: string; watch_resource_id: string | null; watch_expiration: string }> {
   const expiresAt = watch.expiration ? Date.parse(watch.expiration) : 0
-  const renewBeforeMs = 24 * 60 * 60 * 1000
+  const renewBeforeMs = 48 * 60 * 60 * 1000
   if (watch.channelId && watch.resourceId && expiresAt - Date.now() > renewBeforeMs) {
     return {
       watch_channel_id: watch.channelId,
@@ -784,10 +860,11 @@ async function ensureWatchForCalendar(
 
   const channelId = randomUUID()
   const expiration = Date.now() + 6 * 24 * 60 * 60 * 1000
+  const watchToken = getGoogleCalendarWebhookSecret()
   const nextWatch = await watchGoogleCalendarEvents(accessToken, calendarId, {
     id: channelId,
     address: getGoogleCalendarWebhookUrl(),
-    token: getGoogleCalendarWebhookSecret(),
+    token: watchToken,
     expiration,
   })
 
@@ -806,14 +883,17 @@ export async function ensureGoogleCalendarWatch(): Promise<void> {
 
   await withGoogleAccessToken(row.refresh_token, async (accessToken) => {
     row = await refreshLessonCalendarIds(row!, accessToken)
+    const currentRow = row!
 
+    const mappingWatches = await loadGoogleCalendarWatchRecords()
+    const primaryMapping = mappingWatches.find((item) => item.calendarId === currentRow.calendar_id)
     const primaryWatch = await ensureWatchForCalendar(
       accessToken,
-      row.calendar_id!,
+      currentRow.calendar_id!,
       {
-        channelId: row.watch_channel_id,
-        resourceId: row.watch_resource_id,
-        expiration: row.watch_expiration,
+        channelId: primaryMapping?.channelId ?? currentRow.watch_channel_id,
+        resourceId: primaryMapping?.resourceId ?? currentRow.watch_resource_id,
+        expiration: primaryMapping?.expiration ?? currentRow.watch_expiration,
       },
     )
 
@@ -823,19 +903,37 @@ export async function ensureGoogleCalendarWatch(): Promise<void> {
       watch_expiration: primaryWatch.watch_expiration,
     }
 
-    if (row.calendar_id_2) {
+    await saveGoogleCalendarWatchRecord({
+      calendarId: currentRow.calendar_id!,
+      calendarName: currentRow.calendar_name ?? '수업',
+      channelId: primaryWatch.watch_channel_id,
+      resourceId: primaryWatch.watch_resource_id,
+      expiration: primaryWatch.watch_expiration,
+      token: getGoogleCalendarWebhookSecret(),
+    })
+
+    if (currentRow.calendar_id_2) {
+      const secondaryMapping = mappingWatches.find((item) => item.calendarId === currentRow.calendar_id_2)
       const secondaryWatch = await ensureWatchForCalendar(
         accessToken,
-        row.calendar_id_2,
+        currentRow.calendar_id_2,
         {
-          channelId: row.watch_channel_id_2,
-          resourceId: row.watch_resource_id_2,
-          expiration: row.watch_expiration_2,
+          channelId: secondaryMapping?.channelId ?? currentRow.watch_channel_id_2,
+          resourceId: secondaryMapping?.resourceId ?? currentRow.watch_resource_id_2,
+          expiration: secondaryMapping?.expiration ?? currentRow.watch_expiration_2,
         },
       )
       patch.watch_channel_id_2 = secondaryWatch.watch_channel_id
       patch.watch_resource_id_2 = secondaryWatch.watch_resource_id
       patch.watch_expiration_2 = secondaryWatch.watch_expiration
+      await saveGoogleCalendarWatchRecord({
+        calendarId: currentRow.calendar_id_2,
+        calendarName: currentRow.calendar_name_2 ?? '수업2',
+        channelId: secondaryWatch.watch_channel_id,
+        resourceId: secondaryWatch.watch_resource_id,
+        expiration: secondaryWatch.watch_expiration,
+        token: getGoogleCalendarWebhookSecret(),
+      })
     }
 
     await upsertGoogleCalendarSyncRow(patch)
@@ -896,6 +994,15 @@ export async function stopGoogleCalendarWatchForRow(
         channels.push({
           channelId: row.watch_channel_id_2,
           resourceId: row.watch_resource_id_2,
+        })
+      }
+      const mappingWatches = await loadGoogleCalendarWatchRecords()
+      for (const mapping of mappingWatches) {
+        if (!mapping.channelId || !mapping.resourceId) continue
+        if (channels.some((channel) => channel.channelId === mapping.channelId)) continue
+        channels.push({
+          channelId: mapping.channelId,
+          resourceId: mapping.resourceId,
         })
       }
 

@@ -32,12 +32,18 @@ export function needsGoogleCalendarReconnect(
 }
 
 export function isGoogleCalendarSyncTokenGone(error: unknown): boolean {
-  return error instanceof GoogleCalendarApiError && error.status === 410
+  if (!(error instanceof GoogleCalendarApiError)) return false
+  if (error.status === 410) return true
+  const body = error.body.toLowerCase()
+  return (
+    error.status === 400 &&
+    (body.includes('sync token') || body.includes('full sync is required'))
+  )
 }
 
 export function isGoogleCalendarInvalidSyncQuery(error: unknown): boolean {
   if (!(error instanceof GoogleCalendarApiError)) return false
-  if (error.status === 410) return true
+  if (isGoogleCalendarSyncTokenGone(error)) return true
   if (
     error.status === 400 &&
     (error.body.includes('orderBy') ||
