@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { isStandaloneDisplay } from '@/lib/pwa/install-prompt'
+import { isStandaloneDisplay } from '@/lib/pwa/install-environment'
 
 /**
  * 설치 앱 + 서비스 워커가 아직 페이지를 잡고 있을 때만 내부 링크를 전체 이동.

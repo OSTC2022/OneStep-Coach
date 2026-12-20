@@ -10,7 +10,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: '원스텝',
     description: 'OneStep Training Center',
     scope: '/',
-    start_url: '/dashboard',
+    start_url: '/dashboard?source=pwa',
     display: 'standalone',
     display_override: ['standalone', 'fullscreen', 'minimal-ui'],
     background_color: '#070d18',
@@ -32,6 +32,12 @@ export default function manifest(): MetadataRoute.Manifest {
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
+      },
+      {
+        src: `/icons/icon-512-maskable.png?${iconQuery}`,
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'maskable',
       },
     ],
   }

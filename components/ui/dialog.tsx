@@ -89,6 +89,7 @@ const DialogContent = React.forwardRef<
     mobileSheet?: boolean
     /** 뒤 화면(스케줄 등) 완전 가림 — 서명·프라이버시용 */
     opaqueBackdrop?: boolean
+    overlayClassName?: string
   }
 >(function DialogContent(
   {
@@ -97,6 +98,7 @@ const DialogContent = React.forwardRef<
     showCloseButton = true,
     mobileSheet = false,
     opaqueBackdrop = false,
+    overlayClassName,
     style,
     ...props
   },
@@ -123,7 +125,7 @@ const DialogContent = React.forwardRef<
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay
-        className={opaqueBackdrop ? 'bg-zinc-950' : undefined}
+        className={cn(opaqueBackdrop ? 'bg-zinc-950' : undefined, overlayClassName)}
       />
       <MobileSheetPanContext.Provider value={panContext}>
         <DialogPrimitive.Content

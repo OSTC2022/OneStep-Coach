@@ -3,7 +3,6 @@ import { IOS_PWA_SPLASH_FALLBACK, IOS_PWA_SPLASH_SCREENS, PWA_ASSET_VERSION } fr
 export function PwaSplashHeadLinks() {
   return (
     <>
-      <link rel="manifest" href={`/manifest.webmanifest?v=${PWA_ASSET_VERSION}`} />
       <meta name="mobile-web-app-capable" content="yes" />
       <meta name="apple-mobile-web-app-capable" content="yes" />
       <meta name="apple-mobile-web-app-title" content="원스텝" />

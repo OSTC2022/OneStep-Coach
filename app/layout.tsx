@@ -8,7 +8,7 @@ import { SplashInlineBoot } from '@/components/brand/splash-inline-boot'
 import { PwaBootstrap } from '@/components/pwa/pwa-bootstrap'
 import { PwaInstallAffordance } from '@/components/pwa/pwa-install-affordance'
 import { StandaloneHardNav } from '@/components/pwa/standalone-hard-nav'
-import { SW_RECOVERY_SCRIPT } from '@/lib/pwa/install-prompt'
+import { SW_REGISTER_SCRIPT } from '@/lib/pwa/install-prompt'
 import { SPLASH_BOOT_SCRIPT } from '@/lib/splash-boot'
 import './globals.css'
 
@@ -81,9 +81,6 @@ export const metadata: Metadata = {
       { url: '/icons/icon-192.png?v=21', sizes: '192x192', type: 'image/png' },
       { url: '/icons/icon-512.png?v=21', sizes: '512x512', type: 'image/png' },
     ],
-    apple: [
-      { url: '/icons/apple-icon.png?v=21', sizes: '180x180', type: 'image/png' },
-    ],
   },
 }
 
@@ -111,7 +108,7 @@ export default function RootLayout({
       <head>
         <PwaSplashHeadLinks />
         <script
-          dangerouslySetInnerHTML={{ __html: SW_RECOVERY_SCRIPT }}
+          dangerouslySetInnerHTML={{ __html: SW_REGISTER_SCRIPT }}
         />
         <script
           dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }}

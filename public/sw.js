@@ -1,8 +1,6 @@
-/* OneStep Coach — “킬러” 워커.
- * 옛 워커를 교체한 뒤 캐시를 비우고 자기 자신을 등록 해제한다.
- * fetch / respondWith / client.navigate / clients.claim 금지.
- * clients.claim() 은 클릭·화면 이동 중 요청을 끊으며
- * “이 페이지를 읽을 수 없습니다” 를 유발한다.
+/* OneStep Coach — 설치용 최소 서비스 워커.
+ * HTML / API / RSC 요청은 캐시하지 않고 네트워크로만 통과한다.
+ * clients.claim 은 화면 이동 중 요청을 끊을 수 있어 사용하지 않는다.
  */
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting())
@@ -15,9 +13,18 @@ self.addEventListener('activate', (event) => {
         const keys = await caches.keys()
         await Promise.all(keys.map((key) => caches.delete(key)))
       } catch (_) {}
-      try {
-        await self.registration.unregister()
-      } catch (_) {}
     })(),
+  )
+})
+
+self.addEventListener('fetch', (event) => {
+  event.respondWith(
+    fetch(event.request).catch(
+      () =>
+        new Response('네트워크에 연결할 수 없습니다.', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        }),
+    ),
   )
 })
