@@ -45,3 +45,32 @@ export function pickSessionPackageForDeduction<T extends SessionPackageDeduction
   if (!id) return null
   return packages.find((pkg) => pkg.id === id) ?? null
 }
+
+/** 현재 수업권이 소진됐을 때 다음 사용 가능 수업권. 같은 수업 유형을 먼저, 없으면 등록순. */
+export function pickNextSessionPackageIdForDeduction(
+  packages: SessionPackageDeductionCandidate[],
+  currentPackageId: string,
+  preferredPackageIds: Iterable<string> = [],
+): string | null {
+  const preferred = new Set(preferredPackageIds)
+  const eligible = packages
+    .filter(
+      (pkg) =>
+        pkg.id !== currentPackageId &&
+        !pkg.deleted_at &&
+        pkg.remaining_sessions > 0 &&
+        isPackageUsableForLesson(pkg),
+    )
+    .sort((a, b) => {
+      const aPreferred = preferred.has(a.id) ? 0 : 1
+      const bPreferred = preferred.has(b.id) ? 0 : 1
+      if (aPreferred !== bPreferred) return aPreferred - bPreferred
+      return compareSessionPackagesForDeduction(a, b)
+    })
+
+  return eligible[0]?.id ?? null
+}
+
+export function formatOverageSettlementMessage(overage: number, remaining: number): string {
+  return `이전 초과 사용 ${overage}회가 새 회원권에서 자동 정산되었습니다 (잔여 ${remaining}회)`
+}

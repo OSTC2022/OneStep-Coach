@@ -134,6 +134,9 @@ export function MemberForm({ member, instructors, applicationId = null, initial 
           router.push(`/dashboard/members/${result.data.id}`)
           return
         }
+        if (packageResult.settlementMessage) {
+          toast.success(packageResult.settlementMessage)
+        }
       }
 
       if (!member && applicationId) {

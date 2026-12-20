@@ -20,8 +20,25 @@ export const CARB_MEAL_NOTE =
   '배분 비율은 개인별로 조정할 수 있는 예시입니다. 밥·바나나 환산은 햇반 1공기(210g, 탄수 약 68g), 바나나 1개(약 25g), 식빵 1장(약 15g) 기준입니다. 60분 이상 장거리 훈련 중 섭취량은 이 끼니 배분과 별도로 계획하세요.'
 
 export type CarbIntensityId = 'jog' | 'steady' | 'hard'
+export type CarbDietMode = 'maintain' | 'realistic' | 'fast'
 export type CarbRunTime = 'morning' | 'afternoon' | 'evening'
 export type CarbMealPlan = '2' | '3' | 'snack'
+
+export const CARB_DIET_MODES: Array<{
+  id: CarbDietMode
+  label: string
+  hint: string
+}> = [
+  { id: 'maintain', label: '유지/체력', hint: '러닝 퍼포먼스 유지' },
+  { id: 'realistic', label: '현실 감량', hint: '주 0.3~0.5kg · 일상식 병행' },
+  { id: 'fast', label: '빠른 감량', hint: '단기 타이트 감량 · 고단백·저탄수' },
+]
+
+export const CARB_INTENSITY_SHORT_LABELS: Record<CarbIntensityId, string> = {
+  jog: '가벼움',
+  steady: '보통',
+  hard: '고강도',
+}
 
 export type CarbRange = { min: number; max: number }
 
@@ -119,7 +136,9 @@ export type CarbSettings = {
   weightKg: number
   intensity: CarbIntensityId
   diet: boolean
+  dietMode: CarbDietMode
   heightCm: number | null
+  targetWeightKg: number | null
   runTime: CarbRunTime
   meals: CarbMealPlan
 }
@@ -128,9 +147,36 @@ export const DEFAULT_CARB_SETTINGS: CarbSettings = {
   weightKg: CARB_WEIGHT_DEFAULT_KG,
   intensity: 'jog',
   diet: false,
+  dietMode: 'maintain',
   heightCm: null,
+  targetWeightKg: null,
   runTime: 'evening',
   meals: '3',
+}
+
+export function isCarbDietMode(value: unknown): value is CarbDietMode {
+  return value === 'maintain' || value === 'realistic' || value === 'fast'
+}
+
+export function dietModeFromLegacy(diet: boolean, dietMode?: unknown): CarbDietMode {
+  if (isCarbDietMode(dietMode)) return dietMode
+  return diet ? 'realistic' : 'maintain'
+}
+
+export function dietModeLabel(mode: CarbDietMode): string {
+  return CARB_DIET_MODES.find((item) => item.id === mode)?.label ?? CARB_DIET_MODES[0].label
+}
+
+export function intensityShortLabel(id: CarbIntensityId): string {
+  return CARB_INTENSITY_SHORT_LABELS[id] ?? intensityLabel(id)
+}
+
+export function parseTargetWeight(value: string): number | null {
+  const trimmed = value.trim()
+  if (!trimmed || trimmed === '.') return null
+  const parsed = Number(trimmed)
+  if (!Number.isFinite(parsed)) return null
+  return clampCarbWeight(parsed)
 }
 
 export function clampCarbWeight(value: number): number {
@@ -191,28 +237,71 @@ export function formatCarbHeight(cm: number): string {
   return Number.isInteger(cm) ? String(cm) : cm.toFixed(1)
 }
 
-export function carbCoefficient(intensity: CarbIntensityId, diet: boolean): CarbRange {
+const FAST_CARB_COEFFICIENTS: Record<CarbIntensityId, CarbRange> = {
+  jog: { min: 1.5, max: 2.5 },
+  steady: { min: 2, max: 3 },
+  hard: { min: 2.5, max: 3.5 },
+}
+
+export function carbCoefficient(
+  intensity: CarbIntensityId,
+  dietOrMode: boolean | CarbDietMode,
+): CarbRange {
   const found = CARB_INTENSITIES.find((item) => item.id === intensity) ?? CARB_INTENSITIES[0]
-  return diet ? found.diet : found.normal
+  const mode = typeof dietOrMode === 'boolean' ? (dietOrMode ? 'realistic' : 'maintain') : dietOrMode
+  if (mode === 'fast') return FAST_CARB_COEFFICIENTS[intensity] ?? FAST_CARB_COEFFICIENTS.jog
+  if (mode === 'realistic') return found.diet
+  return found.normal
 }
 
 export function gramsFromCoefficient(weightKg: number, coefficient: number): number {
   return Math.round(weightKg * coefficient)
 }
 
-export function carbGramRange(weightKg: number, intensity: CarbIntensityId, diet: boolean): CarbRange {
-  const coefficient = carbCoefficient(intensity, diet)
+export function carbGramRange(
+  weightKg: number,
+  intensity: CarbIntensityId,
+  dietOrMode: boolean | CarbDietMode,
+): CarbRange {
+  const coefficient = carbCoefficient(intensity, dietOrMode)
   return {
     min: gramsFromCoefficient(weightKg, coefficient.min),
     max: gramsFromCoefficient(weightKg, coefficient.max),
   }
 }
 
-export function proteinGramRange(weightKg: number): CarbRange {
+export function proteinGramRange(weightKg: number, dietMode: CarbDietMode = 'maintain'): CarbRange {
+  if (dietMode === 'fast') {
+    return {
+      min: gramsFromCoefficient(weightKg, 1.6),
+      max: gramsFromCoefficient(weightKg, 2.0),
+    }
+  }
   return {
     min: gramsFromCoefficient(weightKg, PROTEIN_G_PER_KG.min),
     max: gramsFromCoefficient(weightKg, PROTEIN_G_PER_KG.max),
   }
+}
+
+export function estimateDailyTargetKcal(
+  weightKg: number,
+  heightCm: number | null,
+  intensity: CarbIntensityId,
+  dietMode: CarbDietMode,
+  targetWeightKg: number | null = null,
+): number {
+  const bmr = heightCm
+    ? 10 * weightKg + 6.25 * heightCm - 5 * 30 - 78
+    : 22 * weightKg
+  const activity = intensity === 'hard' ? 1.7 : intensity === 'steady' ? 1.55 : 1.4
+  const tdee = Math.round(bmr * activity)
+  const floor = Math.round(weightKg * 22)
+  const gap =
+    targetWeightKg != null && targetWeightKg < weightKg ? weightKg - targetWeightKg : 0
+  const extraDeficit = dietMode === 'maintain' ? 0 : Math.min(dietMode === 'fast' ? 180 : 120, Math.round(gap * 15))
+  if (dietMode === 'realistic') return Math.max(floor, tdee - 400 - extraDeficit)
+  if (dietMode === 'fast') return Math.max(floor, tdee - 700 - extraDeficit)
+  return tdee
 }
 
 /** 장거리 러닝에서 자주 보이는 참고 범위. 건강 진단이나 목표 체중이 아님. */
@@ -265,12 +354,12 @@ export type CarbMealPortion = CarbMealSlot & { minGrams: number; maxGrams: numbe
 export function mealPortions(
   weightKg: number,
   intensity: CarbIntensityId,
-  diet: boolean,
+  dietOrMode: boolean | CarbDietMode,
   runTime: CarbRunTime,
   meals: CarbMealPlan,
 ): CarbMealPortion[] {
   const slots = mealSlotsFor(runTime, meals)
-  const daily = carbGramRange(weightKg, intensity, diet)
+  const daily = carbGramRange(weightKg, intensity, dietOrMode)
   const ratios = slots.map((slot) => slot.ratio)
   const minGrams = splitCarbGrams(daily.min, ratios)
   const maxGrams = splitCarbGrams(daily.max, ratios)
@@ -285,6 +374,10 @@ function isIntensity(value: string | null): value is CarbIntensityId {
   return value === 'jog' || value === 'steady' || value === 'hard'
 }
 
+function isDietModeParam(value: string | null): value is CarbDietMode {
+  return value === 'maintain' || value === 'realistic' || value === 'fast'
+}
+
 function isRunTime(value: string | null): value is CarbRunTime {
   return value === 'morning' || value === 'afternoon' || value === 'evening'
 }
@@ -297,29 +390,42 @@ export function settingsToSearchParams(settings: CarbSettings): URLSearchParams 
   const params = new URLSearchParams()
   params.set('w', String(settings.weightKg))
   params.set('i', settings.intensity)
-  params.set('diet', settings.diet ? '1' : '0')
+  params.set('diet', settings.dietMode === 'maintain' ? '0' : '1')
+  params.set('mode', settings.dietMode)
   if (settings.heightCm != null) params.set('h', String(settings.heightCm))
+  if (settings.targetWeightKg != null) params.set('tw', String(settings.targetWeightKg))
   params.set('run', settings.runTime)
   params.set('meals', settings.meals)
   return params
 }
 
 export function settingsFromSearchParams(params: URLSearchParams): CarbSettings | null {
-  const keys = ['w', 'i', 'diet', 'h', 'run', 'meals']
+  const keys = ['w', 'i', 'diet', 'mode', 'h', 'tw', 'run', 'meals']
   if (!keys.some((key) => params.has(key))) return null
 
   const weightRaw = Number(params.get('w'))
   const heightRaw = params.get('h')
+  const targetRaw = params.get('tw')
   const intensity = params.get('i')
   const runTime = params.get('run')
   const meals = params.get('meals')
   const dietRaw = params.get('diet')
+  const modeRaw = params.get('mode')
+  const dietMode = isDietModeParam(modeRaw)
+    ? modeRaw
+    : dietRaw === '1'
+      ? 'realistic'
+      : dietRaw === '0'
+        ? 'maintain'
+        : DEFAULT_CARB_SETTINGS.dietMode
 
   return {
     weightKg: params.has('w') ? clampCarbWeight(weightRaw) : DEFAULT_CARB_SETTINGS.weightKg,
     intensity: isIntensity(intensity) ? intensity : DEFAULT_CARB_SETTINGS.intensity,
-    diet: dietRaw === '1' ? true : dietRaw === '0' ? false : DEFAULT_CARB_SETTINGS.diet,
+    diet: dietMode !== 'maintain',
+    dietMode,
     heightCm: heightRaw ? parseCarbHeight(heightRaw) : null,
+    targetWeightKg: targetRaw ? parseTargetWeight(targetRaw) : null,
     runTime: isRunTime(runTime) ? runTime : DEFAULT_CARB_SETTINGS.runTime,
     meals: isMealPlan(meals) ? meals : DEFAULT_CARB_SETTINGS.meals,
   }
@@ -338,13 +444,20 @@ export function mealPlanLabel(id: CarbMealPlan): string {
 }
 
 export function formatCarbResultText(settings: CarbSettings): string {
-  const coefficient = carbCoefficient(settings.intensity, settings.diet)
-  const carbs = carbGramRange(settings.weightKg, settings.intensity, settings.diet)
-  const protein = proteinGramRange(settings.weightKg)
+  const coefficient = carbCoefficient(settings.intensity, settings.dietMode)
+  const carbs = carbGramRange(settings.weightKg, settings.intensity, settings.dietMode)
+  const protein = proteinGramRange(settings.weightKg, settings.dietMode)
+  const kcal = estimateDailyTargetKcal(
+    settings.weightKg,
+    settings.heightCm,
+    settings.intensity,
+    settings.dietMode,
+    settings.targetWeightKg,
+  )
   const portions = mealPortions(
     settings.weightKg,
     settings.intensity,
-    settings.diet,
+    settings.dietMode,
     settings.runTime,
     settings.meals,
   )
@@ -361,11 +474,15 @@ export function formatCarbResultText(settings: CarbSettings): string {
       `장거리 적합 BMI ${LONG_DISTANCE_BMI.min}–${LONG_DISTANCE_BMI.max} (참고, 건강 기준 아님)`,
     )
   }
+  if (settings.targetWeightKg != null) {
+    lines.push(`목표 체중 ${settings.targetWeightKg}kg`)
+  }
   lines.push(
     `운동 강도: ${intensityLabel(settings.intensity)}`,
-    `다이어트 중이에요: ${settings.diet ? '켜짐' : '꺼짐'}`,
+    `감량 강도: ${dietModeLabel(settings.dietMode)}`,
+    `오늘 목표 칼로리 약 ${kcal}kcal`,
     `탄수화물 ${carbs.min}–${carbs.max}g/일 (${coefficient.min}–${coefficient.max}g/kg) ${carbFoodGuideRange(carbs.min, carbs.max)}`,
-    `단백질 참고 ${protein.min}–${protein.max}g/일 (${PROTEIN_G_PER_KG.min}–${PROTEIN_G_PER_KG.max}g/kg)`,
+    `단백질 참고 ${protein.min}–${protein.max}g/일`,
     '',
     `러닝 시간대: ${runTimeLabel(settings.runTime)}`,
     `식사: ${mealPlanLabel(settings.meals)}`,

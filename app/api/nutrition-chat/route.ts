@@ -179,7 +179,12 @@ export async function POST(request: Request) {
 
   const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
   const messages = sanitizeNutritionMessages(record.messages)
-  const profile = sanitizeNutritionProfile(record.profile)
+  const profile = sanitizeNutritionProfile({
+    ...record,
+    ...(record.profile && typeof record.profile === 'object'
+      ? (record.profile as Record<string, unknown>)
+      : {}),
+  })
   const lastUser = [...messages].reverse().find((message) => message.role === 'user')
   const guestMemory = sanitizeNutritionMemory(record.memory)
 

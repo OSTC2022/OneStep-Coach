@@ -130,6 +130,14 @@ export function NutritionCoachChat({
           messages: nextMessages
             .filter((message) => message.id !== 'welcome')
             .map((message) => ({ role: message.role, content: message.content })),
+          heightCm: profile.heightCm,
+          weightKg: profile.weightKg,
+          targetWeightKg: profile.targetWeightKg,
+          dietMode: profile.dietModeLabel,
+          trainingIntensity: profile.trainingIntensity,
+          dailyTargetKcal: profile.dailyTargetKcal,
+          targetCarbsRange: { min: profile.carbTargetMinG, max: profile.carbTargetMaxG },
+          targetProteinRange: { min: profile.proteinMinG, max: profile.proteinMaxG },
           profile,
           memberId,
           memory,
@@ -178,8 +186,8 @@ export function NutritionCoachChat({
 
   return (
     <section
-      className="mt-5 rounded-xl border border-[#a3e635]/30 bg-black/35 p-3 sm:p-4"
-      aria-label="AI 식단 코치"
+      className="mt-3 rounded-xl border border-[#a3e635]/30 bg-black/35 p-3 sm:p-4"
+      aria-label="AI 다이어트 코치"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -187,7 +195,7 @@ export function NutritionCoachChat({
             AI DIET COACH
           </p>
           <h3 className="mt-1 text-base font-semibold text-foreground">
-            AI 식단 코치 · 실시간 피드백
+            AI 다이어트 코치 · 실시간 피드백
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             오늘 먹은 음식을 적으면 목표 탄수화물·단백질에 맞춰 바로 피드백합니다.

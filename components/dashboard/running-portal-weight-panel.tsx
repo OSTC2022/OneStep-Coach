@@ -121,6 +121,15 @@ export function RunningPortalWeightPanel({
 
   return (
     <div className="space-y-3">
+      <CarbCalculator
+        embedded
+        memberId={memberId}
+        profileHeightCm={profileHeightCm}
+        syncedWeightKg={board?.latestWeightKg ?? null}
+        weightSyncKey={weightRevision}
+        syncedTargetWeightKg={board?.targetWeightKg ?? null}
+      />
+
       <section className="rounded-xl border border-primary/25 bg-black/30 p-3 sm:p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -202,14 +211,6 @@ export function RunningPortalWeightPanel({
           )}
         </div>
       </section>
-
-      <CarbCalculator
-        embedded
-        memberId={memberId}
-        profileHeightCm={profileHeightCm}
-        syncedWeightKg={board?.latestWeightKg ?? null}
-        weightSyncKey={weightRevision}
-      />
     </div>
   )
 }

@@ -36,6 +36,7 @@ import {
   pickSessionPackageIdForDeduction,
   type SessionPackageDeductionCandidate,
 } from '@/lib/session-package-deduction'
+import { settleNegativePackagesForNewPackage } from '@/lib/session-package-rollover'
 import { fetchLastLessonDateByMember } from '@/lib/member-list-sort'
 
 export type SessionPackageListOrderBy = 'created_at' | 'recent_lesson'
@@ -1057,7 +1058,11 @@ function normalizeOptionalDate(value?: string | null): string | null {
   return value.split('T')[0]
 }
 
-export async function createSessionPackage(formData: SessionPackageFormData): Promise<{ data?: SessionPackage; error?: string }> {
+export async function createSessionPackage(formData: SessionPackageFormData): Promise<{
+  data?: SessionPackage
+  error?: string
+  settlementMessage?: string
+}> {
   await requireRole(['admin', 'instructor'])
   const supabase = await sessionWriteClient()
 
@@ -1103,6 +1108,17 @@ export async function createSessionPackage(formData: SessionPackageFormData): Pr
     note: formData.note ?? null,
   })
 
+  const settlement = await settleNegativePackagesForNewPackage(supabase, {
+    memberId: formData.member_id,
+    newPackageId: pkg.id,
+    newRemaining: remainingSessions,
+    newNote: formData.note ?? null,
+  })
+  if (settlement) {
+    pkg.remaining_sessions = settlement.remaining
+    pkg.is_active = settlement.remaining > 0
+  }
+
   const { error: syncError } = await supabase.rpc('sync_member_remaining_sessions', {
     p_member_id: formData.member_id,
   })
@@ -1111,15 +1127,15 @@ export async function createSessionPackage(formData: SessionPackageFormData): Pr
   }
 
   try {
-    const remaining = Math.max(0, remainingSessions)
+    const remaining = Math.max(0, pkg.remaining_sessions)
     await supabase
       .from('members')
       .update({
         membership_status:
           remaining > 0 || isPackageUsableForLesson({
-            remaining_sessions: remainingSessions,
+            remaining_sessions: pkg.remaining_sessions,
             expires_at: formData.expires_at ?? null,
-            is_active: true,
+            is_active: pkg.is_active,
             note: formData.note ?? null,
           })
             ? 'active'
@@ -1133,7 +1149,10 @@ export async function createSessionPackage(formData: SessionPackageFormData): Pr
   revalidatePath('/dashboard/members')
   revalidatePath(`/dashboard/members/${formData.member_id}`)
   revalidatePath('/dashboard/sessions')
-  return { data: data as SessionPackage }
+  return {
+    data: pkg,
+    settlementMessage: settlement?.message,
+  }
 }
 
 export async function getSessionPackage(id: string): Promise<SessionPackage | null> {

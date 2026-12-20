@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   CARB_DISCLAIMER,
+  CARB_DIET_MODES,
   CARB_HEIGHT_MAX_CM,
   CARB_HEIGHT_MIN_CM,
   CARB_INTENSITIES,
@@ -22,54 +23,60 @@ import {
   carbFoodGuideRange,
   carbGramRange,
   clampCarbWeight,
+  dietModeFromLegacy,
+  dietModeLabel,
+  estimateDailyTargetKcal,
   formatCarbHeight,
   formatCarbResultText,
   intensityLabel,
+  intensityShortLabel,
   mealPlanLabel,
   mealPortions,
   parseCarbHeight,
+  parseTargetWeight,
   proteinGramRange,
   runTimeLabel,
   settingsFromSearchParams,
   settingsToSearchParams,
+  type CarbDietMode,
   type CarbIntensityId,
   type CarbMealPlan,
   type CarbRunTime,
   type CarbSettings,
 } from '@/lib/carb-calculator'
-import { saveMemberProfileHeight } from '@/lib/actions/member-body-records'
+import { saveMemberProfileHeight, saveMemberTargetWeight } from '@/lib/actions/member-body-records'
 import { NutritionCoachChat } from '@/components/carb-calculator/nutrition-coach-chat'
 import { cn } from '@/lib/utils'
 
 type CarbCalculatorProps = {
   className?: string
-  /** 포털 카드 안에 넣을 때 바깥 테두리를 생략 */
   embedded?: boolean
-  /** 로그인 회원. 있으면 이 회원 키를 계산기에 넣고 변경분도 회원 기록에 저장 */
   memberId?: string | null
   profileHeightCm?: number | null
-  /** 최근 체중 기록. 있으면 슬라이더 기본값으로 맞춘다. */
   syncedWeightKg?: number | null
-  /** 오늘 체중을 새로 기록하면 값이 바뀌고, 슬라이더를 그 체중으로 다시 맞춘다. */
   weightSyncKey?: number
+  syncedTargetWeightKg?: number | null
+}
+
+function normalizeSettings(raw: Partial<CarbSettings> | null | undefined): CarbSettings {
+  const dietMode = dietModeFromLegacy(Boolean(raw?.diet), raw?.dietMode)
+  return {
+    ...DEFAULT_CARB_SETTINGS,
+    ...raw,
+    weightKg: clampCarbWeight(Number(raw?.weightKg ?? DEFAULT_CARB_SETTINGS.weightKg)),
+    dietMode,
+    diet: dietMode !== 'maintain',
+    heightCm: raw?.heightCm != null ? parseCarbHeight(String(raw.heightCm)) : null,
+    targetWeightKg:
+      raw?.targetWeightKg != null ? parseTargetWeight(String(raw.targetWeightKg)) : null,
+  }
 }
 
 function readStoredSettings(memberId?: string | null): CarbSettings | null {
   try {
     const raw = localStorage.getItem(carbStorageKey(memberId))
     if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<CarbSettings>
-    const fromQuery = settingsFromSearchParams(
-      new URLSearchParams({
-        w: String(parsed.weightKg ?? ''),
-        i: String(parsed.intensity ?? ''),
-        diet: parsed.diet ? '1' : '0',
-        ...(parsed.heightCm != null ? { h: String(parsed.heightCm) } : {}),
-        run: String(parsed.runTime ?? ''),
-        meals: String(parsed.meals ?? ''),
-      }),
-    )
-    return fromQuery
+    return normalizeSettings(JSON.parse(raw) as Partial<CarbSettings>)
   } catch {
     return null
   }
@@ -93,11 +100,14 @@ async function copyText(value: string) {
 
 const optionClass = (selected: boolean) =>
   cn(
-    'flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors',
+    'flex min-h-8 cursor-pointer items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-[11px] transition-colors whitespace-nowrap sm:px-2 sm:text-xs',
     selected
       ? 'border-primary/60 bg-primary/15 text-primary shadow-[0_0_16px_-8px] shadow-primary/70'
       : 'border-border/80 bg-black/40 text-foreground/90 hover:border-primary/35',
   )
+
+const compactInputClass =
+  'h-9 w-full rounded-md border border-border/80 bg-black/40 px-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-primary/70'
 
 export function CarbCalculator({
   className,
@@ -106,29 +116,38 @@ export function CarbCalculator({
   profileHeightCm = null,
   syncedWeightKg = null,
   weightSyncKey = 0,
+  syncedTargetWeightKg = null,
 }: CarbCalculatorProps) {
   const [settings, setSettings] = useState<CarbSettings>(DEFAULT_CARB_SETTINGS)
   const [heightInput, setHeightInput] = useState('')
   const [weightInput, setWeightInput] = useState(DEFAULT_CARB_SETTINGS.weightKg.toFixed(1))
+  const [targetInput, setTargetInput] = useState('')
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [ready, setReady] = useState(false)
   const savedHeightRef = useRef<number | null>(null)
+  const savedTargetRef = useRef<number | null>(null)
   const appliedSyncKeyRef = useRef<number | null>(null)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const fromUrl = settingsFromSearchParams(params)
-    const next = { ...(fromUrl ?? readStoredSettings(memberId) ?? DEFAULT_CARB_SETTINGS) }
+    const next = normalizeSettings(fromUrl ?? readStoredSettings(memberId) ?? DEFAULT_CARB_SETTINGS)
     const profileHeight =
       profileHeightCm != null ? parseCarbHeight(String(profileHeightCm)) : null
     if (!params.has('h') && profileHeight != null) {
       next.heightCm = profileHeight
     }
+    if (!params.has('tw') && syncedTargetWeightKg != null && next.targetWeightKg == null) {
+      next.targetWeightKg = parseTargetWeight(String(syncedTargetWeightKg))
+    }
     savedHeightRef.current = next.heightCm
+    savedTargetRef.current = next.targetWeightKg
     setSettings(next)
     setHeightInput(next.heightCm != null ? formatCarbHeight(next.heightCm) : '')
     setWeightInput(next.weightKg.toFixed(1))
+    setTargetInput(next.targetWeightKg != null ? next.targetWeightKg.toFixed(1) : '')
     setReady(true)
-  }, [memberId, profileHeightCm])
+  }, [memberId, profileHeightCm, syncedTargetWeightKg])
 
   useEffect(() => {
     if (!ready || syncedWeightKg == null) return
@@ -161,15 +180,34 @@ export function CarbCalculator({
     return () => window.clearTimeout(timer)
   }, [ready, memberId, settings.heightCm])
 
-  const coefficient = carbCoefficient(settings.intensity, settings.diet)
-  const carbs = carbGramRange(settings.weightKg, settings.intensity, settings.diet)
-  const protein = proteinGramRange(settings.weightKg)
+  useEffect(() => {
+    if (!ready || !memberId) return
+    if (savedTargetRef.current === settings.targetWeightKg) return
+    const target = settings.targetWeightKg
+    const timer = window.setTimeout(() => {
+      void saveMemberTargetWeight(memberId, target).then((result) => {
+        if (!result.error) savedTargetRef.current = target
+      })
+    }, 600)
+    return () => window.clearTimeout(timer)
+  }, [ready, memberId, settings.targetWeightKg])
+
+  const coefficient = carbCoefficient(settings.intensity, settings.dietMode)
+  const carbs = carbGramRange(settings.weightKg, settings.intensity, settings.dietMode)
+  const protein = proteinGramRange(settings.weightKg, settings.dietMode)
+  const dailyTargetKcal = estimateDailyTargetKcal(
+    settings.weightKg,
+    settings.heightCm,
+    settings.intensity,
+    settings.dietMode,
+    settings.targetWeightKg,
+  )
   const portions = useMemo(
     () =>
       mealPortions(
         settings.weightKg,
         settings.intensity,
-        settings.diet,
+        settings.dietMode,
         settings.runTime,
         settings.meals,
       ),
@@ -180,7 +218,13 @@ export function CarbCalculator({
   const heightInvalid = heightInput.trim() !== '' && parseCarbHeight(heightInput) == null
 
   function patch(partial: Partial<CarbSettings>) {
-    setSettings((current) => ({ ...current, ...partial }))
+    setSettings((current) => {
+      const next = { ...current, ...partial }
+      if (partial.dietMode) {
+        next.diet = partial.dietMode !== 'maintain'
+      }
+      return next
+    })
   }
 
   function shareUrl() {
@@ -221,59 +265,44 @@ export function CarbCalculator({
         'mx-auto w-full min-w-0 text-foreground',
         embedded
           ? 'max-w-none p-2 sm:p-3'
-          : 'max-w-lg rounded-xl border border-primary/35 bg-zinc-950/90 p-4 shadow-[0_0_28px_-16px] shadow-primary/50 sm:p-6',
+          : 'max-w-5xl rounded-xl border border-primary/35 bg-zinc-950/90 p-4 shadow-[0_0_28px_-16px] shadow-primary/50 sm:p-6',
         className,
       )}
-      aria-label="러닝 탄수화물 계산기"
+      aria-label="체중관리"
     >
       <p className="text-[11px] font-semibold tracking-[0.16em] text-primary">
         ONE STEP TRAINING CENTER
       </p>
-      <h2 className="mt-1 text-xl font-semibold tracking-tight text-foreground">
-        러닝 탄수화물 계산기
-      </h2>
-      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-        체중과 오늘 러닝 강도만 고르면 하루 필요한 밥·탄수화물 양을 바로 알려드려요.
-      </p>
+      <h2 className="mt-1 text-xl font-semibold tracking-tight text-foreground">체중관리</h2>
 
-      <div className="mt-5 space-y-5">
-        <div>
-          <label htmlFor="carb-height" className="text-sm font-medium text-foreground">
-            키 (cm)
-          </label>
-          <input
-            id="carb-height"
-            inputMode="numeric"
-            type="text"
-            value={heightInput}
-            placeholder="선택, 예: 170"
-            onChange={(event) => {
-              const cleaned = event.target.value.replace(/[^\d.]/g, '')
-              const [whole, ...rest] = cleaned.split('.')
-              const next =
-                cleaned.includes('.')
-                  ? `${whole.slice(0, 3)}.${rest.join('').slice(0, 1)}`
-                  : whole.slice(0, 3)
-              setHeightInput(next)
-              patch({ heightCm: parseCarbHeight(next) })
-            }}
-            className="mt-2 h-11 w-full rounded-lg border border-border/80 bg-black/40 px-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25"
-            aria-invalid={heightInvalid}
-            aria-describedby="carb-height-hint"
-          />
-          <p id="carb-height-hint" className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            {heightInvalid
-              ? `키는 ${CARB_HEIGHT_MIN_CM}–${CARB_HEIGHT_MAX_CM}cm로 입력해 주세요.`
-              : 'BMI 참고용입니다. 탄수화물 계산에는 사용하지 않습니다.'}
-          </p>
-        </div>
-
-        <div>
-          <div className="flex items-baseline justify-between gap-3">
-            <label htmlFor="carb-weight" className="text-sm font-medium text-foreground">
-              체중
+      <div className="mt-3 rounded-xl border border-primary/25 bg-black/30 p-2.5 sm:p-3">
+        <div className="flex flex-col gap-2 lg:flex-row lg:flex-nowrap lg:items-center">
+          <div className="grid grid-cols-3 gap-2 lg:flex lg:shrink-0 lg:items-center">
+            <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground lg:w-[8.6rem]">
+              <span className="shrink-0">키(cm)</span>
+              <input
+                id="carb-height"
+                aria-label="키(cm)"
+                inputMode="numeric"
+                type="text"
+                value={heightInput}
+                placeholder="170"
+                onChange={(event) => {
+                  const cleaned = event.target.value.replace(/[^\d.]/g, '')
+                  const [whole, ...rest] = cleaned.split('.')
+                  const next =
+                    cleaned.includes('.')
+                      ? `${whole.slice(0, 3)}.${rest.join('').slice(0, 1)}`
+                      : whole.slice(0, 3)
+                  setHeightInput(next)
+                  patch({ heightCm: parseCarbHeight(next) })
+                }}
+                className={compactInputClass}
+                aria-invalid={heightInvalid}
+              />
             </label>
-            <span className="flex items-center gap-2 text-right text-sm font-semibold tabular-nums text-primary">
+            <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground lg:w-[8.8rem]">
+              <span className="shrink-0">체중(kg)</span>
               <input
                 aria-label="체중 직접 입력"
                 inputMode="decimal"
@@ -295,231 +324,95 @@ export function CarbCalculator({
                   patch({ weightKg: next })
                   setWeightInput(next.toFixed(1))
                 }}
-                className="h-9 w-[4.6rem] rounded-md border border-border/80 bg-black/40 px-2 text-right text-sm text-foreground outline-none focus-visible:border-primary/70"
+                className={compactInputClass}
               />
-              kg
-              {bmi != null ? (
-                <span className="ml-2 font-medium">
-                  BMI {bmi.toFixed(1)}
-                  <span className="ml-1 text-xs font-normal text-muted-foreground">
-                    {bmiReferenceLabel(bmi)}
-                  </span>
-                </span>
-              ) : (
-                <span className="ml-2 text-xs font-normal text-muted-foreground">BMI —</span>
-              )}
-            </span>
+            </label>
+            <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground lg:w-[8.4rem]">
+              <span className="shrink-0">목표(kg)</span>
+              <input
+                aria-label="목표 체중"
+                inputMode="decimal"
+                value={targetInput}
+                placeholder="선택"
+                onChange={(event) => {
+                  const cleaned = event.target.value.replace(',', '.').replace(/[^\d.]/g, '')
+                  const [whole, ...rest] = cleaned.split('.')
+                  const next = cleaned.includes('.')
+                    ? `${whole.slice(0, 3)}.${rest.join('').slice(0, 1)}`
+                    : whole.slice(0, 3)
+                  setTargetInput(next)
+                  if (!next) {
+                    patch({ targetWeightKg: null })
+                    return
+                  }
+                  if (next.endsWith('.')) return
+                  patch({ targetWeightKg: parseTargetWeight(next) })
+                }}
+                onBlur={() => {
+                  if (!targetInput.trim()) {
+                    patch({ targetWeightKg: null })
+                    setTargetInput('')
+                    return
+                  }
+                  const next = parseTargetWeight(targetInput)
+                  patch({ targetWeightKg: next })
+                  setTargetInput(next != null ? next.toFixed(1) : '')
+                }}
+                className={compactInputClass}
+              />
+            </label>
           </div>
-          <input
-            id="carb-weight"
-            type="range"
-            min={CARB_WEIGHT_MIN_KG}
-            max={CARB_WEIGHT_MAX_KG}
-            step={0.1}
-            value={settings.weightKg}
-            onChange={(event) => {
-              const next = clampCarbWeight(Number(event.target.value))
-              patch({ weightKg: next })
-              setWeightInput(next.toFixed(1))
-            }}
-            className="mt-2 h-11 w-full accent-primary"
-            aria-valuemin={CARB_WEIGHT_MIN_KG}
-            aria-valuemax={CARB_WEIGHT_MAX_KG}
-            aria-valuenow={settings.weightKg}
-            aria-valuetext={
-              bmi != null
-                ? `${settings.weightKg}킬로그램, BMI ${bmi.toFixed(1)}`
-                : `${settings.weightKg}킬로그램`
-            }
-          />
-          <p className="mt-1 flex justify-between text-[11px] text-muted-foreground">
-            <span>{CARB_WEIGHT_MIN_KG}kg</span>
-            <span>{CARB_WEIGHT_MAX_KG}kg</span>
-          </p>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-            장거리 적합 BMI {LONG_DISTANCE_BMI.min}–{LONG_DISTANCE_BMI.max}
-            {bmi != null
-              ? longDistanceBmiStatus(bmi) === 'within'
-                ? ' · 이 범위 안'
-                : longDistanceBmiStatus(bmi) === 'below'
-                  ? ' · 이 범위보다 낮음'
-                  : ' · 이 범위보다 높음'
-              : ''}
-            <span className="block">건강 진단이 아닌 장거리 러닝 참고 범위입니다.</span>
-          </p>
+
+          <div className="flex min-w-0 flex-wrap items-center gap-1 lg:gap-1.5">
+            {CARB_DIET_MODES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                title={item.hint}
+                className={optionClass(settings.dietMode === item.id)}
+                onClick={() => patch({ dietMode: item.id satisfies CarbDietMode })}
+              >
+                {item.label}
+              </button>
+            ))}
+            <div className="hidden items-center gap-1.5 lg:flex">
+              {CARB_INTENSITIES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  className={optionClass(settings.intensity === item.id)}
+                  onClick={() => patch({ intensity: item.id satisfies CarbIntensityId })}
+                >
+                  {intensityShortLabel(item.id)}
+                </button>
+              ))}
+            </div>
+            <label className="lg:hidden">
+              <span className="sr-only">훈련 강도</span>
+              <select
+                aria-label="훈련 강도"
+                value={settings.intensity}
+                onChange={(event) =>
+                  patch({ intensity: event.target.value as CarbIntensityId })
+                }
+                className="h-8 rounded-lg border border-border/80 bg-black/40 px-2 text-[11px] text-foreground outline-none focus-visible:border-primary/70"
+              >
+                {CARB_INTENSITIES.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {intensityShortLabel(item.id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
-
-        <fieldset>
-          <legend className="text-sm font-medium text-foreground">운동 강도</legend>
-          <div className="mt-2 grid gap-2">
-            {CARB_INTENSITIES.map((item) => {
-              const selected = settings.intensity === item.id
-              return (
-                <label
-                  key={item.id}
-                  className={optionClass(selected)}
-                >
-                  <input
-                    type="radio"
-                    name="carb-intensity"
-                    value={item.id}
-                    checked={selected}
-                    onChange={() => patch({ intensity: item.id satisfies CarbIntensityId })}
-                    className="h-4 w-4 accent-primary"
-                  />
-                  <span>{item.label}</span>
-                </label>
-              )
-            })}
-          </div>
-        </fieldset>
-
-        <label className={optionClass(settings.diet)}>
-          <input
-            type="checkbox"
-            checked={settings.diet}
-            onChange={(event) => patch({ diet: event.target.checked })}
-            className="h-4 w-4 accent-primary"
-          />
-          다이어트 중이에요
-        </label>
-
-        <fieldset>
-          <legend className="text-sm font-medium text-foreground">러닝 시간대</legend>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {CARB_RUN_TIMES.map((item) => {
-              const selected = settings.runTime === item.id
-              return (
-                <label
-                  key={item.id}
-                  className={cn(optionClass(selected), 'justify-center px-2')}
-                >
-                  <input
-                    type="radio"
-                    name="carb-run-time"
-                    value={item.id}
-                    checked={selected}
-                    onChange={() => patch({ runTime: item.id satisfies CarbRunTime })}
-                    className="h-4 w-4 accent-primary"
-                  />
-                  {item.label}
-                </label>
-              )
-            })}
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend className="text-sm font-medium text-foreground">식사 횟수</legend>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {CARB_MEAL_PLANS.map((item) => {
-              const selected = settings.meals === item.id
-              return (
-                <label
-                  key={item.id}
-                  className={cn(optionClass(selected), 'justify-center px-2')}
-                >
-                  <input
-                    type="radio"
-                    name="carb-meals"
-                    value={item.id}
-                    checked={selected}
-                    onChange={() => patch({ meals: item.id satisfies CarbMealPlan })}
-                    className="h-4 w-4 accent-primary"
-                  />
-                  {item.label}
-                </label>
-              )
-            })}
-          </div>
-        </fieldset>
-      </div>
-
-      <div
-        className="mt-5 rounded-xl border border-primary/25 bg-primary/5 p-4"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        <p className="text-xs font-medium text-primary/80">적용 기준</p>
-        <p className="mt-1 text-sm font-medium text-foreground">
-          다이어트 중이에요: {settings.diet ? '켜짐' : '꺼짐'}
-          <span className="mt-0.5 block font-normal text-muted-foreground">
-            {settings.diet ? '다이어트 중 범위' : '일반 훈련 범위'} · {intensityLabel(settings.intensity)}
-          </span>
+        <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+          오늘 목표 약 {dailyTargetKcal}kcal · 탄수 {carbs.min}–{carbs.max}g · 단백질 {protein.min}–
+          {protein.max}g
+          {bmi != null ? ` · BMI ${bmi.toFixed(1)}` : ''}
+          {heightInvalid ? ` · 키는 ${CARB_HEIGHT_MIN_CM}–${CARB_HEIGHT_MAX_CM}cm` : ''}
         </p>
-        <p className="mt-3 text-2xl font-semibold tabular-nums tracking-tight text-primary">
-          {carbs.min}–{carbs.max}
-          <span className="ml-1 text-sm font-medium text-primary/70">g/일</span>
-        </p>
-        <p className="mt-1 inline-flex rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
-          {carbFoodGuideRange(carbs.min, carbs.max)}
-        </p>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-          밥 1공기(햇반 210g) ≈ 탄수 68g · 바나나 1개 ≈ 25g · 식빵 1장 ≈ 15g
-        </p>
-        <p className="mt-1 text-sm text-foreground/80">
-          탄수화물 {coefficient.min}–{coefficient.max} g/kg/일
-        </p>
-        <p className="mt-1 text-sm text-foreground/80">
-          단백질 참고 {protein.min}–{protein.max} g/일 (1.6–2.2 g/kg/일)
-        </p>
-        {bmi != null && settings.heightCm != null ? (
-          <p className="mt-2 text-sm text-foreground/80">
-            BMI {bmi.toFixed(1)} · {bmiReferenceLabel(bmi)} (참고, 계산에 미사용)
-          </p>
-        ) : null}
-
-        <h3 className="mt-4 text-sm font-medium text-foreground">끼니별 탄수화물</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {runTimeLabel(settings.runTime)} 러닝 · {mealPlanLabel(settings.meals)}
-        </p>
-        <ul className="mt-2 space-y-2">
-          {portions.map((slot) => (
-            <li
-              key={slot.id}
-              className="rounded-lg border border-primary/15 bg-black/20 px-3 py-2 text-sm text-foreground"
-            >
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0">
-                  {slot.label}
-                  <span className="ml-1 text-xs text-primary/70">{slot.ratio}%</span>
-                </span>
-                <span className="shrink-0 tabular-nums">
-                  {slot.minGrams}–{slot.maxGrams}g
-                </span>
-              </div>
-              <p className="mt-1 inline-flex rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-                {carbFoodGuideRange(slot.minGrams, slot.maxGrams)}
-              </p>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{CARB_MEAL_NOTE}</p>
-        <p className="mt-3 text-xs leading-relaxed text-foreground/75">{CARB_DISCLAIMER}</p>
-      </div>
-
-      <div className="mt-4 grid gap-2 sm:grid-cols-3">
-        <button
-          type="button"
-          onClick={() => void handleCopyResult()}
-          className="min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground"
-        >
-          결과 복사
-        </button>
-        <button
-          type="button"
-          onClick={() => void handleCopyLink()}
-          className="min-h-11 rounded-lg border border-primary/35 bg-black/30 px-3 text-sm font-medium text-foreground hover:bg-primary/10"
-        >
-          공유 링크
-        </button>
-        <button
-          type="button"
-          onClick={handleSave}
-          className="min-h-11 rounded-lg border border-primary/35 bg-black/30 px-3 text-sm font-medium text-foreground hover:bg-primary/10"
-        >
-          설정 저장
-        </button>
       </div>
 
       <NutritionCoachChat
@@ -527,20 +420,202 @@ export function CarbCalculator({
         profile={{
           heightCm: settings.heightCm,
           weightKg: settings.weightKg,
+          targetWeightKg: settings.targetWeightKg,
           bmi,
           intensity: settings.intensity,
-          intensityLabel: intensityLabel(settings.intensity),
+          intensityLabel: intensityShortLabel(settings.intensity),
+          trainingIntensity: settings.intensity,
           diet: settings.diet,
+          dietMode: settings.dietMode,
+          dietModeLabel: dietModeLabel(settings.dietMode),
           runTime: settings.runTime,
           runTimeLabel: runTimeLabel(settings.runTime),
           meals: settings.meals,
           mealsLabel: mealPlanLabel(settings.meals),
+          dailyTargetKcal,
           carbTargetMinG: carbs.min,
           carbTargetMaxG: carbs.max,
           proteinMinG: protein.min,
           proteinMaxG: protein.max,
         }}
       />
+
+      <div className="mt-4 rounded-xl border border-primary/20 bg-black/20">
+        <button
+          type="button"
+          className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm font-medium text-foreground"
+          aria-expanded={detailsOpen}
+          onClick={() => setDetailsOpen((open) => !open)}
+        >
+          <span>탄수·단백질 상세 계산</span>
+          <span className="text-xs text-muted-foreground">{detailsOpen ? '접기' : '펼치기'}</span>
+        </button>
+        {detailsOpen ? (
+          <div className="space-y-4 border-t border-white/10 px-3 py-3">
+            <div>
+              <div className="flex items-baseline justify-between gap-3">
+                <label htmlFor="carb-weight" className="text-sm font-medium text-foreground">
+                  체중 슬라이더
+                </label>
+                <span className="text-sm font-semibold tabular-nums text-primary">
+                  {settings.weightKg.toFixed(1)}kg
+                </span>
+              </div>
+              <input
+                id="carb-weight"
+                type="range"
+                min={CARB_WEIGHT_MIN_KG}
+                max={CARB_WEIGHT_MAX_KG}
+                step={0.1}
+                value={settings.weightKg}
+                onChange={(event) => {
+                  const next = clampCarbWeight(Number(event.target.value))
+                  patch({ weightKg: next })
+                  setWeightInput(next.toFixed(1))
+                }}
+                className="mt-2 h-11 w-full accent-primary"
+              />
+            </div>
+
+            <fieldset>
+              <legend className="text-sm font-medium text-foreground">러닝 시간대</legend>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {CARB_RUN_TIMES.map((item) => {
+                  const selected = settings.runTime === item.id
+                  return (
+                    <label key={item.id} className={cn(optionClass(selected), 'justify-center px-2')}>
+                      <input
+                        type="radio"
+                        name="carb-run-time"
+                        value={item.id}
+                        checked={selected}
+                        onChange={() => patch({ runTime: item.id satisfies CarbRunTime })}
+                        className="h-4 w-4 accent-primary"
+                      />
+                      {item.label}
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend className="text-sm font-medium text-foreground">식사 횟수</legend>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {CARB_MEAL_PLANS.map((item) => {
+                  const selected = settings.meals === item.id
+                  return (
+                    <label key={item.id} className={cn(optionClass(selected), 'justify-center px-2')}>
+                      <input
+                        type="radio"
+                        name="carb-meals"
+                        value={item.id}
+                        checked={selected}
+                        onChange={() => patch({ meals: item.id satisfies CarbMealPlan })}
+                        className="h-4 w-4 accent-primary"
+                      />
+                      {item.label}
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
+
+            <div className="rounded-xl border border-primary/25 bg-primary/5 p-4" aria-live="polite">
+              <p className="text-xs font-medium text-primary/80">적용 기준</p>
+              <p className="mt-1 text-sm font-medium text-foreground">
+                {dietModeLabel(settings.dietMode)}
+                <span className="mt-0.5 block font-normal text-muted-foreground">
+                  {intensityLabel(settings.intensity)} · 오늘 약 {dailyTargetKcal}kcal
+                </span>
+              </p>
+              <p className="mt-3 text-2xl font-semibold tabular-nums tracking-tight text-primary">
+                {carbs.min}–{carbs.max}
+                <span className="ml-1 text-sm font-medium text-primary/70">g/일</span>
+              </p>
+              <p className="mt-1 inline-flex rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                {carbFoodGuideRange(carbs.min, carbs.max)}
+              </p>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                밥 1공기(햇반 210g) ≈ 탄수 68g · 바나나 1개 ≈ 25g · 식빵 1장 ≈ 15g
+              </p>
+              <p className="mt-1 text-sm text-foreground/80">
+                탄수화물 {coefficient.min}–{coefficient.max} g/kg/일
+              </p>
+              <p className="mt-1 text-sm text-foreground/80">
+                단백질 참고 {protein.min}–{protein.max} g/일
+              </p>
+              {bmi != null && settings.heightCm != null ? (
+                <p className="mt-2 text-sm text-foreground/80">
+                  BMI {bmi.toFixed(1)} · {bmiReferenceLabel(bmi)} (참고, 계산에 미사용)
+                </p>
+              ) : null}
+              <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                장거리 적합 BMI {LONG_DISTANCE_BMI.min}–{LONG_DISTANCE_BMI.max}
+                {bmi != null
+                  ? longDistanceBmiStatus(bmi) === 'within'
+                    ? ' · 이 범위 안'
+                    : longDistanceBmiStatus(bmi) === 'below'
+                      ? ' · 이 범위보다 낮음'
+                      : ' · 이 범위보다 높음'
+                  : ''}
+              </p>
+
+              <h3 className="mt-4 text-sm font-medium text-foreground">끼니별 탄수화물</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {runTimeLabel(settings.runTime)} 러닝 · {mealPlanLabel(settings.meals)}
+              </p>
+              <ul className="mt-2 space-y-2">
+                {portions.map((slot) => (
+                  <li
+                    key={slot.id}
+                    className="rounded-lg border border-primary/15 bg-black/20 px-3 py-2 text-sm text-foreground"
+                  >
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="min-w-0">
+                        {slot.label}
+                        <span className="ml-1 text-xs text-primary/70">{slot.ratio}%</span>
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {slot.minGrams}–{slot.maxGrams}g
+                      </span>
+                    </div>
+                    <p className="mt-1 inline-flex rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                      {carbFoodGuideRange(slot.minGrams, slot.maxGrams)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{CARB_MEAL_NOTE}</p>
+              <p className="mt-3 text-xs leading-relaxed text-foreground/75">{CARB_DISCLAIMER}</p>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => void handleCopyResult()}
+                className="min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground"
+              >
+                결과 복사
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyLink()}
+                className="min-h-11 rounded-lg border border-primary/35 bg-black/30 px-3 text-sm font-medium text-foreground hover:bg-primary/10"
+              >
+                공유 링크
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                className="min-h-11 rounded-lg border border-primary/35 bg-black/30 px-3 text-sm font-medium text-foreground hover:bg-primary/10"
+              >
+                설정 저장
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
     </section>
   )
 }

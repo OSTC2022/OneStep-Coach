@@ -5,17 +5,24 @@ export type NutritionChatMessage = {
   content: string
 }
 
+export type NutritionDietMode = 'maintain' | 'realistic' | 'fast'
+
 export type NutritionChatProfile = {
   heightCm: number | null
   weightKg: number
+  targetWeightKg: number | null
   bmi: number | null
   intensity: string
   intensityLabel: string
+  trainingIntensity: string
   diet: boolean
+  dietMode: NutritionDietMode
+  dietModeLabel: string
   runTime: string
   runTimeLabel: string
   meals: string
   mealsLabel: string
+  dailyTargetKcal: number
   carbTargetMinG: number
   carbTargetMaxG: number
   proteinMinG: number
@@ -151,6 +158,21 @@ export function applyNutritionMemoryUpdate(
   return sanitizeNutritionMemory(next)
 }
 
+function parseMacroRange(value: unknown): { min: number; max: number } | null {
+  if (Array.isArray(value) && value.length >= 2) {
+    const min = Number(value[0])
+    const max = Number(value[1])
+    if (Number.isFinite(min) && Number.isFinite(max)) return { min, max }
+  }
+  if (value && typeof value === 'object') {
+    const row = value as Record<string, unknown>
+    const min = Number(row.min ?? row.minG)
+    const max = Number(row.max ?? row.maxG)
+    if (Number.isFinite(min) && Number.isFinite(max)) return { min, max }
+  }
+  return null
+}
+
 function parseLoggedFood(value: unknown): NutritionLoggedFood | null {
   if (!value || typeof value !== 'object') return null
   const row = value as Record<string, unknown>
@@ -225,12 +247,18 @@ export function buildNutritionCoachSystemPrompt(
     '종류와 양이 나오면 대략 칼로리와 탄단지을 짧게 말하고, 오늘 누적 섭취와 목표 탄수·단백질을 비교하세요.',
     '목표가 넘었으면 "오늘 탄수 목표보다 약 OO g 넘었네요"처럼 짚고, 저녁은 가볍게 단백질 위주로 가자는 식의 실전 코칭을 하세요.',
     '어제나 지난주 기록, 평소 습관이 있으면 자연스럽게 이어서 말하세요.',
-    '의학적 진단이나 극단적인 제한은 하지 마세요.',
+    '회원의 키, 체중, BMI, 목표 체중, 감량 강도에 맞춰 코칭하세요.',
+    profile.dietMode === 'realistic'
+      ? '현실 감량 모드입니다. 회식과 외식을 포함해 밥·면·소스만 현실적으로 덜어내는 팁과 다음 끼니 밸런스를 중심으로 말하세요.'
+      : profile.dietMode === 'fast'
+        ? '빠른 감량 모드입니다. 칼로리와 탄수 적자를 타이트하게 잡으세요. 예를 들어 방금 먹은 양이 많으면 오늘 탄수를 거의 다 썼다고 짚고, 남은 끼니는 닭가슴살·계란·채소로 끊고 물을 챙기라고 하세요. 다만 근손실, 어지럼증, 러닝 부상을 막기 위해 단백질은 최소 체중×1.6~2.0g을 지키고 수분과 전해질도 반드시 챙기라고 안전선을 짚으세요.'
+        : '유지/체력 모드입니다. 러닝 퍼포먼스를 유지할 수 있게 탄수와 단백질 균형을 우선하세요.',
+    '의학적 진단은 하지 마세요.',
     '',
     '현재 회원 계산기 정보:',
-    `키 ${profile.heightCm != null ? `${profile.heightCm}cm` : '미입력'}, 체중 ${profile.weightKg}kg, BMI ${profile.bmi != null ? profile.bmi.toFixed(1) : '계산 불가'}`,
-    `운동 강도 ${profile.intensityLabel}, ${profile.diet ? '다이어트 중' : '일반 훈련'}, 러닝 시간대 ${profile.runTimeLabel}, 식사 ${profile.mealsLabel}`,
-    `일일 목표 탄수화물 ${profile.carbTargetMinG}–${profile.carbTargetMaxG}g, 단백질 ${profile.proteinMinG}–${profile.proteinMaxG}g`,
+    `키 ${profile.heightCm != null ? `${profile.heightCm}cm` : '미입력'}, 체중 ${profile.weightKg}kg, 목표 체중 ${profile.targetWeightKg != null ? `${profile.targetWeightKg}kg` : '미입력'}, BMI ${profile.bmi != null ? profile.bmi.toFixed(1) : '계산 불가'}`,
+    `감량 강도 ${profile.dietModeLabel}, 훈련 강도 ${profile.intensityLabel}, 러닝 시간대 ${profile.runTimeLabel}, 식사 ${profile.mealsLabel}`,
+    `오늘 목표 칼로리 약 ${profile.dailyTargetKcal}kcal, 탄수화물 ${profile.carbTargetMinG}–${profile.carbTargetMaxG}g, 단백질 ${profile.proteinMinG}–${profile.proteinMaxG}g`,
     `오늘 누적 탄수 ${totals.carbs_g}g, 단백질 ${totals.protein_g}g, ${totals.kcal}kcal`,
     '',
     '최근 7일 식단 기록:',
@@ -289,9 +317,17 @@ export function buildRuleBasedNutritionReply(
     carbOver > 0
       ? `오늘 탄수 목표보다 약 ${carbOver}g 넘었네요.`
       : `오늘 탄수는 대략 ${nextCarbs}g이라 목표 ${profile.carbTargetMinG}–${profile.carbTargetMaxG}g 안에서 보면 됩니다.`
+  const coaching =
+    profile.dietMode === 'fast'
+      ? carbOver > 0 || nextCarbs >= profile.carbTargetMaxG * 0.8
+        ? `빠른 감량 모드 기준이면 방금 드신 건 오늘 탄수를 거의 다 썼어요. 남은 끼니는 닭가슴살·계란·채소로 끊고, 단백질은 최소 ${Math.round(profile.weightKg * 1.6)}g과 물 2L를 챙기세요.`
+        : `빠른 감량이어도 단백질 ${profile.proteinMinG}g 이상과 물은 꼭 지키세요.`
+      : profile.dietMode === 'realistic'
+        ? '현실 감량이면 다음 끼니에서 밥이나 면만 조금 덜고 단백질 반찬을 먼저 드세요.'
+        : '다음 끼니는 단백질 위주로 가볍게 가고 물 넉넉히 드세요.'
 
   return {
-    reply: `${foodSummary}면 탄수 약 ${added.carbs_g}g, 단백질 약 ${added.protein_g}g, ${added.kcal}kcal 정도로 볼게요. ${compare} 다음 끼니는 단백질 위주로 가볍게 가고 물 넉넉히 드세요.`,
+    reply: `${foodSummary}면 탄수 약 ${added.carbs_g}g, 단백질 약 ${added.protein_g}g, ${added.kcal}kcal 정도로 볼게요. ${compare} ${coaching}`,
     memory: {
       logged_food: {
         food_summary: foodSummary,
@@ -323,28 +359,61 @@ export function sanitizeNutritionProfile(input: unknown): NutritionChatProfile |
   if (!input || typeof input !== 'object') return null
   const raw = input as Record<string, unknown>
   const weightKg = Number(raw.weightKg)
-  const carbTargetMinG = Number(raw.carbTargetMinG)
-  const carbTargetMaxG = Number(raw.carbTargetMaxG)
-  const proteinMinG = Number(raw.proteinMinG)
-  const proteinMaxG = Number(raw.proteinMaxG)
+  const carbsRange = parseMacroRange(raw.targetCarbsRange)
+  const proteinRange = parseMacroRange(raw.targetProteinRange)
+  const carbTargetMinG = Number.isFinite(Number(raw.carbTargetMinG))
+    ? Number(raw.carbTargetMinG)
+    : (carbsRange?.min ?? NaN)
+  const carbTargetMaxG = Number.isFinite(Number(raw.carbTargetMaxG))
+    ? Number(raw.carbTargetMaxG)
+    : (carbsRange?.max ?? NaN)
+  const proteinMinG = Number.isFinite(Number(raw.proteinMinG))
+    ? Number(raw.proteinMinG)
+    : (proteinRange?.min ?? NaN)
+  const proteinMaxG = Number.isFinite(Number(raw.proteinMaxG))
+    ? Number(raw.proteinMaxG)
+    : (proteinRange?.max ?? NaN)
   if (![weightKg, carbTargetMinG, carbTargetMaxG, proteinMinG, proteinMaxG].every(Number.isFinite)) {
     return null
   }
 
   const heightCm = raw.heightCm == null || raw.heightCm === '' ? null : Number(raw.heightCm)
+  const targetWeightKg =
+    raw.targetWeightKg == null || raw.targetWeightKg === '' ? null : Number(raw.targetWeightKg)
   const bmi = raw.bmi == null || raw.bmi === '' ? null : Number(raw.bmi)
+  const dailyTargetKcal = Number(raw.dailyTargetKcal)
+  const dietModeRaw = String(raw.dietMode ?? raw.dietModeLabel ?? '')
+  const dietMode: NutritionDietMode =
+    dietModeRaw === 'realistic' || dietModeRaw === '현실 감량'
+      ? 'realistic'
+      : dietModeRaw === 'fast' || dietModeRaw === '빠른 감량'
+        ? 'fast'
+        : dietModeRaw === 'maintain' || dietModeRaw === '유지/체력'
+          ? 'maintain'
+          : raw.diet
+            ? 'realistic'
+            : 'maintain'
 
   return {
     heightCm: heightCm != null && Number.isFinite(heightCm) ? heightCm : null,
     weightKg,
+    targetWeightKg:
+      targetWeightKg != null && Number.isFinite(targetWeightKg) ? targetWeightKg : null,
     bmi: bmi != null && Number.isFinite(bmi) ? bmi : null,
-    intensity: String(raw.intensity ?? ''),
+    intensity: String(raw.trainingIntensity ?? raw.intensity ?? ''),
     intensityLabel: String(raw.intensityLabel ?? '운동'),
-    diet: Boolean(raw.diet),
+    trainingIntensity: String(raw.trainingIntensity ?? raw.intensity ?? ''),
+    diet: dietMode !== 'maintain',
+    dietMode,
+    dietModeLabel: String(
+      raw.dietModeLabel ??
+        (dietMode === 'fast' ? '빠른 감량' : dietMode === 'realistic' ? '현실 감량' : '유지/체력'),
+    ),
     runTime: String(raw.runTime ?? ''),
     runTimeLabel: String(raw.runTimeLabel ?? '러닝'),
     meals: String(raw.meals ?? ''),
     mealsLabel: String(raw.mealsLabel ?? '식사'),
+    dailyTargetKcal: Number.isFinite(dailyTargetKcal) ? dailyTargetKcal : 0,
     carbTargetMinG,
     carbTargetMaxG,
     proteinMinG,

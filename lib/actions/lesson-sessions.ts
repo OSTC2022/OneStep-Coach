@@ -40,6 +40,10 @@ import {
   getSessionPackageOverageCount,
   isMonthlyUnlimitedSessions,
 } from '@/lib/session-package-utils'
+import {
+  findNextUsablePackageId,
+  relinkOpenLessonsToPackage,
+} from '@/lib/session-package-rollover'
 import { isAthleticsClubLessonType } from '@/lib/lesson-types'
 import {
   mergeGroupAttendanceNote,
@@ -129,7 +133,7 @@ export async function checkInLesson(
   }
 
   const lesson = { ...lessonRow, member_id: memberId }
-  const sessionPackageId = await resolveSessionPackageId(supabase, lesson)
+  let sessionPackageId = await resolveSessionPackageId(supabase, lesson)
 
   const now = new Date().toISOString()
   const sessionUpdate = {
@@ -202,6 +206,9 @@ export async function checkInLesson(
       }
 
       memberRemaining = deduct.memberRemaining
+      if (deduct.sessionPackageId) {
+        sessionPackageId = deduct.sessionPackageId
+      }
     }
 
     const lessonUpdatePayload: Record<string, unknown> = {
@@ -635,16 +642,23 @@ async function tryDeductLessonSessionOnce(
   memberRemaining?: number
   sessionOverage?: number
   noSessionPackage?: boolean
+  sessionPackageId?: string
   error?: string
 }> {
   const {
     lessonId,
     memberId,
-    sessionPackageId,
     userId,
     reason,
     lessonSessionId,
   } = params
+  let sessionPackageId = params.sessionPackageId
+
+  const { data: lessonMeta } = await supabase
+    .from('lessons')
+    .select('lesson_type, lesson_date')
+    .eq('id', lessonId)
+    .maybeSingle()
 
   const { data: pkg, error: pkgError } = await supabase
     .from('session_packages')
@@ -656,7 +670,33 @@ async function tryDeductLessonSessionOnce(
     return { deducted: false, error: '수업권을 찾을 수 없습니다.' }
   }
 
-  const unlimited = isMonthlyUnlimitedSessions(pkg.note)
+  const currentUnlimited = isMonthlyUnlimitedSessions(pkg.note)
+  if (!currentUnlimited && pkg.remaining_sessions <= 0) {
+    const nextPackageId = await findNextUsablePackageId(
+      supabase,
+      memberId,
+      sessionPackageId,
+      lessonMeta?.lesson_type,
+    )
+    if (nextPackageId) {
+      sessionPackageId = nextPackageId
+    }
+  }
+
+  const { data: chargePkg, error: chargePkgError } =
+    sessionPackageId === params.sessionPackageId
+      ? { data: pkg, error: null }
+      : await supabase
+          .from('session_packages')
+          .select('remaining_sessions, note, expires_at, is_active')
+          .eq('id', sessionPackageId)
+          .single()
+
+  if (chargePkgError || !chargePkg) {
+    return { deducted: false, error: '수업권을 찾을 수 없습니다.' }
+  }
+
+  const unlimited = isMonthlyUnlimitedSessions(chargePkg.note)
 
   const claimPayload: Record<string, unknown> = {
     session_deducted: true,
@@ -686,10 +726,20 @@ async function tryDeductLessonSessionOnce(
       .eq('id', memberId)
       .single()
 
+    if (sessionPackageId !== params.sessionPackageId) {
+      await relinkOpenLessonsToPackage(supabase, {
+        memberId,
+        fromPackageId: params.sessionPackageId,
+        toPackageId: sessionPackageId,
+        fromDate: lessonMeta?.lesson_date ?? null,
+      })
+    }
+
     return {
       deducted: true,
-      newRemaining: pkg.remaining_sessions,
+      newRemaining: chargePkg.remaining_sessions,
       memberRemaining: member?.remaining_sessions ?? undefined,
+      sessionPackageId,
     }
   }
 
@@ -717,8 +767,20 @@ async function tryDeductLessonSessionOnce(
   if (lessonSessionId) {
     await supabase
       .from('lesson_sessions')
-      .update({ session_deducted: true })
+      .update({
+        session_deducted: true,
+        session_package_id: sessionPackageId,
+      })
       .eq('id', lessonSessionId)
+  }
+
+  if (sessionPackageId !== params.sessionPackageId) {
+    await relinkOpenLessonsToPackage(supabase, {
+      memberId,
+      fromPackageId: params.sessionPackageId,
+      toPackageId: sessionPackageId,
+      fromDate: lessonMeta?.lesson_date ?? null,
+    })
   }
 
   const { data: member } = await supabase
@@ -733,6 +795,7 @@ async function tryDeductLessonSessionOnce(
     deducted: true,
     newRemaining: reconcile.remaining,
     memberRemaining,
+    sessionPackageId,
     sessionOverage:
       memberRemaining != null
         ? getSessionPackageOverageCount(memberRemaining)
@@ -851,7 +914,7 @@ export async function completeLessonWithSignature(
     .eq('lesson_id', persistedLessonId)
     .maybeSingle()
 
-  const sessionPackageId = await resolveSessionPackageId(supabase, lesson)
+  let sessionPackageId = await resolveSessionPackageId(supabase, lesson)
   const sessionPayload = {
     status: 'present' as AttendanceStatus,
     checked_in_at: now,
@@ -911,6 +974,9 @@ export async function completeLessonWithSignature(
       sessionPackageRemaining = deduct.newRemaining
       sessionOverage = deduct.sessionOverage
       sessionDeducted = true
+      if (deduct.sessionPackageId) {
+        sessionPackageId = deduct.sessionPackageId
+      }
     }
   }
 

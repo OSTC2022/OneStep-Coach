@@ -5,7 +5,6 @@ import { getKstDateKey } from '@/lib/date'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -60,6 +59,7 @@ import {
 } from '@/lib/session-package-utils'
 import { GroupedPackageUsageDisplay } from '@/components/sessions/grouped-package-usage-display'
 import {
+  createSessionPackage,
   deleteSessionPackage,
   getSessionPackagesPage,
   updateSessionPackage,
@@ -274,32 +274,33 @@ export function SessionsList({
     }
     
     setIsLoading(true)
-    const supabase = createClient()
-    
-    const { data, error } = await supabase
-      .from('session_packages')
-      .insert({
-        member_id: formData.member_id,
-        total_sessions: formData.total_sessions,
-        remaining_sessions: formData.total_sessions,
-        price: formData.price || null,
-        paid_at: formData.paid_at || null,
-        expires_at: formData.expires_at || null,
-        payment_method: formData.payment_method || null,
-        note: formData.note || null,
-        is_active: true,
-      })
-      .select(`
-        *,
-        member:members(id, name, phone)
-      `)
-      .single()
+    const result = await createSessionPackage({
+      member_id: formData.member_id,
+      total_sessions: formData.total_sessions,
+      remaining_sessions: formData.total_sessions,
+      price: formData.price || undefined,
+      paid_at: formData.paid_at || null,
+      expires_at: formData.expires_at || null,
+      payment_method: formData.payment_method || undefined,
+      note: formData.note || undefined,
+    })
 
-    if (error) {
-      toast.error('수업권 등록 실패', { description: error.message })
-    } else if (data) {
-      toast.success('수업권이 등록되었습니다.')
-      setPackages([data, ...packages])
+    if (result.error || !result.data) {
+      toast.error('수업권 등록 실패', { description: result.error })
+    } else {
+      const member = members.find((item) => item.id === formData.member_id)
+      toast.success('수업권이 등록되었습니다.', {
+        description: result.settlementMessage,
+      })
+      setPackages([
+        {
+          ...result.data,
+          member: member
+            ? { id: member.id, name: member.name, phone: null }
+            : null,
+        },
+        ...packages,
+      ])
       setFormData({
         member_id: '',
         total_sessions: 10,

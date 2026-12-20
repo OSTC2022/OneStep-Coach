@@ -425,7 +425,13 @@ export function SessionPackageForm({ member, sessionPackage }: SessionPackageFor
       return
     }
 
-    toast.success(isEditing ? '수업권이 수정되었습니다.' : '수업권이 등록되었습니다.')
+    const settlementMessage =
+      !isEditing && 'settlementMessage' in result && typeof result.settlementMessage === 'string'
+        ? result.settlementMessage
+        : undefined
+    toast.success(isEditing ? '수업권이 수정되었습니다.' : '수업권이 등록되었습니다.', {
+      description: settlementMessage,
+    })
     router.push(`/dashboard/members/${member.id}`)
   }
 

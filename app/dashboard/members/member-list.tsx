@@ -399,6 +399,9 @@ export function MemberList({
         setIsLoading(false)
         return
       }
+      if (packageResult.settlementMessage) {
+        toast.success(packageResult.settlementMessage)
+      }
     }
 
     if (result.data) {

@@ -2,8 +2,8 @@ import type { Metadata } from 'next'
 import { CarbCalculator } from '@/components/carb-calculator/carb-calculator'
 
 export const metadata: Metadata = {
-  title: '러닝 탄수화물 계산기',
-  description: '원스텝 트레이닝센터 회원용 러닝 탄수화물 시작 범위 계산기',
+  title: '체중관리',
+  description: '원스텝 트레이닝센터 체중관리와 AI 다이어트 코치',
 }
 
 export default function CarbCalculatorPage() {
