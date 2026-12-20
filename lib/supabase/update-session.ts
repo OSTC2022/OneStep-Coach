@@ -366,10 +366,14 @@ export async function updateSession(request: NextRequest) {
       request.nextUrl.pathname === '/auth/set-password' &&
       !user
     ) {
-      const url = request.nextUrl.clone()
-      url.pathname = '/auth/login'
-      url.search = ''
-      return redirectWithSessionCookies(url, request, supabaseResponse)
+      // token_hash 링크는 페이지 로드 시 검증하지 않는다. 미리보기 봇이 토큰을 소비하지 않게 한다.
+      const tokenHash = request.nextUrl.searchParams.get('token_hash')
+      if (!tokenHash) {
+        const url = request.nextUrl.clone()
+        url.pathname = '/auth/login'
+        url.search = ''
+        return redirectWithSessionCookies(url, request, supabaseResponse)
+      }
     }
 
     if (user) {

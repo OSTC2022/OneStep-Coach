@@ -6,6 +6,7 @@ import {
   getAppSmtpConfig,
   sendPasswordResetEmailViaSmtp,
 } from '@/lib/mail/password-reset-mailer'
+import { extractPasswordSetupRelayUrl } from '@/lib/password-setup-link'
 import { getRecoveryEmailRedirectUrl, getSiteUrl } from '@/lib/site-url'
 
 export function extractAuthActionLink(data: unknown): string | null {
@@ -120,7 +121,7 @@ export async function generatePasswordRecoveryLink(
         options: { redirectTo },
       })
       if (error) continue
-      const link = extractAuthActionLink(data)
+      const link = extractPasswordSetupRelayUrl(data, type === 'recovery' ? 'recovery' : 'magiclink')
       if (link) return link
     }
   } catch {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
@@ -25,12 +25,7 @@ import {
   ShoeAssignSelect,
 } from '@/components/dashboard/mileage-shoe-controls'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { VisibleViewportModal } from '@/components/dashboard/visible-viewport-modal'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
@@ -237,6 +232,91 @@ export function MemberRunningShoesSection({
     notifyMemberShoesRefresh()
     router.refresh()
   }
+
+  const closeDialog = useCallback(() => {
+    setDialogOpen(false)
+  }, [])
+
+  useEffect(() => {
+    if (!dialogOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeDialog()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [dialogOpen, closeDialog])
+
+  const shoeForm = (
+      <div className="space-y-3">
+        <div className="space-y-1">
+          <Label className="text-xs text-white/70">이름</Label>
+          <Input
+            value={form.name}
+            onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+            placeholder="알파플라이 3"
+            className="border-white/15 bg-[#0A0F14] text-white"
+          />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs text-white/70">브랜드 (선택)</Label>
+          <Input
+            value={form.brand}
+            onChange={(event) => setForm((current) => ({ ...current, brand: event.target.value }))}
+            placeholder="나이키"
+            className="border-white/15 bg-[#0A0F14] text-white"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <Label className="text-xs text-white/70">초기 누적 거리 (km)</Label>
+            <Input
+              type="number"
+              min="0"
+              step="0.1"
+              value={form.initialKm}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, initialKm: event.target.value }))
+              }
+              className="border-white/15 bg-[#0A0F14] text-white"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs text-white/70">목표 수명 (km)</Label>
+            <Input
+              type="number"
+              min="1"
+              step="1"
+              value={form.targetKm}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, targetKm: event.target.value }))
+              }
+              className="border-white/15 bg-[#0A0F14] text-white"
+            />
+          </div>
+        </div>
+        {!editing ? (
+          <label className="flex items-center gap-2 text-xs text-white/80">
+            <input
+              type="checkbox"
+              checked={form.isDefault}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, isDefault: event.target.checked }))
+              }
+              className="accent-[#A3E635]"
+            />
+            기본 신발로 지정
+          </label>
+        ) : null}
+        <Button
+          type="button"
+          className="w-full bg-[#A3E635] text-[#0A0F14] hover:bg-[#A3E635]/90"
+          disabled={busy}
+          onClick={() => void submitShoe()}
+        >
+          {busy ? '저장 중…' : editing ? '수정 저장' : '러닝화 등록'}
+        </Button>
+      </div>
+  )
 
   const submitShoe = async () => {
     setBusy(true)
@@ -465,82 +545,13 @@ export function MemberRunningShoesSection({
         </div>
       )}
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="border-[#A3E635]/25 bg-[#0A0F14] text-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{editing ? '러닝화 수정' : '러닝화 추가'}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <Label className="text-xs text-white/70">이름</Label>
-              <Input
-                value={form.name}
-                onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
-                placeholder="알파플라이 3"
-                className="border-white/15 bg-[#0A0F14] text-white"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-white/70">브랜드 (선택)</Label>
-              <Input
-                value={form.brand}
-                onChange={(event) => setForm((current) => ({ ...current, brand: event.target.value }))}
-                placeholder="나이키"
-                className="border-white/15 bg-[#0A0F14] text-white"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <Label className="text-xs text-white/70">초기 누적 거리 (km)</Label>
-                <Input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={form.initialKm}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, initialKm: event.target.value }))
-                  }
-                  className="border-white/15 bg-[#0A0F14] text-white"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-white/70">목표 수명 (km)</Label>
-                <Input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={form.targetKm}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, targetKm: event.target.value }))
-                  }
-                  className="border-white/15 bg-[#0A0F14] text-white"
-                />
-              </div>
-            </div>
-            {!editing ? (
-              <label className="flex items-center gap-2 text-xs text-white/80">
-                <input
-                  type="checkbox"
-                  checked={form.isDefault}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, isDefault: event.target.checked }))
-                  }
-                  className="accent-[#A3E635]"
-                />
-                기본 신발로 지정
-              </label>
-            ) : null}
-            <Button
-              type="button"
-              className="w-full bg-[#A3E635] text-[#0A0F14] hover:bg-[#A3E635]/90"
-              disabled={busy}
-              onClick={() => void submitShoe()}
-            >
-              {busy ? '저장 중…' : editing ? '수정 저장' : '러닝화 등록'}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <VisibleViewportModal
+        open={dialogOpen}
+        title={editing ? '러닝화 수정' : '러닝화 추가'}
+        onClose={closeDialog}
+      >
+        {shoeForm}
+      </VisibleViewportModal>
     </section>
   )
 }

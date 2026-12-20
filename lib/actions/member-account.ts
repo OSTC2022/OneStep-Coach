@@ -1,12 +1,16 @@
 'use server'
 
+import { randomInt } from 'crypto'
 import { revalidatePath } from 'next/cache'
 import { isRedirectError } from 'next/dist/client/components/redirect-error'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { createAuthEmailClient } from '@/lib/supabase/auth-email-client'
+import { getAppSmtpConfig, sendPasswordResetEmailViaSmtp } from '@/lib/mail/password-reset-mailer'
+import { extractPasswordSetupRelayUrl } from '@/lib/password-setup-link'
 import {
   getInviteEmailRedirectUrl,
+  getPasswordSetupSiteUrl,
   getRecoveryEmailRedirectUrl,
   getSiteUrl,
 } from '@/lib/site-url'
@@ -199,20 +203,7 @@ type MemberInviteSendResult = {
   error?: { message?: string } | null
 }
 
-function extractActionLink(data: unknown): string | null {
-  if (!data || typeof data !== 'object') return null
-  const record = data as Record<string, unknown>
-  const props = record.properties
-  if (props && typeof props === 'object') {
-    const link = (props as Record<string, unknown>).action_link
-    if (typeof link === 'string' && link.length > 0) return link
-  }
-  const direct = record.action_link
-  if (typeof direct === 'string' && direct.length > 0) return direct
-  return null
-}
-
-/** SMTP 실패 시 관리자가 직접 전달할 수 있는 일회성 링크 */
+/** SMTP 실패 시 관리자가 직접 전달할 수 있는 일회성 링크. action_link는 미리보기 봇이 소비하므로 쓰지 않는다. */
 async function generateManualAuthLink(
   admin: ReturnType<typeof createServiceRoleClient>,
   email: string,
@@ -220,6 +211,7 @@ async function generateManualAuthLink(
   memberId: string,
   siteUrl: string,
 ): Promise<string | null> {
+  const setupSiteUrl = getPasswordSetupSiteUrl()
   const attempts: {
     type: 'recovery' | 'magiclink' | 'invite'
     redirectTo: string
@@ -247,7 +239,8 @@ async function generateManualAuthLink(
       },
     })
     if (error) continue
-    const link = extractActionLink(data)
+    const fallbackType = attempt.type === 'invite' ? 'invite' : attempt.type === 'magiclink' ? 'magiclink' : 'recovery'
+    const link = extractPasswordSetupRelayUrl(data, fallbackType, setupSiteUrl)
     if (link) return link
   }
 
@@ -258,7 +251,26 @@ async function generateManualAuthLink(
 async function sendExistingUserLoginEmail(
   email: string,
   siteUrl: string,
+  memberName: string,
+  memberId: string,
 ): Promise<{ sent: boolean; error?: { message?: string } | null }> {
+  if (getAppSmtpConfig()) {
+    const admin = createServiceRoleClient()
+    const relayLink = await generateManualAuthLink(
+      admin,
+      email,
+      memberName,
+      memberId,
+      siteUrl,
+    )
+    if (relayLink) {
+      const smtpResult = await sendPasswordResetEmailViaSmtp(email, relayLink)
+      if (smtpResult.sent) {
+        return { sent: true }
+      }
+    }
+  }
+
   const anon = createAuthEmailClient()
   const recoveryRedirect = getRecoveryEmailRedirectUrl(siteUrl)
 
@@ -316,7 +328,7 @@ async function sendMemberInviteEmail(
     const userId =
       existingUserId ?? (await findAuthUserIdByEmail(email))
 
-    const fallback = await sendExistingUserLoginEmail(email, siteUrl)
+    const fallback = await sendExistingUserLoginEmail(email, siteUrl, memberName, memberId)
     if (fallback.sent) {
       return {
         userId,
@@ -899,6 +911,68 @@ export async function inviteMemberLogin(
         : formatInviteError(message),
     }
   }
+}
+
+const TEMP_PASSWORD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+
+function createTemporaryPassword(): string {
+  let password = ''
+  for (let i = 0; i < 8; i += 1) {
+    password += TEMP_PASSWORD_CHARS[randomInt(TEMP_PASSWORD_CHARS.length)]
+  }
+  return password
+}
+
+export async function issueMemberTemporaryPassword(
+  memberId: string,
+): Promise<{ password?: string; error?: string }> {
+  const user = await getCurrentUser()
+  if (!user) {
+    return { error: '로그인이 필요합니다.' }
+  }
+  if (user.role !== 'admin') {
+    return { error: '관리자만 임시 비밀번호를 발급할 수 있습니다.' }
+  }
+
+  const envError = getAdminEnvError()
+  if (envError) {
+    return { error: envError }
+  }
+
+  const admin = createServiceRoleClient()
+  const { data: member, error: memberError } = await admin
+    .from('members')
+    .select('id, auth_user_id, user_id')
+    .eq('id', memberId)
+    .maybeSingle()
+
+  if (memberError) {
+    return { error: memberError.message }
+  }
+
+  const authUserId = member?.auth_user_id ?? member?.user_id
+  if (!authUserId) {
+    return { error: '먼저 회원 로그인을 활성화한 뒤 임시 비밀번호를 발급해주세요.' }
+  }
+
+  const { data: authUser, error: authError } = await admin.auth.admin.getUserById(authUserId)
+  if (authError || !authUser.user) {
+    return { error: '연결된 로그인 계정을 찾을 수 없습니다. 회원 로그인을 다시 활성화해주세요.' }
+  }
+  if (isProtectedAdminAccount(authUser.user.email)) {
+    return { error: '관리자 계정에는 임시 비밀번호를 발급할 수 없습니다.' }
+  }
+
+  const password = createTemporaryPassword()
+  const { error: updateError } = await admin.auth.admin.updateUserById(authUserId, {
+    password,
+  })
+  if (updateError) {
+    return { error: updateError.message }
+  }
+
+  revalidatePath(`/dashboard/members/${memberId}`)
+  return { password }
 }
 
 export async function searchAuthProfiles(query: string) {
