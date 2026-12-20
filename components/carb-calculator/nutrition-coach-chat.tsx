@@ -1,13 +1,15 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Send } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
-  emptyNutritionMemory,
-  sanitizeNutritionMemory,
+  buildTodaySummary,
+  formatTodaySummaryLine,
+  toNutritionCoachApiProfile,
   type NutritionChatProfile,
-  type NutritionMemoryState,
+  type NutritionTodayItem,
+  type NutritionTodaySummary,
 } from '@/lib/nutrition-chat'
 
 type ChatBubble = {
@@ -35,27 +37,6 @@ function storageKey(memberId?: string | null) {
   return `onestep-nutrition-chat:${memberId ?? 'guest'}:${kstTodayKey()}`
 }
 
-function memoryStorageKey(memberId?: string | null) {
-  return `onestep-nutrition-memory:${memberId ?? 'guest'}`
-}
-
-function readStoredMemory(memberId?: string | null): NutritionMemoryState {
-  try {
-    const raw = localStorage.getItem(memoryStorageKey(memberId))
-    return raw ? sanitizeNutritionMemory(JSON.parse(raw)) : emptyNutritionMemory()
-  } catch {
-    return emptyNutritionMemory()
-  }
-}
-
-function writeStoredMemory(memberId: string | null | undefined, memory: NutritionMemoryState) {
-  try {
-    localStorage.setItem(memoryStorageKey(memberId), JSON.stringify(sanitizeNutritionMemory(memory)))
-  } catch {
-    // 사생활 모드에서는 기억 저장을 건너뛴다.
-  }
-}
-
 function welcomeMessage(): ChatBubble {
   return {
     id: 'welcome',
@@ -63,6 +44,24 @@ function welcomeMessage(): ChatBubble {
     content:
       '오늘 드신 음식을 편하게 적어 주세요. 탄수화물·단백질을 가늠하고, 남은 목표에 맞춰 다음 끼니를 같이 볼게요.',
   }
+}
+
+function summaryQuery(memberId: string | null | undefined, profile: NutritionChatProfile) {
+  const apiProfile = toNutritionCoachApiProfile(profile)
+  const params = new URLSearchParams({
+    weightKg: String(apiProfile.weightKg),
+    dietMode: apiProfile.dietMode,
+    activityLevel: apiProfile.activityLevel,
+    targetKcal: String(apiProfile.targetKcal),
+    targetCarbMin: String(apiProfile.targetCarbMin),
+    targetCarbMax: String(apiProfile.targetCarbMax),
+    targetProteinMin: String(apiProfile.targetProteinMin),
+    targetProteinMax: String(apiProfile.targetProteinMax),
+  })
+  if (apiProfile.heightCm != null) params.set('heightCm', String(apiProfile.heightCm))
+  if (apiProfile.targetWeightKg != null) params.set('targetWeightKg', String(apiProfile.targetWeightKg))
+  if (memberId) params.set('memberId', memberId)
+  return params.toString()
 }
 
 export function NutritionCoachChat({
@@ -76,8 +75,13 @@ export function NutritionCoachChat({
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState(false)
   const [ready, setReady] = useState(false)
-  const [memory, setMemory] = useState<NutritionMemoryState>(emptyNutritionMemory())
+  const [todayItems, setTodayItems] = useState<NutritionTodayItem[]>([])
+  const [todaySummary, setTodaySummary] = useState<NutritionTodaySummary | null>(null)
+  const [itemsOpen, setItemsOpen] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const apiProfile = useMemo(() => toNutritionCoachApiProfile(profile), [profile])
+  const summaryKey = summaryQuery(memberId, profile)
 
   useEffect(() => {
     try {
@@ -91,7 +95,6 @@ export function NutritionCoachChat({
     } catch {
       // 저장소를 쓸 수 없으면 오늘 대화만 유지한다.
     }
-    setMemory(readStoredMemory(memberId))
     setReady(true)
   }, [memberId])
 
@@ -108,6 +111,30 @@ export function NutritionCoachChat({
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages, pending])
 
+  useEffect(() => {
+    let cancelled = false
+    void fetch(`/api/nutrition-chat?${summaryKey}`)
+      .then((response) => response.json().catch(() => null))
+      .then((payload: { todaySummary?: NutritionTodaySummary; todayItems?: NutritionTodayItem[] } | null) => {
+        if (cancelled || !payload?.todaySummary) return
+        setTodayItems(Array.isArray(payload.todayItems) ? payload.todayItems : [])
+        setTodaySummary(payload.todaySummary)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTodayItems([])
+          setTodaySummary(buildTodaySummary(apiProfile, []))
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [summaryKey, apiProfile])
+
+  const liveSummary = todaySummary
+    ? buildTodaySummary(apiProfile, todayItems)
+    : buildTodaySummary(apiProfile, todayItems)
+
   async function sendMessage(text: string) {
     const content = text.trim()
     if (!content || pending) return
@@ -122,36 +149,29 @@ export function NutritionCoachChat({
     setDraft('')
     setPending(true)
 
+    const history = nextMessages
+      .filter((message) => message.id !== 'welcome' && message.id !== userMessage.id)
+      .slice(-10)
+      .map((message) => ({ role: message.role, content: message.content }))
+
     try {
       const response = await fetch('/api/nutrition-chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: nextMessages
-            .filter((message) => message.id !== 'welcome')
-            .map((message) => ({ role: message.role, content: message.content })),
-          heightCm: profile.heightCm,
-          weightKg: profile.weightKg,
-          targetWeightKg: profile.targetWeightKg,
-          dietMode: profile.dietModeLabel,
-          trainingIntensity: profile.trainingIntensity,
-          dailyTargetKcal: profile.dailyTargetKcal,
-          targetCarbsRange: { min: profile.carbTargetMinG, max: profile.carbTargetMaxG },
-          targetProteinRange: { min: profile.proteinMinG, max: profile.proteinMaxG },
-          profile,
+          message: content,
+          history,
+          profile: toNutritionCoachApiProfile(profile),
           memberId,
-          memory,
         }),
       })
       const payload = (await response.json().catch(() => null)) as {
         reply?: string
-        memory?: NutritionMemoryState
+        todaySummary?: NutritionTodaySummary
+        todayItems?: NutritionTodayItem[]
       } | null
-      if (payload?.memory) {
-        const nextMemory = sanitizeNutritionMemory(payload.memory)
-        setMemory(nextMemory)
-        writeStoredMemory(memberId, nextMemory)
-      }
+      if (payload?.todaySummary) setTodaySummary(payload.todaySummary)
+      if (Array.isArray(payload?.todayItems)) setTodayItems(payload.todayItems)
       const reply =
         payload?.reply?.trim() ||
         '지금은 답을 가져오지 못했어요. 잠시 후 다시 물어봐 주세요.'
@@ -170,6 +190,31 @@ export function NutritionCoachChat({
       ])
     } finally {
       setPending(false)
+    }
+  }
+
+  async function deleteItem(id: string) {
+    if (deletingId) return
+    setDeletingId(id)
+    try {
+      const response = await fetch('/api/nutrition-chat', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id,
+          memberId,
+          profile: toNutritionCoachApiProfile(profile),
+        }),
+      })
+      const payload = (await response.json().catch(() => null)) as {
+        todaySummary?: NutritionTodaySummary
+        todayItems?: NutritionTodayItem[]
+        error?: string
+      } | null
+      if (payload?.todaySummary) setTodaySummary(payload.todaySummary)
+      if (Array.isArray(payload?.todayItems)) setTodayItems(payload.todayItems)
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -208,6 +253,51 @@ export function NutritionCoachChat({
         >
           새 대화
         </button>
+      </div>
+
+      <div className="mt-3 rounded-lg border border-[#a3e635]/20 bg-[#a3e635]/5 px-3 py-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <p className="min-w-0 text-[11px] leading-relaxed text-foreground sm:text-xs">
+            {formatTodaySummaryLine(liveSummary)}
+          </p>
+          <button
+            type="button"
+            onClick={() => setItemsOpen((open) => !open)}
+            className="shrink-0 text-[11px] font-medium text-[#a3e635] hover:underline"
+            aria-expanded={itemsOpen}
+          >
+            오늘 식단 {liveSummary.itemCount}건 {itemsOpen ? '▴' : '▾'}
+          </button>
+        </div>
+        {itemsOpen ? (
+          <ul className="mt-2 space-y-1.5">
+            {todayItems.length === 0 ? (
+              <li className="text-[11px] text-muted-foreground">오늘 저장된 음식이 없습니다.</li>
+            ) : (
+              todayItems.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 rounded-md border border-white/10 bg-black/20 px-2 py-1.5 text-[11px] text-foreground"
+                >
+                  <span className="min-w-0">
+                    {item.mealName}
+                    <span className="ml-1 text-muted-foreground">
+                      {item.kcal}kcal · 탄 {item.carbG}g · 단 {item.proteinG}g
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={deletingId === item.id}
+                    onClick={() => void deleteItem(item.id)}
+                    className="shrink-0 text-[#a3e635] hover:underline disabled:opacity-50"
+                  >
+                    삭제
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
+        ) : null}
       </div>
 
       <div

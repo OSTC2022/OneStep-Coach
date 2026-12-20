@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
   CARB_DISCLAIMER,
@@ -56,6 +56,13 @@ type CarbCalculatorProps = {
   syncedWeightKg?: number | null
   weightSyncKey?: number
   syncedTargetWeightKg?: number | null
+  afterCoach?: ReactNode
+  recordDisabled?: boolean
+  onRecord?: (input: {
+    weightKg: number
+    targetWeightKg: number | null
+    heightCm: number | null
+  }) => Promise<{ error?: string } | void>
 }
 
 function normalizeSettings(raw: Partial<CarbSettings> | null | undefined): CarbSettings {
@@ -117,6 +124,9 @@ export function CarbCalculator({
   syncedWeightKg = null,
   weightSyncKey = 0,
   syncedTargetWeightKg = null,
+  afterCoach = null,
+  recordDisabled = false,
+  onRecord,
 }: CarbCalculatorProps) {
   const [settings, setSettings] = useState<CarbSettings>(DEFAULT_CARB_SETTINGS)
   const [heightInput, setHeightInput] = useState('')
@@ -124,6 +134,7 @@ export function CarbCalculator({
   const [targetInput, setTargetInput] = useState('')
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [ready, setReady] = useState(false)
+  const [recording, setRecording] = useState(false)
   const savedHeightRef = useRef<number | null>(null)
   const savedTargetRef = useRef<number | null>(null)
   const appliedSyncKeyRef = useRef<number | null>(null)
@@ -150,14 +161,21 @@ export function CarbCalculator({
   }, [memberId, profileHeightCm, syncedTargetWeightKg])
 
   useEffect(() => {
-    if (!ready || syncedWeightKg == null) return
-    const nextWeight = clampCarbWeight(syncedWeightKg)
-    const recordedNow = weightSyncKey > 0 && appliedSyncKeyRef.current !== weightSyncKey
-    if (!recordedNow && appliedSyncKeyRef.current != null) return
+    if (!ready || weightSyncKey <= 0) return
+    if (appliedSyncKeyRef.current === weightSyncKey) return
     appliedSyncKeyRef.current = weightSyncKey
-    setSettings((current) => (current.weightKg === nextWeight ? current : { ...current, weightKg: nextWeight }))
-    setWeightInput(nextWeight.toFixed(1))
-  }, [ready, syncedWeightKg, weightSyncKey])
+    const nextWeight = syncedWeightKg != null ? clampCarbWeight(syncedWeightKg) : null
+    const nextTarget =
+      syncedTargetWeightKg != null ? parseTargetWeight(String(syncedTargetWeightKg)) : null
+    setSettings((current) => ({
+      ...current,
+      weightKg: nextWeight ?? current.weightKg,
+      targetWeightKg: nextTarget,
+    }))
+    if (nextWeight != null) setWeightInput(nextWeight.toFixed(1))
+    setTargetInput(nextTarget != null ? nextTarget.toFixed(1) : '')
+    savedTargetRef.current = nextTarget
+  }, [ready, syncedWeightKg, syncedTargetWeightKg, weightSyncKey])
 
   useEffect(() => {
     if (!ready) return
@@ -181,7 +199,7 @@ export function CarbCalculator({
   }, [ready, memberId, settings.heightCm])
 
   useEffect(() => {
-    if (!ready || !memberId) return
+    if (!ready || !memberId || onRecord) return
     if (savedTargetRef.current === settings.targetWeightKg) return
     const target = settings.targetWeightKg
     const timer = window.setTimeout(() => {
@@ -190,7 +208,7 @@ export function CarbCalculator({
       })
     }, 600)
     return () => window.clearTimeout(timer)
-  }, [ready, memberId, settings.targetWeightKg])
+  }, [ready, memberId, onRecord, settings.targetWeightKg])
 
   const coefficient = carbCoefficient(settings.intensity, settings.dietMode)
   const carbs = carbGramRange(settings.weightKg, settings.intensity, settings.dietMode)
@@ -259,6 +277,69 @@ export function CarbCalculator({
     }
   }
 
+  async function handleRecord() {
+    const parsedWeight = Number(weightInput)
+    if (!weightInput.trim() || !Number.isFinite(parsedWeight)) {
+      toast.error('오늘 체중을 입력해 주세요. 예: 74.0')
+      return
+    }
+    const weightKg = clampCarbWeight(parsedWeight)
+    if (Math.abs(weightKg - parsedWeight) > 0.05) {
+      toast.error(`오늘 체중은 ${CARB_WEIGHT_MIN_KG}–${CARB_WEIGHT_MAX_KG}kg로 입력해 주세요.`)
+      return
+    }
+
+    const trimmedTarget = targetInput.trim()
+    const parsedTarget = trimmedTarget ? Number(trimmedTarget) : null
+    if (trimmedTarget && (parsedTarget == null || !Number.isFinite(parsedTarget))) {
+      toast.error('목표 체중을 올바르게 입력해 주세요.')
+      return
+    }
+    const targetWeightKg = parsedTarget != null ? parseTargetWeight(trimmedTarget) : null
+    if (parsedTarget != null && (targetWeightKg == null || Math.abs(targetWeightKg - parsedTarget) > 0.05)) {
+      toast.error(`목표 체중은 ${CARB_WEIGHT_MIN_KG}–${CARB_WEIGHT_MAX_KG}kg로 입력해 주세요.`)
+      return
+    }
+
+    const heightCm = heightInput.trim() ? parseCarbHeight(heightInput) : settings.heightCm
+    if (heightInput.trim() && heightCm == null) {
+      toast.error(`키는 ${CARB_HEIGHT_MIN_CM}–${CARB_HEIGHT_MAX_CM}cm로 입력해 주세요.`)
+      return
+    }
+
+    const nextSettings = {
+      ...settings,
+      weightKg,
+      targetWeightKg,
+      heightCm: heightCm ?? settings.heightCm,
+    }
+    setSettings(nextSettings)
+    setWeightInput(weightKg.toFixed(1))
+    setTargetInput(targetWeightKg != null ? targetWeightKg.toFixed(1) : '')
+
+    try {
+      localStorage.setItem(carbStorageKey(memberId), JSON.stringify(nextSettings))
+    } catch {
+      // 사생활 모드에서는 기기 저장을 건너뛴다.
+    }
+
+    if (!onRecord) return
+    setRecording(true)
+    const result = await onRecord({
+      weightKg,
+      targetWeightKg,
+      heightCm: nextSettings.heightCm,
+    })
+    setRecording(false)
+    if (result?.error) {
+      toast.error(result.error)
+      return
+    }
+    savedTargetRef.current = targetWeightKg
+    if (nextSettings.heightCm != null) savedHeightRef.current = nextSettings.heightCm
+    toast.success('오늘 체중과 목표를 저장했습니다.')
+  }
+
   return (
     <section
       className={cn(
@@ -278,7 +359,7 @@ export function CarbCalculator({
       <div className="mt-3 rounded-xl border border-primary/25 bg-black/30 p-2.5 sm:p-3">
         <div className="flex flex-col gap-2 lg:flex-row lg:flex-nowrap lg:items-center">
           <div className="grid grid-cols-3 gap-2 lg:flex lg:shrink-0 lg:items-center">
-            <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground lg:w-[8.6rem]">
+            <label className="flex min-w-0 flex-col gap-1 text-[11px] text-muted-foreground lg:w-[8.6rem] lg:flex-row lg:items-center lg:gap-1.5">
               <span className="shrink-0">키(cm)</span>
               <input
                 id="carb-height"
@@ -301,10 +382,10 @@ export function CarbCalculator({
                 aria-invalid={heightInvalid}
               />
             </label>
-            <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground lg:w-[8.8rem]">
-              <span className="shrink-0">체중(kg)</span>
+            <label className="flex min-w-0 flex-col gap-1 text-[11px] text-muted-foreground lg:w-[10.4rem] lg:flex-row lg:items-center lg:gap-1.5">
+              <span className="shrink-0">오늘 체중(kg)</span>
               <input
-                aria-label="체중 직접 입력"
+                aria-label="오늘 체중(kg)"
                 inputMode="decimal"
                 value={weightInput}
                 onChange={(event) => {
@@ -327,7 +408,7 @@ export function CarbCalculator({
                 className={compactInputClass}
               />
             </label>
-            <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground lg:w-[8.4rem]">
+            <label className="flex min-w-0 flex-col gap-1 text-[11px] text-muted-foreground lg:w-[8.4rem] lg:flex-row lg:items-center lg:gap-1.5">
               <span className="shrink-0">목표(kg)</span>
               <input
                 aria-label="목표 체중"
@@ -362,6 +443,17 @@ export function CarbCalculator({
               />
             </label>
           </div>
+
+          {onRecord ? (
+            <button
+              type="button"
+              className="h-9 shrink-0 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+              disabled={recordDisabled || recording}
+              onClick={() => void handleRecord()}
+            >
+              {recording ? '저장 중' : '저장/기록'}
+            </button>
+          ) : null}
 
           <div className="flex min-w-0 flex-wrap items-center gap-1 lg:gap-1.5">
             {CARB_DIET_MODES.map((item) => (
@@ -439,6 +531,8 @@ export function CarbCalculator({
           proteinMaxG: protein.max,
         }}
       />
+
+      {afterCoach}
 
       <div className="mt-4 rounded-xl border border-primary/20 bg-black/20">
         <button
