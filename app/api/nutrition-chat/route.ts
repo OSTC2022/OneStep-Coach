@@ -21,15 +21,20 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-const GEMINI_MODEL = 'gemini-2.5-flash'
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`
+const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.5-flash'] as const
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
 const GROQ_MODEL = 'llama-3.3-70b-versatile'
+
+type GeminiPart = {
+  text?: unknown
+  thought?: boolean
+  thoughtSignature?: unknown
+}
 
 type GeminiResponse = {
   candidates?: Array<{
     content?: {
-      parts?: Array<{ text?: string }>
+      parts?: GeminiPart[]
     }
   }>
   error?: {
@@ -62,22 +67,35 @@ function isQuotaError(status: number, payload: GeminiResponse | null): boolean {
   return text.includes('resource_exhausted') || text.includes('quota') || text.includes('rate limit')
 }
 
+function geminiGenerateUrl(model: string): string {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`
+}
+
 function extractGeminiText(payload: GeminiResponse | null): string | null {
-  const text = payload?.candidates?.[0]?.content?.parts
-    ?.map((part) => part.text?.trim() ?? '')
-    .filter(Boolean)
-    .join('\n')
+  const parts = payload?.candidates?.[0]?.content?.parts
+  if (!Array.isArray(parts)) return null
+  const text = parts
+    .filter((part) => typeof part.text === 'string' && part.thought !== true)
+    .map((part) => part.text as string)
+    .join('')
     .trim()
   return text || null
 }
 
+function isMissingModel(status: number, payload: GeminiResponse | null): boolean {
+  if (status === 404) return true
+  const text = `${payload?.error?.status ?? ''} ${payload?.error?.message ?? ''}`.toLowerCase()
+  return text.includes('not_found') || text.includes('not found')
+}
+
 async function callGemini(
   apiKey: string,
+  model: string,
   systemPrompt: string,
   messages: NutritionChatMessage[],
-): Promise<{ ok: true; text: string } | { ok: false; retry: boolean; quota: boolean }> {
+): Promise<{ ok: true; text: string } | { ok: false; retry: boolean; quota: boolean; missingModel: boolean }> {
   try {
-    const response = await fetch(GEMINI_URL, {
+    const response = await fetch(geminiGenerateUrl(model), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -106,9 +124,10 @@ async function callGemini(
       ok: false,
       retry: !response.ok,
       quota: isQuotaError(response.status, payload),
+      missingModel: isMissingModel(response.status, payload),
     }
   } catch {
-    return { ok: false, retry: true, quota: false }
+    return { ok: false, retry: true, quota: false, missingModel: false }
   }
 }
 
@@ -151,10 +170,16 @@ async function generateCoachText(
   let sawQuota = false
   let sawGemini = geminiKeys.length > 0
 
+  const unavailableModels = new Set<string>()
+
   for (const apiKey of geminiKeys) {
-    const result = await callGemini(apiKey, systemPrompt, messages)
-    if (result.ok) return { text: result.text, source: 'gemini' }
-    if (result.quota) sawQuota = true
+    for (const model of GEMINI_MODELS) {
+      if (unavailableModels.has(model)) continue
+      const result = await callGemini(apiKey, model, systemPrompt, messages)
+      if (result.ok) return { text: result.text, source: 'gemini' }
+      if (result.quota) sawQuota = true
+      if (result.missingModel) unavailableModels.add(model)
+    }
   }
 
   if (groqKey) {
