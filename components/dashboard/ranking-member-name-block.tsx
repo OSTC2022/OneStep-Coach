@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { BeatRivalFireBadge } from '@/components/dashboard/beat-rival-badges'
 import { FeaturedRunningBadgeMark } from '@/components/dashboard/featured-running-badge'
 import { formatRankingMemberName } from '@/lib/running-league/mask-member-name'
+import { getRankingStatusMessageColorStyle } from '@/lib/running-league/ranking-status-message'
 
 /** 랭킹 카드 — 1줄 순위·이름·뱃지·기록, 2줄 상태메시지 */
 export const RANKING_ROW_CARD_CLASS =
@@ -43,20 +44,25 @@ export function RankingMemberNameBlock({
 
 export function RankingStatusMessageSlot({
   message,
+  color,
   className,
 }: {
   message?: string | null
+  color?: string | null
   className?: string
 }) {
   const text = message?.trim()
   if (!text) return null
+  const colorStyle = getRankingStatusMessageColorStyle(color)
 
   return (
     <span
       className={cn(
-        'block min-w-0 truncate text-[11px] font-normal leading-4 text-zinc-400',
+        'block min-w-0 truncate text-[11px] font-normal leading-4',
+        colorStyle ? null : 'text-zinc-400',
         className,
       )}
+      style={colorStyle}
       title={text}
     >
       {text}
@@ -69,12 +75,14 @@ export function RankingRowCardBody({
   name,
   trailing,
   statusMessage,
+  statusMessageColor,
   belowName,
 }: {
   leading: ReactNode
   name: ReactNode
   trailing: ReactNode
   statusMessage?: string | null
+  statusMessageColor?: string | null
   belowName?: ReactNode
 }) {
   const status = statusMessage?.trim() || null
@@ -87,7 +95,9 @@ export function RankingRowCardBody({
         <div className="flex min-h-9 min-w-0 items-center gap-1">{name}</div>
         {showSecondLine ? (
           <div className="flex min-w-0 flex-col gap-0.5">
-            {status ? <RankingStatusMessageSlot message={status} /> : null}
+            {status ? (
+              <RankingStatusMessageSlot message={status} color={statusMessageColor} />
+            ) : null}
             {belowName}
           </div>
         ) : null}

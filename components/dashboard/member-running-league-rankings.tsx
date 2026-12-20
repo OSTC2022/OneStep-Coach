@@ -1630,6 +1630,7 @@ function PbRankingRow({
           </>
         }
         statusMessage={rankingStatus?.message}
+        statusMessageColor={rankingStatus?.color}
       />
     </button>
   )
@@ -1716,6 +1717,7 @@ function MileageRankingRow({
           </>
         }
         statusMessage={rankingStatus?.message}
+        statusMessageColor={rankingStatus?.color}
         belowName={
           beatRivalGapLabel ? (
             <p
@@ -1804,6 +1806,7 @@ function AttendanceRankingRow({
           </>
         }
         statusMessage={rankingStatus?.message}
+        statusMessageColor={rankingStatus?.color}
       />
     </button>
   )

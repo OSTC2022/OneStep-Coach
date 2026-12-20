@@ -27,6 +27,14 @@ export function normalizeRankingStatusMessageColor(value: string | null | undefi
   return DEFAULT_RANKING_STATUS_MESSAGE_COLOR
 }
 
+export function getRankingStatusMessageColorStyle(
+  color?: string | null,
+): { color: string } | undefined {
+  const trimmed = color?.trim()
+  if (!trimmed) return undefined
+  return { color: normalizeRankingStatusMessageColor(trimmed) }
+}
+
 export function normalizeRankingStatusMessage(value: string | null | undefined): string | null {
   const trimmed = value?.trim() ?? ''
   if (!trimmed) return null

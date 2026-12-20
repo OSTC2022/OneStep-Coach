@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
   createMemberShoe,
+  deleteMemberShoe,
   getMemberShoeBoard,
+  restoreMemberShoe,
   retireMemberShoe,
   setDefaultMemberShoe,
   updateMemberShoe,
@@ -25,6 +27,16 @@ import {
   ShoeAssignSelect,
 } from '@/components/dashboard/mileage-shoe-controls'
 import { Button } from '@/components/ui/button'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { VisibleViewportModal } from '@/components/dashboard/visible-viewport-modal'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -73,14 +85,18 @@ function ShoeCard({
   readOnly,
   onDefault,
   onRetire,
+  onRestore,
   onEdit,
+  onDelete,
   busy,
 }: {
   shoe: MemberShoeView
   readOnly: boolean
   onDefault: () => void
   onRetire: () => void
+  onRestore: () => void
   onEdit: () => void
+  onDelete: () => void
   busy: boolean
 }) {
   const ratio = shoe.target_km > 0 ? Math.min(100, (shoe.total_km / shoe.target_km) * 100) : 0
@@ -124,9 +140,20 @@ function ShoeCard({
       <p className="mt-1 text-[10px] text-white/45">
         초기 {formatShoeKm(shoe.initial_km)} + 기록 {formatShoeKm(shoe.logged_km)}
       </p>
-      {!readOnly && !shoe.is_retired ? (
+      {!readOnly ? (
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {!shoe.is_default ? (
+          {shoe.is_retired ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 border-[#A3E635]/40 bg-transparent px-2 text-[11px] text-[#A3E635] hover:bg-[#A3E635]/10 hover:text-[#A3E635]"
+              disabled={busy}
+              onClick={onRestore}
+            >
+              다시 사용
+            </Button>
+          ) : !shoe.is_default ? (
             <Button
               type="button"
               size="sm"
@@ -148,15 +175,27 @@ function ShoeCard({
           >
             수정
           </Button>
+          {!shoe.is_retired ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-[11px] text-white/70 hover:bg-white/10 hover:text-white"
+              disabled={busy}
+              onClick={onRetire}
+            >
+              은퇴/보관
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 px-2 text-[11px] text-white/70 hover:bg-white/10 hover:text-white"
+            className="h-7 px-2 text-[11px] text-red-300 hover:bg-red-500/10 hover:text-red-200"
             disabled={busy}
-            onClick={onRetire}
+            onClick={onDelete}
           >
-            은퇴/보관
+            삭제
           </Button>
         </div>
       ) : null}
@@ -180,6 +219,7 @@ export function MemberRunningShoesSection({
   const [retiredOpen, setRetiredOpen] = useState(false)
   const [logsOpen, setLogsOpen] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [deleting, setDeleting] = useState<MemberShoeView | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -249,7 +289,7 @@ export function MemberRunningShoesSection({
   const shoeForm = (
       <div className="space-y-3">
         <div className="space-y-1">
-          <Label className="text-xs text-white/70">이름</Label>
+          <Label className="text-xs text-white/70">이름/모델명</Label>
           <Input
             value={form.name}
             onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
@@ -294,18 +334,27 @@ export function MemberRunningShoesSection({
             />
           </div>
         </div>
-        {!editing ? (
-          <label className="flex items-center gap-2 text-xs text-white/80">
-            <input
-              type="checkbox"
-              checked={form.isDefault}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, isDefault: event.target.checked }))
-              }
-              className="accent-[#A3E635]"
-            />
-            기본 신발로 지정
-          </label>
+        <label className="flex items-center gap-2 text-xs text-white/80">
+          <input
+            type="checkbox"
+            checked={form.isDefault}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, isDefault: event.target.checked }))
+            }
+            className="accent-[#A3E635]"
+          />
+          기본 신발로 지정
+        </label>
+        {editing ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full text-red-300 hover:bg-red-500/10 hover:text-red-200"
+            disabled={busy}
+            onClick={() => setDeleting(editing)}
+          >
+            삭제
+          </Button>
         ) : null}
         <Button
           type="button"
@@ -329,6 +378,7 @@ export function MemberRunningShoesSection({
             brand: form.brand,
             targetKm: form.targetKm,
             initialKm: form.initialKm,
+            isDefault: form.isDefault,
           })
         : await createMemberShoe({
             memberId,
@@ -359,10 +409,11 @@ export function MemberRunningShoesSection({
       const result = await action()
       if (!result.ok) {
         toast.error(result.error)
-        return
+        return false
       }
       toast.success(success)
       applyBoard(result.board)
+      return true
     } finally {
       setBusy(false)
     }
@@ -445,6 +496,8 @@ export function MemberRunningShoesSection({
                     )
                   }
                   onEdit={() => openEdit(shoe)}
+                  onRestore={() => undefined}
+                  onDelete={() => setDeleting(shoe)}
                 />
               ))}
             </div>
@@ -466,11 +519,18 @@ export function MemberRunningShoesSection({
                     <ShoeCard
                       key={shoe.id}
                       shoe={shoe}
-                      readOnly
+                      readOnly={readOnly}
                       busy={busy}
                       onDefault={() => undefined}
                       onRetire={() => undefined}
-                      onEdit={() => undefined}
+                      onRestore={() =>
+                        void runShoeAction(
+                          () => restoreMemberShoe({ memberId, shoeId: shoe.id }),
+                          '러닝화를 다시 사용하도록 복구했습니다.',
+                        )
+                      }
+                      onEdit={() => openEdit(shoe)}
+                      onDelete={() => setDeleting(shoe)}
                     />
                   ))}
                 </div>
@@ -552,6 +612,40 @@ export function MemberRunningShoesSection({
       >
         {shoeForm}
       </VisibleViewportModal>
+
+      <AlertDialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>러닝화 삭제</AlertDialogTitle>
+            <AlertDialogDescription>
+              이 러닝화를 삭제할까요? 연결된 러닝 기록은 유지됩니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>취소</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy || !deleting}
+              className="bg-red-600 text-white hover:bg-red-600/90"
+              onClick={(event) => {
+                event.preventDefault()
+                if (!deleting) return
+                const shoeId = deleting.id
+                void runShoeAction(
+                  () => deleteMemberShoe({ memberId, shoeId }),
+                  '러닝화를 삭제했습니다.',
+                ).then((ok) => {
+                  if (!ok) return
+                  setDeleting(null)
+                  setDialogOpen(false)
+                  setEditing(null)
+                })
+              }}
+            >
+              삭제
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   )
 }
