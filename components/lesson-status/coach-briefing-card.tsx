@@ -1,14 +1,24 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   getCoachBriefing,
   saveCoachBriefingNote,
   type CoachBriefing,
 } from '@/lib/actions/coach-briefing'
-import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+
+const NOTE_MIN_HEIGHT = 72
+const NOTE_MAX_HEIGHT = 180
+
+function resizeNoteField(el: HTMLTextAreaElement | null) {
+  if (!el) return
+  el.style.height = 'auto'
+  const next = Math.min(Math.max(el.scrollHeight, NOTE_MIN_HEIGHT), NOTE_MAX_HEIGHT)
+  el.style.height = `${next}px`
+}
 
 export function CoachBriefingCard({
   memberId,
@@ -21,6 +31,7 @@ export function CoachBriefingCard({
   const [note, setNote] = useState('')
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  const noteRef = useRef<HTMLTextAreaElement | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -47,6 +58,10 @@ export function CoachBriefingCard({
     }
   }, [memberId])
 
+  useLayoutEffect(() => {
+    resizeNoteField(noteRef.current)
+  }, [note, loading, briefing])
+
   if (loading) {
     return (
       <div className={cn('rounded-xl border border-lime-400/20 bg-lime-400/5 px-3 py-2 text-xs text-muted-foreground', className)}>
@@ -69,7 +84,7 @@ export function CoachBriefingCard({
 
   return (
     <section
-      className={cn('rounded-xl border border-lime-400/25 bg-[#0A0F14] px-3 py-2.5 text-white', className)}
+      className={cn('select-text rounded-xl border border-lime-400/25 bg-[#0A0F14] px-3 py-2.5 text-white', className)}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >
@@ -92,9 +107,14 @@ export function CoachBriefingCard({
       </p>
       <label className="mt-2 block">
         <span className="text-[11px] text-white/50">특이사항 · 부상 메모</span>
-        <Input
+        <Textarea
+          ref={noteRef}
           value={note}
-          onChange={(event) => setNote(event.target.value)}
+          rows={3}
+          onChange={(event) => {
+            setNote(event.target.value)
+            resizeNoteField(event.target)
+          }}
           onBlur={() => {
             if (note.trim() === briefing.note) return
             void saveCoachBriefingNote(memberId, note).then((result) => {
@@ -105,8 +125,8 @@ export function CoachBriefingCard({
               setBriefing((current) => (current ? { ...current, note: note.trim() } : current))
             })
           }}
-          placeholder="한 줄로 바로 수정"
-          className="mt-1 h-8 border-white/15 bg-white/5 text-xs text-white"
+          placeholder="메모를 여러 줄로 입력하거나 드래그해서 복사할 수 있습니다"
+          className="mt-1 min-h-[72px] max-h-[180px] resize-y overflow-y-auto whitespace-pre-wrap break-words border-white/15 bg-white/5 text-xs text-white select-text field-sizing-fixed md:text-xs"
         />
       </label>
     </section>
