@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Send } from 'lucide-react'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
   buildTodaySummary,
+  sanitizeNutritionTodayItems,
   toNutritionCoachApiProfile,
   type NutritionChatProfile,
   type NutritionTodayItem,
@@ -17,9 +19,9 @@ type ChatBubble = {
 }
 
 const QUICK_QUESTIONS = [
-  '방금 먹은 거 기록하기',
-  '오늘 남은 탄수화물 기준으로 저녁 추천해줘',
-  '다이어트 중인데 간식 뭐 먹지?',
+  '남은 탄단지로 메뉴 추천',
+  '남은 탄단지로 배달음식 추천',
+  '오늘 식단 평가 & 간식 추천',
 ] as const
 
 function kstTodayKey() {
@@ -33,6 +35,10 @@ function kstTodayKey() {
 
 function storageKey(memberId?: string | null) {
   return `onestep-nutrition-chat:${memberId ?? 'guest'}:${kstTodayKey()}`
+}
+
+function guestTodayKey() {
+  return `onestep-nutrition-today:guest:${kstTodayKey()}`
 }
 
 function welcomeMessage(): ChatBubble {
@@ -115,15 +121,20 @@ function summaryQuery(memberId: string | null | undefined, profile: NutritionCha
 export function NutritionCoachChat({
   memberId = null,
   profile,
+  compact = false,
+  onCompactChange,
 }: {
   memberId?: string | null
   profile: NutritionChatProfile
+  compact?: boolean
+  onCompactChange?: (compact: boolean) => void
 }) {
   const [messages, setMessages] = useState<ChatBubble[]>([welcomeMessage()])
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState(false)
   const [ready, setReady] = useState(false)
   const [todayItems, setTodayItems] = useState<NutritionTodayItem[]>([])
+  const [todayReady, setTodayReady] = useState(false)
   const [itemsOpen, setItemsOpen] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [barsReady, setBarsReady] = useState(false)
@@ -165,20 +176,43 @@ export function NutritionCoachChat({
   }, [])
 
   useEffect(() => {
+    if (!memberId) {
+      try {
+        setTodayItems(sanitizeNutritionTodayItems(JSON.parse(localStorage.getItem(guestTodayKey()) ?? '[]')))
+      } catch {
+        setTodayItems([])
+      }
+      setTodayReady(true)
+      return
+    }
     let cancelled = false
+    setTodayReady(false)
     void fetch(`/api/nutrition-chat?${summaryKey}`)
       .then((response) => response.json().catch(() => null))
       .then((payload: { todayItems?: NutritionTodayItem[] } | null) => {
         if (cancelled) return
         setTodayItems(Array.isArray(payload?.todayItems) ? payload.todayItems : [])
+        setTodayReady(true)
       })
       .catch(() => {
-        if (!cancelled) setTodayItems([])
+        if (!cancelled) {
+          setTodayItems([])
+          setTodayReady(true)
+        }
       })
     return () => {
       cancelled = true
     }
-  }, [summaryKey])
+  }, [memberId, summaryKey])
+
+  useEffect(() => {
+    if (memberId || !todayReady) return
+    try {
+      localStorage.setItem(guestTodayKey(), JSON.stringify(todayItems))
+    } catch {
+      // 사생활 모드에서는 화면 게이지만 유지한다.
+    }
+  }, [memberId, todayItems, todayReady])
 
   const liveSummary = buildTodaySummary(apiProfile, todayItems)
   const calorieRatio = liveSummary.targetKcal > 0 ? liveSummary.consumedKcal / liveSummary.targetKcal : 0
@@ -217,13 +251,16 @@ export function NutritionCoachChat({
           history,
           profile: toNutritionCoachApiProfile(profile),
           memberId,
+          todayItems,
         }),
       })
       const payload = (await response.json().catch(() => null)) as {
         reply?: string
         todayItems?: NutritionTodayItem[]
+        saveError?: string | null
       } | null
       if (Array.isArray(payload?.todayItems)) setTodayItems(payload.todayItems)
+      if (payload?.saveError && memberId) toast.error(payload.saveError)
       const reply =
         payload?.reply?.trim() ||
         '지금은 답을 가져오지 못했어요. 잠시 후 다시 물어봐 주세요.'
@@ -247,6 +284,10 @@ export function NutritionCoachChat({
 
   async function deleteItem(id: string) {
     if (deletingId) return
+    if (!memberId) {
+      setTodayItems((current) => current.filter((item) => item.id !== id))
+      return
+    }
     setDeletingId(id)
     try {
       const response = await fetch('/api/nutrition-chat', {
@@ -292,17 +333,28 @@ export function NutritionCoachChat({
           <h3 className="mt-1 text-base font-semibold text-foreground">
             AI 다이어트 코치 · 실시간 피드백
           </h3>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            오늘 먹은 음식을 적으면 목표 탄수화물·단백질에 맞춰 바로 피드백합니다.
-          </p>
+          {compact ? null : (
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              오늘 먹은 음식을 적으면 목표 탄수화물·단백질에 맞춰 바로 피드백합니다.
+            </p>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={resetChat}
-          className="shrink-0 rounded-lg border border-[#a3e635]/30 px-2.5 py-1.5 text-xs font-medium text-[#a3e635] hover:bg-[#a3e635]/10"
-        >
-          새 대화
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onCompactChange?.(!compact)}
+            className="rounded-lg border border-[#a3e635]/30 px-2.5 py-1.5 text-xs font-medium text-[#a3e635] hover:bg-[#a3e635]/10"
+          >
+            {compact ? '전체 보기' : '간략히 보기'}
+          </button>
+          <button
+            type="button"
+            onClick={resetChat}
+            className="rounded-lg border border-[#a3e635]/30 px-2.5 py-1.5 text-xs font-medium text-[#a3e635] hover:bg-[#a3e635]/10"
+          >
+            새 대화
+          </button>
+        </div>
       </div>
 
       <div className="mt-3 rounded-lg border border-[#a3e635]/20 bg-[#a3e635]/5 px-3 py-2">
@@ -394,7 +446,10 @@ export function NutritionCoachChat({
 
       <div
         ref={listRef}
-        className="mt-3 flex max-h-72 flex-col gap-2 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/70 p-3"
+        className={cn(
+          'mt-3 flex flex-col gap-2 overflow-y-auto rounded-lg border border-white/10 bg-zinc-950/70 p-3',
+          compact ? 'h-[clamp(20rem,calc(100dvh-28rem),36rem)] max-h-[36rem]' : 'max-h-72',
+        )}
       >
         {messages.map((message) => (
           <div

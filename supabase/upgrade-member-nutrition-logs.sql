@@ -80,4 +80,9 @@ COMMENT ON COLUMN public.member_nutrition_logs.carb_g IS '탄수화물 g';
 COMMENT ON COLUMN public.member_nutrition_logs.fat_g IS '지방 g';
 COMMENT ON COLUMN public.member_nutrition_logs.source IS '기록 출처. 예: ai_chat';
 
+ALTER TABLE public.members
+  ADD COLUMN IF NOT EXISTS diet_coach_compact_mode BOOLEAN NOT NULL DEFAULT false;
+
+COMMENT ON COLUMN public.members.diet_coach_compact_mode IS 'AI 다이어트 코치 간략히 보기';
+
 NOTIFY pgrst, 'reload schema';

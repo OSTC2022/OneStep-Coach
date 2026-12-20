@@ -2,6 +2,7 @@ import 'server-only'
 
 import { unstable_cache } from 'next/cache'
 import { getKstDateKey } from '@/lib/member-backup/kst-date'
+import { loadUnmatchedGarminMileageLogs } from '@/lib/garmin/mileage-merge'
 import { shiftKstDateKeyMonths } from '@/lib/running-league/month-range'
 import { getCenterSettingsCached } from '@/lib/data/center-settings-read'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
@@ -116,7 +117,7 @@ export async function loadCenterPortalLeagueRankingsData(
         leaderboardSupabase
           .from('running_league_mileage_logs')
           .select(
-            'id, participant_id, league_id, member_id, distance_km, logged_at, notes',
+            'id, participant_id, league_id, member_id, distance_km, logged_at, notes, image_hash',
           )
           .eq('league_id', leagueId)
           .gte('logged_at', mileageLookbackStart)
@@ -184,13 +185,23 @@ export async function loadCenterPortalLeagueRankingsData(
       (row) => row.record_phase === 'other' || row.record_phase === 'pb_history',
     )
 
-    const leagueMileageLogs = filterRecordsForAdultParticipants(
+    const storedMileageLogs = filterRecordsForAdultParticipants(
       (leagueMileageLogsResult.error && !isMissingTableError(leagueMileageLogsResult.error)
         ? []
         : (leagueMileageLogsResult.data ?? [])
       ).map((row) => mapLeagueMileageLogRow(row as Record<string, unknown>)),
       adultParticipantIds,
     )
+    const participantIdByMember = new Map(adultParticipants.map((row) => [row.member_id, row.id]))
+    const garminMileageLogs = await loadUnmatchedGarminMileageLogs(leaderboardSupabase, {
+      memberIds: adultParticipants.map((row) => row.member_id),
+      start: mileageLookbackStart,
+      end: getKstDateKey(),
+      existingLogs: storedMileageLogs,
+      leagueId,
+      participantIdByMember,
+    })
+    const leagueMileageLogs = [...storedMileageLogs, ...garminMileageLogs]
     if (leagueMileageLogsResult.error && !isMissingTableError(leagueMileageLogsResult.error)) {
       console.error('loadCenterPortalLeagueRankingsData.mileageLogs', leagueMileageLogsResult.error)
       rankingsError = RANKINGS_LOAD_ERROR

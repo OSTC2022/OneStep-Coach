@@ -410,20 +410,34 @@ function scanFragmentForDistanceKm(fragment: string): number | null {
 }
 
 /** Garmin(라벨 아래 숫자) · Strava(라벨 위 숫자) 모두 지원 */
-function extractDistanceKmFromMultiline(text: string): number | null {
+function detectRunningActivityType(text: string): string | null {
+  if (/트레드밀|treadmill|실내\s*러닝|indoor\s*run/i.test(text)) return 'treadmill'
+  if (/인터벌|interval|트랙|track/i.test(text)) return 'interval'
+  if (/장거리| LSD|long\s*run/i.test(text)) return 'long'
+  if (/이지|easy|조깅|jog/i.test(text)) return 'easy'
+  if (/러닝|running/i.test(text)) return 'running'
+  return null
+}
+
+function extractDistanceKmFromMultiline(text: string, impliedKm: number | null = null): number | null {
   const lines = text
     .replace(/\r\n/g, '\n')
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
 
+  const labeled: number[] = []
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
+    if (/총\s*거리|total\s*distance/i.test(line) || /총\s*거리|total\s*distance/i.test(lines[i - 1] ?? '')) {
+      const total = scanFragmentForDistanceKm(`${lines[i - 1] ?? ''} ${line} ${lines[i + 1] ?? ''}`)
+      if (total != null) return total
+    }
 
-    const inline = line.match(/(\d{1,3}[.,]\d{1,2})\s*(?:km|KM)?\s*거리/i)
+    const inline = line.match(/(\d{1,3}[.,]\d{1,2})\s*(?:km|KM)?\s*(?:총\s*)?거리/i)
     if (inline?.[1]) {
       const km = parseKmToken(inline[1])
-      if (isValidDistance(km)) return km
+      if (isValidDistance(km)) labeled.push(km)
     }
 
     if (!/거리|^distance$/i.test(line)) continue
@@ -432,8 +446,12 @@ function extractDistanceKmFromMultiline(text: string): number | null {
     const below = lines.slice(i + 1, Math.min(lines.length, i + 4)).join(' ')
     for (const fragment of [above, below]) {
       const km = scanFragmentForDistanceKm(fragment)
-      if (km != null) return km
+      if (km != null) labeled.push(km)
     }
+  }
+
+  if (labeled.length > 0) {
+    return selectDistanceCandidate(labeled, impliedKm)
   }
 
   for (const line of lines) {
@@ -590,7 +608,7 @@ function selectDistanceCandidate(candidates: number[], impliedKm: number | null)
 }
 
 function extractDistanceKm(text: string, impliedKm: number | null = null): number | null {
-  const multiline = extractDistanceKmFromMultiline(text)
+  const multiline = extractDistanceKmFromMultiline(text, impliedKm)
   if (multiline != null) return multiline
 
   const normalized = normalizeOcrTextForParsing(text)
@@ -920,9 +938,7 @@ export function parseRunningMetricsFromText(text: string): RunningScreenshotExtr
   result.heart_rate = extractHeartRate(normalized)
   result.calories = extractCalories(normalized)
 
-  if (/러닝|running/i.test(normalized)) {
-    result.activity_type = 'running'
-  }
+  result.activity_type = detectRunningActivityType(normalized)
 
   if (/samsung|삼성|shealth|s\s*health/i.test(normalized)) result.source_app = 'Samsung Health'
   else if (/garmin|가민/i.test(normalized)) result.source_app = 'Garmin'

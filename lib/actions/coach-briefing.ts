@@ -5,6 +5,7 @@ import { getDashboardProfile } from '@/lib/auth/dashboard-user'
 import { getKstDateKey, shiftDateKey } from '@/lib/date'
 import { buildMemberPortalSessionStatus } from '@/lib/member-portal-session-status'
 import { OFFLINE_CLASS_ATTENDANCE_NOTE } from '@/lib/running-league/attendance-king'
+import { loadUnmatchedGarminMileageLogs } from '@/lib/garmin/mileage-merge'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import type { Member, SessionPackage } from '@/lib/types'
 
@@ -109,7 +110,18 @@ export async function getCoachBriefing(memberId: string): Promise<CoachBriefing 
     .order('created_at', { ascending: false })
     .limit(40)
 
-  const weekLogs = (logsRes.data ?? []).filter((row) =>
+  const storedWeekLogs = logsRes.data ?? []
+  const garminWeekLogs = await loadUnmatchedGarminMileageLogs(db, {
+    memberIds: [memberId],
+    start: weekStart,
+    end: today,
+    existingLogs: storedWeekLogs.map((row) => ({
+      member_id: memberId,
+      notes: row.notes ? String(row.notes) : null,
+      logged_at: row.logged_at ? String(row.logged_at) : null,
+    })),
+  })
+  const weekLogs = [...storedWeekLogs, ...garminWeekLogs].filter((row) =>
     isRunLog(row.notes ? String(row.notes) : null, Number(row.distance_km ?? 0)),
   )
   const weekKm = Math.round(weekLogs.reduce((sum, row) => sum + Number(row.distance_km ?? 0), 0) * 10) / 10

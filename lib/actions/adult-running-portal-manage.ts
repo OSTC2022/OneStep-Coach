@@ -19,6 +19,7 @@ import {
 import { rankingPeriodFromMonthKey, type RankingPeriod } from '@/lib/running-league/ranking-period'
 import { resolveAdultRunningMemberIdsFromParticipants } from '@/lib/running-league/resolve-adult-running-member-ids'
 import type { ProfilesSupabase } from '@/lib/running-league/resolve-adult-running-member-ids'
+import { loadUnmatchedGarminMileageLogs } from '@/lib/garmin/mileage-merge'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import type { RunningLeagueMileageLog, RunningLeagueParticipant } from '@/lib/types'
@@ -142,9 +143,18 @@ export async function getAdultRunningPortalManageMonthData(
       }
     }
 
-    const mileageLogs = (mileageRows ?? [])
+    const storedMileageLogs = (mileageRows ?? [])
       .map((row) => mapLeagueMileageLogRow(row as unknown as Record<string, unknown>))
       .filter((row) => adultParticipantIds.has(row.participant_id))
+    const garminMileageLogs = await loadUnmatchedGarminMileageLogs(supabase, {
+      memberIds: adultParticipants.map((row) => row.member_id),
+      start: period.start,
+      end: period.end,
+      existingLogs: storedMileageLogs,
+      leagueId: league.id,
+      participantIdByMember: new Map(adultParticipants.map((row) => [row.member_id, row.id])),
+    })
+    const mileageLogs = [...storedMileageLogs, ...garminMileageLogs]
 
     return {
       monthKey,

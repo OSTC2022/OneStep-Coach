@@ -1,6 +1,7 @@
 'use server'
 
 import { getMemberForCurrentUser } from '@/lib/actions/auth'
+import { loadUnmatchedGarminMileageLogs } from '@/lib/garmin/mileage-merge'
 import { getRunningPortalMemberForCurrentUser } from '@/lib/actions/staff-running-portal-member'
 import { getDashboardProfile } from '@/lib/auth/dashboard-user'
 import { shiftDateKey, toKstDateKey } from '@/lib/date'
@@ -149,11 +150,18 @@ export async function getMonthlyRunningRecap(input: {
     return recap
   }
 
-  const memberLogs = memberLogRows.map((row) => {
+  const storedLogs = memberLogRows.map((row) => {
     const mapped = mapLeagueMileageLogRow(row)
     const shoeId = row.shoe_id
     return { ...mapped, shoe_id: shoeId ? String(shoeId) : null }
   })
+  const garminLogs = await loadUnmatchedGarminMileageLogs(db, {
+    memberIds: [memberId],
+    start: queryStart,
+    end: queryEnd,
+    existingLogs: storedLogs,
+  })
+  const memberLogs = [...storedLogs, ...garminLogs]
   const monthLogs = logsInMonth(memberLogs, range.start, range.end)
   const previousLogs = logsInMonth(memberLogs, previousRange.start, previousRange.end)
 
@@ -264,7 +272,7 @@ export async function getMonthlyRunningRecap(input: {
         console.error('[running-recap] league logs', leagueLogsRes.error)
         return recap
       }
-      const leagueLogs = filterRecordsForAdultParticipants(
+      const storedLeagueLogs = filterRecordsForAdultParticipants(
         logsInMonth(
           (leagueLogsRes.data ?? []).map((row) =>
             mapLeagueMileageLogRow(row as Record<string, unknown>),
@@ -274,6 +282,15 @@ export async function getMonthlyRunningRecap(input: {
         ),
         adultParticipantIds,
       )
+      const garminLeagueLogs = await loadUnmatchedGarminMileageLogs(db, {
+        memberIds: adultParticipants.map((row) => row.member_id),
+        start: range.start,
+        end: range.end,
+        existingLogs: storedLeagueLogs,
+        leagueId: league.id,
+        participantIdByMember: new Map(adultParticipants.map((row) => [row.member_id, row.id])),
+      })
+      const leagueLogs = [...storedLeagueLogs, ...garminLeagueLogs]
       const board = buildMileageDistanceLeaderboard(adultParticipants, leagueLogs)
       recap.rankedCount = board.ranked.length
       const mine = board.ranked.find((row) => row.memberId === memberId)

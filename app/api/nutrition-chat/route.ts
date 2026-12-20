@@ -6,9 +6,13 @@ import {
   cleanNutritionCoachReply,
   kstDateDaysAgo,
   kstTodayKey,
+  hasConfirmedFoodQuantity,
+  looksLikeFoodIntake,
+  parseNutritionLogJson,
   parseNutritionLogTag,
   sanitizeNutritionCoachProfile,
   sanitizeNutritionMessages,
+  sanitizeNutritionTodayItems,
   type NutritionChatMessage,
   type NutritionCoachProfile,
   type NutritionLogDraft,
@@ -18,9 +22,13 @@ import {
 import {
   deleteMemberNutritionLog,
   insertMemberNutritionLogs,
+  loadDietCoachCompactMode,
   loadMemberNutritionLogs,
+  emptyNutritionTodayRun,
   loadTodayRunSummary,
   resolveNutritionMemberId,
+  type NutritionTodayRun,
+  saveDietCoachCompactMode,
   type NutritionLogItem,
 } from '@/lib/nutrition-memory'
 
@@ -64,9 +72,7 @@ type CoachContext = {
   todayItems: NutritionTodayItem[]
   recentLogs: NutritionLogItem[]
   summary: NutritionTodaySummary
-  todayRunKm: number
-  todayRunDuration: string | null
-  todayRunPace: string | null
+  todayRun: NutritionTodayRun
 }
 
 function parseGeminiKeys(): string[] {
@@ -241,19 +247,17 @@ function profileFromSearch(url: URL): NutritionCoachProfile | null {
 async function loadCoachContext(
   memberId: string | null,
   profile: NutritionCoachProfile,
+  guestItems: NutritionTodayItem[] = [],
 ): Promise<CoachContext> {
-  const emptyRun = { distanceKm: 0, durationLabel: null, paceLabel: null }
   if (!memberId) {
-    const summary = buildTodaySummary(profile, [])
+    const summary = buildTodaySummary(profile, guestItems)
     return {
       memberId,
       profile,
-      todayItems: [],
+      todayItems: guestItems,
       recentLogs: [],
       summary,
-      todayRunKm: 0,
-      todayRunDuration: null,
-      todayRunPace: null,
+      todayRun: emptyNutritionTodayRun(),
     }
   }
 
@@ -268,9 +272,7 @@ async function loadCoachContext(
     todayItems,
     recentLogs: loaded.logs,
     summary: buildTodaySummary(profile, todayItems),
-    todayRunKm: run.distanceKm || emptyRun.distanceKm,
-    todayRunDuration: run.durationLabel,
-    todayRunPace: run.paceLabel,
+    todayRun: run,
   }
 }
 
@@ -282,13 +284,37 @@ function alreadyLogged(todayItems: NutritionTodayItem[], name: string): boolean 
 async function persistLogs(
   context: CoachContext,
   drafts: NutritionLogDraft[],
-): Promise<{ todayItems: NutritionTodayItem[]; summary: NutritionTodaySummary; loggedItems: NutritionTodayItem[] }> {
+): Promise<{
+  todayItems: NutritionTodayItem[]
+  summary: NutritionTodaySummary
+  loggedItems: NutritionTodayItem[]
+  saveError?: string
+}> {
   const fresh = drafts.filter((draft) => !alreadyLogged(context.todayItems, draft.name))
-  if (!context.memberId || fresh.length === 0) {
+  if (fresh.length === 0) {
     return { todayItems: context.todayItems, summary: context.summary, loggedItems: [] }
   }
 
-  await insertMemberNutritionLogs(
+  const optimistic = fresh.map((draft, index) => ({
+    id: `pending-${Date.now()}-${index}`,
+    mealName: draft.name,
+    kcal: draft.kcal,
+    carbG: draft.carb_g,
+    proteinG: draft.protein_g,
+    fatG: draft.fat_g,
+  }))
+
+  if (!context.memberId) {
+    const todayItems = [...context.todayItems, ...optimistic]
+    return {
+      todayItems,
+      summary: buildTodaySummary(context.profile, todayItems),
+      loggedItems: optimistic,
+      saveError: '로그인한 회원 식단만 서버에 저장됩니다.',
+    }
+  }
+
+  const inserted = await insertMemberNutritionLogs(
     context.memberId,
     fresh.map((draft) => ({
       mealName: draft.name,
@@ -298,12 +324,23 @@ async function persistLogs(
       fatG: draft.fat_g,
     })),
   )
+  if (inserted.items.length === 0) {
+    const todayItems = [...context.todayItems, ...optimistic]
+    return {
+      todayItems,
+      summary: buildTodaySummary(context.profile, todayItems),
+      loggedItems: optimistic,
+      saveError: inserted.error || '식단 기록을 저장하지 못했습니다.',
+    }
+  }
+
   const reloaded = await loadCoachContext(context.memberId, context.profile)
   const loggedIds = new Set(context.todayItems.map((item) => item.id))
   return {
     todayItems: reloaded.todayItems,
     summary: reloaded.summary,
     loggedItems: reloaded.todayItems.filter((item) => !loggedIds.has(item.id)),
+    saveError: inserted.error,
   }
 }
 
@@ -313,6 +350,7 @@ function jsonState(
   todayItems: NutritionTodayItem[],
   loggedItems: NutritionTodayItem[],
   source?: string,
+  saveError?: string,
 ) {
   return NextResponse.json({
     reply,
@@ -320,11 +358,21 @@ function jsonState(
     todayItems,
     loggedItems,
     source,
+    saveError: saveError ?? null,
   })
 }
 
 export async function GET(request: Request) {
   const url = new URL(request.url)
+  if (url.searchParams.get('prefs') === '1') {
+    const memberId = await resolveNutritionMemberId(url.searchParams.get('memberId'))
+    if (!memberId) return NextResponse.json({ compactMode: false })
+    const loaded = await loadDietCoachCompactMode(memberId)
+    return NextResponse.json({
+      compactMode: loaded.compactMode,
+      saveError: loaded.error ?? null,
+    })
+  }
   const profile = profileFromSearch(url)
   if (!profile) {
     return NextResponse.json({ error: '계산기 정보가 필요합니다.' }, { status: 400 })
@@ -336,6 +384,27 @@ export async function GET(request: Request) {
     todayItems: context.todayItems,
     loggedItems: [],
   })
+}
+
+export async function PATCH(request: Request) {
+  let body: unknown
+  try {
+    body = await request.json()
+  } catch {
+    return NextResponse.json({ error: '설정을 읽지 못했습니다.' }, { status: 400 })
+  }
+  const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
+  const memberId = await resolveNutritionMemberId(
+    typeof record.memberId === 'string' ? record.memberId : null,
+  )
+  if (!memberId) {
+    return NextResponse.json({ error: '로그인한 회원만 간략히 보기를 저장할 수 있습니다.' }, { status: 403 })
+  }
+  const saved = await saveDietCoachCompactMode(memberId, record.compactMode === true)
+  if (saved.error) {
+    return NextResponse.json({ compactMode: record.compactMode === true, saveError: saved.error }, { status: 200 })
+  }
+  return NextResponse.json({ compactMode: record.compactMode === true, saveError: null })
 }
 
 export async function DELETE(request: Request) {
@@ -406,23 +475,46 @@ export async function POST(request: Request) {
   const memberId = await resolveNutritionMemberId(
     typeof record.memberId === 'string' ? record.memberId : null,
   )
-  const context = await loadCoachContext(memberId, profile)
+  const context = await loadCoachContext(
+    memberId,
+    profile,
+    memberId ? [] : sanitizeNutritionTodayItems(record.todayItems),
+  )
   const systemPrompt = buildNutritionCoachSystemPrompt(profile, {
     todayItems: context.todayItems,
     recentLogs: context.recentLogs,
     summary: context.summary,
-    todayRunKm: context.todayRunKm,
-    todayRunDuration: context.todayRunDuration,
-    todayRunPace: context.todayRunPace,
+    todayRun: context.todayRun,
   })
 
   const generated = await generateCoachText(systemPrompt, messages)
   const fallback =
     generated.text == null
-      ? buildRuleBasedNutritionReply(lastUser, profile, generated.reason, context.summary)
+      ? buildRuleBasedNutritionReply(lastUser, profile, generated.reason, context.summary, context.todayRun)
       : null
   const rawReply = generated.text ?? fallback?.reply ?? ''
-  const drafts = generated.text ? parseNutritionLogTag(generated.text) : (fallback?.logs ?? [])
+  let drafts = generated.text ? parseNutritionLogTag(generated.text) : (fallback?.logs ?? [])
+  if (drafts.length === 0 && looksLikeFoodIntake(lastUser)) {
+    const extracted = await generateCoachText(
+      [
+        '사용자 문장에서 실제로 먹은 음식만 JSON 배열로 추출하라.',
+        '형식: [{"name":"음식명 수량","kcal":0,"carb_g":0,"protein_g":0,"fat_g":0}]',
+        '닭가슴살 22g은 단백질 22g 제품 기준으로, 계란 흰자 6개는 약 100kcal·단백질 21g으로 계산하라.',
+        '추천 질문이거나 먹은 음식이 없으면 [] 만 출력하라. 수량이나 종류가 불명확하면 [] 만 출력하라. 설명 문장은 쓰지 마라.',
+      ].join('\n'),
+      [{ role: 'user', content: lastUser }],
+    )
+    drafts = extracted.text ? parseNutritionLogJson(extracted.text) : []
+    if (drafts.length === 0 && hasConfirmedFoodQuantity(lastUser)) {
+      drafts = buildRuleBasedNutritionReply(
+        lastUser,
+        profile,
+        generated.text == null ? generated.reason : 'unavailable',
+        context.summary,
+        context.todayRun,
+      ).logs
+    }
+  }
   const persisted = await persistLogs(context, drafts)
   const reply =
     cleanNutritionCoachReply(rawReply) ||
@@ -434,5 +526,6 @@ export async function POST(request: Request) {
     persisted.todayItems,
     persisted.loggedItems,
     generated.text ? generated.source : 'fallback',
+    persisted.saveError,
   )
 }

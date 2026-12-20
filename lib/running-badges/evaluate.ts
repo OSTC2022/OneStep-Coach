@@ -3,6 +3,7 @@ import 'server-only'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import { OFFLINE_CLASS_ATTENDANCE_NOTE } from '@/lib/running-league/attendance-king'
+import { loadUnmatchedGarminMileageLogs } from '@/lib/garmin/mileage-merge'
 import { ensureCenterPortalRankingLeague } from '@/lib/running-league/center-portal-ranking-league'
 import {
   RUNNING_BADGE_CATALOG,
@@ -123,6 +124,29 @@ async function loadMileageRows(memberId: string): Promise<MileageRow[]> {
     rows.push(...page)
     if (page.length < pageSize) break
     from += pageSize
+  }
+
+  const today = getKstDateKey()
+  const garminLogs = await loadUnmatchedGarminMileageLogs(db, {
+    memberIds: [memberId],
+    start: '2000-01-01',
+    end: today,
+    existingLogs: rows.map((row) => ({
+      member_id: memberId,
+      notes: row.notes,
+      logged_at: row.logged_at,
+    })),
+  })
+  for (const log of garminLogs) {
+    rows.push({
+      distance_km: log.distance_km,
+      logged_at: log.logged_at,
+      notes: log.notes ?? null,
+      pace: log.pace ?? null,
+      duration: log.duration ?? null,
+      heart_rate: log.heart_rate ?? null,
+      activity_time: log.activity_time ?? null,
+    })
   }
 
   return rows
@@ -292,20 +316,27 @@ async function battleStanding(memberId: string): Promise<{ rank: number | null; 
     const onCoach = coachIds.has(memberId)
 
     const totals = new Map<string, number>()
+    const existingLogs: Array<{ member_id: string; notes: string | null }> = []
     const pageSize = 1000
     let from = 0
+    const seasonStart = String(season.start_date).slice(0, 10)
+    const seasonEnd = String(season.end_date).slice(0, 10)
     for (;;) {
       let query = db
         .from('running_league_mileage_logs')
         .select('member_id, distance_km, notes')
-        .gte('logged_at', String(season.start_date).slice(0, 10))
-        .lte('logged_at', String(season.end_date).slice(0, 10))
+        .gte('logged_at', seasonStart)
+        .lte('logged_at', seasonEnd)
         .range(from, from + pageSize - 1)
       if (league?.id) query = query.eq('league_id', league.id)
       const { data, error: mileageError } = await query
       if (mileageError) break
       const page = data ?? []
       for (const row of page) {
+        existingLogs.push({
+          member_id: String(row.member_id),
+          notes: row.notes ? String(row.notes) : null,
+        })
         if ((row.notes ?? '').trim() === OFFLINE_CLASS_ATTENDANCE_NOTE) continue
         const id = String(row.member_id)
         const sameSide = onCoach ? coachIds.has(id) : !coachIds.has(id)
@@ -316,6 +347,28 @@ async function battleStanding(memberId: string): Promise<{ rank: number | null; 
       }
       if (page.length < pageSize) break
       from += pageSize
+    }
+    if (league?.id) {
+      const { data: participants } = await db
+        .from('running_league_participants')
+        .select('member_id')
+        .eq('league_id', league.id)
+      const memberIds = [...new Set((participants ?? []).map((row) => String(row.member_id)).filter(Boolean))]
+      const garminLogs = await loadUnmatchedGarminMileageLogs(db, {
+        memberIds,
+        start: seasonStart,
+        end: seasonEnd,
+        existingLogs,
+        leagueId: league.id,
+      })
+      for (const row of garminLogs) {
+        const id = String(row.member_id)
+        const sameSide = onCoach ? coachIds.has(id) : !coachIds.has(id)
+        if (!sameSide) continue
+        const km = Number(row.distance_km ?? 0)
+        if (!Number.isFinite(km) || km <= 0) continue
+        totals.set(id, roundKm((totals.get(id) ?? 0) + km))
+      }
     }
 
     const ranked = [...totals.entries()]

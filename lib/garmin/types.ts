@@ -43,8 +43,14 @@ export type GarminWebhookActivity = {
   distanceInMeters?: number
   averagePaceInMinutesPerKilometer?: number
   averageHeartRateInBeatsPerMinute?: number
+  maxHeartRateInBeatsPerMinute?: number
   activeKilocalories?: number
+  averageSpeedInMetersPerSecond?: number
+  averageRunCadenceInStepsPerMinute?: number
+  vO2Max?: number
+  vo2Max?: number
   deviceName?: string
+  summary?: Record<string, unknown>
   [key: string]: unknown
 }
 

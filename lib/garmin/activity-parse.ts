@@ -1,21 +1,95 @@
 import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import type { GarminWebhookActivity } from '@/lib/garmin/types'
 
-const RUNNING_TYPE_HINTS = [
+const RUNNING_ACTIVITY_TYPES = new Set([
   'RUNNING',
   'RUN',
-  'TRAIL_RUN',
-  'TREADMILL',
+  'TREADMILL_RUNNING',
   'TRACK_RUNNING',
-  'ULTRA_RUN',
+  'TRAIL_RUNNING',
   'VIRTUAL_RUN',
   'INDOOR_RUNNING',
+  'ULTRA_RUN',
+  'TRAIL_RUN',
+  'TREADMILL',
+])
+
+const RUNNING_TYPE_HINTS = [
+  'RUNNING',
+  'TREADMILL',
+  'TRACK_RUN',
+  'TRAIL_RUN',
+  'VIRTUAL_RUN',
+  'INDOOR_RUN',
+  'ULTRA_RUN',
 ]
 
-export function isGarminRunningActivity(activityType: string | null | undefined): boolean {
-  const raw = String(activityType ?? '').toUpperCase().replace(/\s+/g, '_')
-  if (!raw) return false
-  return RUNNING_TYPE_HINTS.some((hint) => raw.includes(hint))
+const NON_RUNNING_HINTS = ['CYCLING', 'BIKE', 'SWIM', 'WALK', 'HIKING', 'YOGA', 'STRENGTH', 'WHEELCHAIR']
+
+function normalizeActivityToken(value: string | null | undefined): string {
+  return String(value ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_')
+}
+
+export function isGarminRunningActivity(
+  activityType: string | null | undefined,
+  activityName?: string | null,
+): boolean {
+  const raw = normalizeActivityToken(activityType)
+  if (raw && RUNNING_ACTIVITY_TYPES.has(raw)) return true
+  if (raw.includes('WHEELCHAIR')) return false
+  if (raw && NON_RUNNING_HINTS.some((hint) => raw.includes(hint)) && !raw.includes('RUN')) return false
+  if (raw && (RUNNING_TYPE_HINTS.some((hint) => raw.includes(hint)) || raw === 'RUN' || raw.endsWith('_RUN'))) {
+    return true
+  }
+
+  const name = `${activityType ?? ''} ${activityName ?? ''}`
+  if (/트레드밀|실내\s*러닝|인터벌|treadmill|track\s*run|trail\s*run|virtual\s*run/i.test(name)) return true
+  return /(?:^|[\s_])(run|running|러닝)(?:$|[\s_])/i.test(name) && !/walk|bike|swim|사이클|수영|걷기/i.test(name)
+}
+
+export function garminActivityDistanceMeters(activity: GarminWebhookActivity): number | null {
+  const direct = Number(activity.distanceInMeters)
+  if (Number.isFinite(direct) && direct > 0) return direct
+  const summary = activity.summary
+  if (summary && typeof summary === 'object') {
+    const nested = Number((summary as { distanceInMeters?: unknown }).distanceInMeters)
+    if (Number.isFinite(nested) && nested > 0) return nested
+  }
+  return null
+}
+
+function nestedNumber(activity: GarminWebhookActivity, key: string): number | null {
+  const direct = Number(activity[key])
+  if (Number.isFinite(direct) && direct > 0) return direct
+  const summary = activity.summary
+  if (summary && typeof summary === 'object') {
+    const nested = Number((summary as Record<string, unknown>)[key])
+    if (Number.isFinite(nested) && nested > 0) return nested
+  }
+  return null
+}
+
+export function garminActivityMaxHeartRate(activity: GarminWebhookActivity): number | null {
+  const value = nestedNumber(activity, 'maxHeartRateInBeatsPerMinute')
+  return value != null ? Math.round(value) : null
+}
+
+export function garminActivityAverageSpeed(activity: GarminWebhookActivity): number | null {
+  const value = nestedNumber(activity, 'averageSpeedInMetersPerSecond')
+  return value != null ? Math.round(value * 1000) / 1000 : null
+}
+
+export function garminActivityAverageCadence(activity: GarminWebhookActivity): number | null {
+  const value = nestedNumber(activity, 'averageRunCadenceInStepsPerMinute')
+  return value != null ? Math.round(value * 10) / 10 : null
+}
+
+export function garminActivityVo2Max(activity: GarminWebhookActivity): number | null {
+  const value = nestedNumber(activity, 'vO2Max') ?? nestedNumber(activity, 'vo2Max')
+  return value != null ? Math.round(value * 10) / 10 : null
 }
 
 export function formatDurationFromSeconds(seconds: number | null | undefined): string | null {
@@ -93,6 +167,35 @@ export function normalizeGarminSummaryId(activity: GarminWebhookActivity): strin
   return null
 }
 
+function flattenWebhookActivity(item: Record<string, unknown>): GarminWebhookActivity {
+  const summary =
+    item.summary && typeof item.summary === 'object' ? (item.summary as Record<string, unknown>) : null
+  if (!summary) return item as GarminWebhookActivity
+  return {
+    ...summary,
+    ...item,
+    activityType: (item.activityType ?? summary.activityType) as string | undefined,
+    activityName: (item.activityName ?? summary.activityName) as string | undefined,
+    distanceInMeters: (item.distanceInMeters ?? summary.distanceInMeters) as number | undefined,
+    durationInSeconds: (item.durationInSeconds ?? summary.durationInSeconds) as number | undefined,
+    averagePaceInMinutesPerKilometer: (item.averagePaceInMinutesPerKilometer ??
+      summary.averagePaceInMinutesPerKilometer) as number | undefined,
+    averageHeartRateInBeatsPerMinute: (item.averageHeartRateInBeatsPerMinute ??
+      summary.averageHeartRateInBeatsPerMinute) as number | undefined,
+    maxHeartRateInBeatsPerMinute: (item.maxHeartRateInBeatsPerMinute ??
+      summary.maxHeartRateInBeatsPerMinute) as number | undefined,
+    activeKilocalories: (item.activeKilocalories ?? summary.activeKilocalories) as number | undefined,
+    averageSpeedInMetersPerSecond: (item.averageSpeedInMetersPerSecond ??
+      summary.averageSpeedInMetersPerSecond) as number | undefined,
+    averageRunCadenceInStepsPerMinute: (item.averageRunCadenceInStepsPerMinute ??
+      summary.averageRunCadenceInStepsPerMinute) as number | undefined,
+    vO2Max: (item.vO2Max ?? item.vo2Max ?? summary.vO2Max ?? summary.vo2Max) as number | undefined,
+    startTimeInSeconds: (item.startTimeInSeconds ?? summary.startTimeInSeconds) as number | undefined,
+    summaryId: (item.summaryId ?? summary.summaryId) as string | undefined,
+    userId: (item.userId ?? summary.userId) as string | undefined,
+  }
+}
+
 export function collectWebhookActivities(
   body: Record<string, unknown>,
 ): GarminWebhookActivity[] {
@@ -106,7 +209,7 @@ export function collectWebhookActivities(
     if (!Array.isArray(bucket)) continue
     for (const item of bucket) {
       if (item && typeof item === 'object') {
-        list.push(item as GarminWebhookActivity)
+        list.push(flattenWebhookActivity(item as Record<string, unknown>))
       }
     }
   }

@@ -107,7 +107,7 @@ async function copyText(value: string) {
 
 const optionClass = (selected: boolean) =>
   cn(
-    'flex min-h-8 cursor-pointer items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-[11px] transition-colors whitespace-nowrap sm:px-2 sm:text-xs',
+    'flex min-h-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[11px] transition-colors whitespace-nowrap sm:px-2.5 sm:text-xs',
     selected
       ? 'border-primary/60 bg-primary/15 text-primary shadow-[0_0_16px_-8px] shadow-primary/70'
       : 'border-border/80 bg-black/40 text-foreground/90 hover:border-primary/35',
@@ -135,6 +135,7 @@ export function CarbCalculator({
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [ready, setReady] = useState(false)
   const [recording, setRecording] = useState(false)
+  const [compact, setCompact] = useState(false)
   const savedHeightRef = useRef<number | null>(null)
   const savedTargetRef = useRef<number | null>(null)
   const appliedSyncKeyRef = useRef<number | null>(null)
@@ -176,6 +177,44 @@ export function CarbCalculator({
     setTargetInput(nextTarget != null ? nextTarget.toFixed(1) : '')
     savedTargetRef.current = nextTarget
   }, [ready, syncedWeightKg, syncedTargetWeightKg, weightSyncKey])
+
+  useEffect(() => {
+    const storageId = `onestep-diet-coach-compact:${memberId ?? 'guest'}`
+    try {
+      setCompact(localStorage.getItem(storageId) === '1')
+    } catch {
+      setCompact(false)
+    }
+    if (!memberId) return
+    let cancelled = false
+    void fetch(`/api/nutrition-chat?prefs=1&memberId=${encodeURIComponent(memberId)}`)
+      .then((response) => response.json().catch(() => null))
+      .then((payload: { compactMode?: boolean; saveError?: string | null } | null) => {
+        if (cancelled || !payload || payload.saveError) return
+        setCompact(Boolean(payload.compactMode))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [memberId])
+
+  async function changeCompact(next: boolean) {
+    setCompact(next)
+    try {
+      localStorage.setItem(`onestep-diet-coach-compact:${memberId ?? 'guest'}`, next ? '1' : '0')
+    } catch {
+      // 사생활 모드에서는 기기 저장을 건너뛴다.
+    }
+    if (!memberId) return
+    const response = await fetch('/api/nutrition-chat', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId, compactMode: next }),
+    })
+    const payload = (await response.json().catch(() => null)) as { saveError?: string | null } | null
+    if (payload?.saveError) toast.error(payload.saveError)
+  }
 
   useEffect(() => {
     if (!ready) return
@@ -351,15 +390,25 @@ export function CarbCalculator({
       )}
       aria-label="체중관리"
     >
+      {compact ? null : (
+        <>
       <p className="text-[11px] font-semibold tracking-[0.16em] text-primary">
         ONE STEP TRAINING CENTER
       </p>
       <h2 className="mt-1 text-xl font-semibold tracking-tight text-foreground">체중관리</h2>
+        </>
+      )}
 
+      {compact ? (
+        <p className="text-sm font-semibold text-foreground">
+          {settings.weightKg.toFixed(1)}kg
+          {settings.targetWeightKg != null ? ` → ${settings.targetWeightKg.toFixed(1)}kg` : ''}
+          {` · ${dietModeLabel(settings.dietMode)}`}
+        </p>
+      ) : (
       <div className="mt-3 rounded-xl border border-primary/25 bg-black/30 p-2.5 sm:p-3">
-        <div className="flex flex-col gap-2 lg:flex-row lg:flex-nowrap lg:items-center">
-          <div className="grid grid-cols-3 gap-2 lg:flex lg:shrink-0 lg:items-center">
-            <label className="flex min-w-0 flex-col gap-1 text-[11px] text-muted-foreground lg:w-[8.6rem] lg:flex-row lg:items-center lg:gap-1.5">
+        <div className="flex flex-wrap items-end gap-2">
+            <label className="flex min-w-[6.5rem] flex-1 flex-col gap-1 text-[11px] text-muted-foreground sm:min-w-[8rem] sm:flex-row sm:items-center sm:gap-1.5">
               <span className="shrink-0">키(cm)</span>
               <input
                 id="carb-height"
@@ -382,7 +431,7 @@ export function CarbCalculator({
                 aria-invalid={heightInvalid}
               />
             </label>
-            <label className="flex min-w-0 flex-col gap-1 text-[11px] text-muted-foreground lg:w-[10.4rem] lg:flex-row lg:items-center lg:gap-1.5">
+            <label className="flex min-w-[7.5rem] flex-1 flex-col gap-1 text-[11px] text-muted-foreground sm:min-w-[9.5rem] sm:flex-row sm:items-center sm:gap-1.5">
               <span className="shrink-0">오늘 체중(kg)</span>
               <input
                 aria-label="오늘 체중(kg)"
@@ -408,7 +457,7 @@ export function CarbCalculator({
                 className={compactInputClass}
               />
             </label>
-            <label className="flex min-w-0 flex-col gap-1 text-[11px] text-muted-foreground lg:w-[8.4rem] lg:flex-row lg:items-center lg:gap-1.5">
+            <label className="flex min-w-[6.5rem] flex-1 flex-col gap-1 text-[11px] text-muted-foreground sm:min-w-[8rem] sm:flex-row sm:items-center sm:gap-1.5">
               <span className="shrink-0">목표(kg)</span>
               <input
                 aria-label="목표 체중"
@@ -442,20 +491,21 @@ export function CarbCalculator({
                 className={compactInputClass}
               />
             </label>
-          </div>
 
           {onRecord ? (
             <button
               type="button"
-              className="h-9 shrink-0 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+              className="h-9 shrink-0 whitespace-nowrap rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-60"
               disabled={recordDisabled || recording}
               onClick={() => void handleRecord()}
             >
               {recording ? '저장 중' : '저장/기록'}
             </button>
           ) : null}
+        </div>
 
-          <div className="flex min-w-0 flex-wrap items-center gap-1 lg:gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {CARB_DIET_MODES.map((item) => (
               <button
                 key={item.id}
@@ -467,36 +517,19 @@ export function CarbCalculator({
                 {item.label}
               </button>
             ))}
-            <div className="hidden items-center gap-1.5 lg:flex">
-              {CARB_INTENSITIES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  title={item.label}
-                  className={optionClass(settings.intensity === item.id)}
-                  onClick={() => patch({ intensity: item.id satisfies CarbIntensityId })}
-                >
-                  {intensityShortLabel(item.id)}
-                </button>
-              ))}
-            </div>
-            <label className="lg:hidden">
-              <span className="sr-only">훈련 강도</span>
-              <select
-                aria-label="훈련 강도"
-                value={settings.intensity}
-                onChange={(event) =>
-                  patch({ intensity: event.target.value as CarbIntensityId })
-                }
-                className="h-8 rounded-lg border border-border/80 bg-black/40 px-2 text-[11px] text-foreground outline-none focus-visible:border-primary/70"
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {CARB_INTENSITIES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                title={item.label}
+                className={optionClass(settings.intensity === item.id)}
+                onClick={() => patch({ intensity: item.id satisfies CarbIntensityId })}
               >
-                {CARB_INTENSITIES.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {intensityShortLabel(item.id)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                {intensityShortLabel(item.id)}
+              </button>
+            ))}
           </div>
         </div>
         <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
@@ -506,9 +539,12 @@ export function CarbCalculator({
           {heightInvalid ? ` · 키는 ${CARB_HEIGHT_MIN_CM}–${CARB_HEIGHT_MAX_CM}cm` : ''}
         </p>
       </div>
+      )}
 
       <NutritionCoachChat
         memberId={memberId}
+        compact={compact}
+        onCompactChange={(next) => void changeCompact(next)}
         profile={{
           heightCm: settings.heightCm,
           weightKg: settings.weightKg,
@@ -532,8 +568,9 @@ export function CarbCalculator({
         }}
       />
 
-      {afterCoach}
+      {compact ? null : afterCoach}
 
+      {compact ? null : (
       <div className="mt-4 rounded-xl border border-primary/20 bg-black/20">
         <button
           type="button"
@@ -710,6 +747,7 @@ export function CarbCalculator({
           </div>
         ) : null}
       </div>
+      )}
     </section>
   )
 }

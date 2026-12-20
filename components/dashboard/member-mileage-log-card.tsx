@@ -79,6 +79,8 @@ function slimExtractionJson(
   if (method != null) slim.method = method
   if (missing != null) slim.missing_fields = missing
   if (confidence != null) slim.confidence = confidence
+  if (raw.activity_type != null) slim.activity_type = raw.activity_type
+  if (raw.max_heart_rate != null) slim.max_heart_rate = raw.max_heart_rate
   return Object.keys(slim).length > 0 ? slim : null
 }
 
@@ -243,9 +245,11 @@ function applyExtractionToForm(
       activityTime: resolved.activity_time ?? '',
       sourceApp: resolved.source_app ?? current.sourceApp,
       extractionConfidence: resolved.confidence,
-      extractionRawJson: resolved.raw_json ?? {
+      extractionRawJson: {
+        ...(resolved.raw_json ?? {}),
         method: resolved.extraction_method,
         missing_fields: resolved.missing_fields,
+        activity_type: resolved.activity_type,
       },
     }
   }
@@ -263,9 +267,11 @@ function applyExtractionToForm(
     calories: resolved.calories != null ? String(resolved.calories) : current.calories,
     sourceApp: resolved.source_app ?? current.sourceApp,
     extractionConfidence: resolved.confidence,
-    extractionRawJson: resolved.raw_json ?? {
+    extractionRawJson: {
+      ...(resolved.raw_json ?? {}),
       method: resolved.extraction_method,
       missing_fields: resolved.missing_fields,
+      activity_type: resolved.activity_type,
     },
   }
 }
@@ -610,6 +616,14 @@ export function MemberMileageLogCard({
     duration: form.duration || null,
     pace: form.pace || null,
     heart_rate: form.heartRate ? Number(form.heartRate) : null,
+    max_heart_rate:
+      typeof form.extractionRawJson?.max_heart_rate === 'number'
+        ? form.extractionRawJson.max_heart_rate
+        : null,
+    activity_type:
+      typeof form.extractionRawJson?.activity_type === 'string'
+        ? form.extractionRawJson.activity_type
+        : null,
     calories: form.calories ? Number(form.calories) : null,
     activity_time: form.activityTime || null,
     source_app: form.sourceApp || null,

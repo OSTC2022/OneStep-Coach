@@ -2,10 +2,16 @@ import 'server-only'
 
 import {
   collectWebhookActivities,
+  garminActivityAverageCadence,
+  garminActivityAverageSpeed,
+  garminActivityDistanceMeters,
+  garminActivityMaxHeartRate,
   garminActivityStartUtcIso,
+  garminActivityVo2Max,
   isGarminRunningActivity,
   normalizeGarminSummaryId,
 } from '@/lib/garmin/activity-parse'
+import { storeGarminWellnessFromWebhook } from '@/lib/garmin/wellness'
 import { applyGarminRunToMileage } from '@/lib/garmin/apply-mileage'
 import {
   deleteGarminConnectionByGarminUserId,
@@ -23,11 +29,15 @@ async function upsertGarminActivity(input: {
   activity: GarminWebhookActivity
 }): Promise<{ inserted: boolean }> {
   const db = createServiceRoleClient()
-  const distance = Number(input.activity.distanceInMeters)
+  const distance = garminActivityDistanceMeters(input.activity)
   const pace = Number(input.activity.averagePaceInMinutesPerKilometer)
   const hr = Number(input.activity.averageHeartRateInBeatsPerMinute)
+  const maxHr = garminActivityMaxHeartRate(input.activity)
   const calories = Number(input.activity.activeKilocalories)
   const duration = Number(input.activity.durationInSeconds)
+  const avgSpeed = garminActivityAverageSpeed(input.activity)
+  const avgCadence = garminActivityAverageCadence(input.activity)
+  const vo2max = garminActivityVo2Max(input.activity)
 
   const row = {
     member_id: input.memberId,
@@ -38,12 +48,25 @@ async function upsertGarminActivity(input: {
     activity_name: input.activity.activityName != null ? String(input.activity.activityName) : null,
     start_time_utc: garminActivityStartUtcIso(input.activity),
     duration_seconds: Number.isFinite(duration) ? Math.round(duration) : null,
-    distance_meters: Number.isFinite(distance) ? distance : null,
+    distance_meters: distance != null && distance > 0 ? distance : null,
     avg_pace_min_per_km: Number.isFinite(pace) ? pace : null,
     avg_hr: Number.isFinite(hr) && hr > 0 ? Math.round(hr) : null,
     calories: Number.isFinite(calories) && calories > 0 ? Math.round(calories) : null,
+    raw_payload: {
+      ...(input.activity as unknown as Record<string, unknown>),
+      maxHeartRateInBeatsPerMinute: maxHr,
+      averageSpeedInMetersPerSecond: avgSpeed,
+      averageRunCadenceInStepsPerMinute: avgCadence,
+      vO2Max: vo2max,
+    },
     device_name: input.activity.deviceName != null ? String(input.activity.deviceName) : null,
-    raw_payload: input.activity as unknown as Record<string, unknown>,
+  }
+  const extendedRow = {
+    ...row,
+    max_hr: maxHr,
+    avg_speed_mps: avgSpeed,
+    avg_cadence: avgCadence,
+    vo2max,
   }
 
   const { data: existing } = await db
@@ -52,9 +75,15 @@ async function upsertGarminActivity(input: {
     .eq('summary_id', input.summaryId)
     .maybeSingle()
 
-  const { error } = await db.from('garmin_activities').upsert(row, {
+  let { error } = await db.from('garmin_activities').upsert(extendedRow, {
     onConflict: 'summary_id',
   })
+  if (error && /max_hr|avg_speed_mps|avg_cadence|vo2max/i.test(error.message ?? '')) {
+    const retry = await db.from('garmin_activities').upsert(row, {
+      onConflict: 'summary_id',
+    })
+    error = retry.error
+  }
 
   if (error) {
     if (isMissingGarminTable(error)) {
@@ -86,7 +115,7 @@ async function processActivity(activity: GarminWebhookActivity): Promise<void> {
     activity,
   })
 
-  if (!isGarminRunningActivity(String(activity.activityType ?? ''))) {
+  if (!isGarminRunningActivity(String(activity.activityType ?? ''), String(activity.activityName ?? ''))) {
     return
   }
 
@@ -116,6 +145,12 @@ function normalizePermissions(raw: unknown): string[] {
 }
 
 export async function processGarminWebhookBody(body: GarminWebhookBody): Promise<void> {
+  try {
+    await storeGarminWellnessFromWebhook(body as Record<string, unknown>)
+  } catch (error) {
+    console.error('[garmin] wellness webhook failed', error)
+  }
+
   const activities = collectWebhookActivities(body as Record<string, unknown>)
   for (const activity of activities) {
     try {

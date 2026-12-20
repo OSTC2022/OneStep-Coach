@@ -9,6 +9,7 @@ import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import { OFFLINE_CLASS_ATTENDANCE_NOTE } from '@/lib/running-league/attendance-king'
 import { formatRankingMemberName } from '@/lib/running-league/mask-member-name'
+import { loadUnmatchedGarminMileageLogs } from '@/lib/garmin/mileage-merge'
 import { ensureCenterPortalRankingLeague } from '@/lib/running-league/center-portal-ranking-league'
 import {
   achievementPercent,
@@ -78,13 +79,18 @@ async function loadMileageByMember(
   const db = createServiceRoleClient()
   const league = await ensureCenterPortalRankingLeague().catch(() => null)
   const totals = new Map<string, number>()
+  const existingLogs: Array<{
+    member_id: string
+    notes: string | null
+    image_hash: string | null
+  }> = []
   const pageSize = 1000
   let from = 0
 
   for (;;) {
     let query = db
       .from('running_league_mileage_logs')
-      .select('member_id, distance_km, notes')
+      .select('member_id, distance_km, notes, image_hash')
       .gte('logged_at', startDate)
       .lte('logged_at', endDate)
       .range(from, from + pageSize - 1)
@@ -98,6 +104,11 @@ async function loadMileageByMember(
     }
     const rows = data ?? []
     for (const row of rows) {
+      existingLogs.push({
+        member_id: String(row.member_id),
+        notes: row.notes ? String(row.notes) : null,
+        image_hash: row.image_hash ? String(row.image_hash) : null,
+      })
       if ((row.notes ?? '').trim() === OFFLINE_CLASS_ATTENDANCE_NOTE) continue
       const km = Number(row.distance_km ?? 0)
       if (!Number.isFinite(km) || km <= 0) continue
@@ -106,6 +117,26 @@ async function loadMileageByMember(
     }
     if (rows.length < pageSize) break
     from += pageSize
+  }
+
+  if (league?.id) {
+    const { data: participants } = await db
+      .from('running_league_participants')
+      .select('member_id')
+      .eq('league_id', league.id)
+    const memberIds = [...new Set((participants ?? []).map((row) => String(row.member_id)).filter(Boolean))]
+    const garminLogs = await loadUnmatchedGarminMileageLogs(db, {
+      memberIds,
+      start: startDate,
+      end: endDate,
+      existingLogs,
+      leagueId: league.id,
+    })
+    for (const row of garminLogs) {
+      const km = Number(row.distance_km ?? 0)
+      if (!Number.isFinite(km) || km <= 0) continue
+      totals.set(row.member_id, Math.round(((totals.get(row.member_id) ?? 0) + km) * 100) / 100)
+    }
   }
 
   return totals

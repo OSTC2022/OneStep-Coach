@@ -7,6 +7,7 @@ import { awardMemberBadgesQuietly } from '@/lib/running-badges/evaluate'
 import { findNearbyDuplicateMileage } from '@/lib/mileage/near-duplicate'
 import { resolveShoeIdForNewLog } from '@/lib/member-shoes/assign'
 import { isMissingShoeSchema } from '@/lib/member-shoes/mileage'
+import { loadUnmatchedGarminMileageLogs } from '@/lib/garmin/mileage-merge'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -1293,6 +1294,15 @@ async function fetchMemberRunningLeagueView(memberId: string): Promise<{
       }
     }
     mileageLogs = (mileageRowsResolved ?? []).map((row) => mapMileageLog(row as Record<string, unknown>))
+    const garminMileageLogs = await loadUnmatchedGarminMileageLogs(supabase, {
+      memberIds: [participant.member_id],
+      start,
+      end,
+      existingLogs: mileageLogs,
+      leagueId: league.id,
+      participantIdByMember: new Map([[participant.member_id, participant.id]]),
+    })
+    mileageLogs = [...mileageLogs, ...garminMileageLogs]
     records = (recordRows ?? []).map((row) => mapRecord(row as Record<string, unknown>))
     dailyRecoveries = (recoveryRows ?? []).map((row) =>
       mapDailyRecovery(row as Record<string, unknown>),
@@ -1815,14 +1825,31 @@ async function syncParticipantMileageFromLogs(
   const { start, end } = await getPortalRankingDateRangeForSync()
   const { data, error } = await supabase
     .from('running_league_mileage_logs')
-    .select('distance_km, notes')
+    .select('member_id, distance_km, notes, image_hash, logged_at')
     .eq('participant_id', participantId)
     .gte('logged_at', start)
     .lte('logged_at', end)
 
   if (error) throw new Error(error.message)
 
-  const mileageKm = sumMileageLogsKm(data ?? [])
+  let memberId = String(data?.[0]?.member_id ?? '')
+  if (!memberId) {
+    const { data: participant } = await supabase
+      .from('running_league_participants')
+      .select('member_id')
+      .eq('id', participantId)
+      .maybeSingle()
+    memberId = String(participant?.member_id ?? '')
+  }
+  const garminLogs = memberId
+    ? await loadUnmatchedGarminMileageLogs(supabase, {
+        memberIds: [memberId],
+        start,
+        end,
+        existingLogs: data ?? [],
+      })
+    : []
+  const mileageKm = sumMileageLogsKm([...(data ?? []), ...garminLogs])
   const mileageScore = mileageScoreFromKm(mileageKm)
 
   const { error: updateError } = await supabase
@@ -2037,6 +2064,15 @@ async function fetchMemberRunningLeagueHome(
       console.error('fetchMemberRunningLeagueHome.memberMileageLogs', mileageError)
     } else {
       mileageLogs = (mileageRows ?? []).map((row) => mapMileageLog(row as Record<string, unknown>))
+      const garminMileageLogs = await loadUnmatchedGarminMileageLogs(supabase, {
+        memberIds: [participant.member_id],
+        start,
+        end,
+        existingLogs: mileageLogs,
+        leagueId: league?.id ?? '',
+        participantIdByMember: new Map([[participant.member_id, participant.id]]),
+      })
+      mileageLogs = [...mileageLogs, ...garminMileageLogs]
     }
   } catch (error) {
     console.error('fetchMemberRunningLeagueHome.memberRecords', error)
@@ -2117,8 +2153,10 @@ export async function saveMemberMileageLog(input: {
   duration?: string | null
   pace?: string | null
   heart_rate?: number | null
+  max_heart_rate?: number | null
   calories?: number | null
   activity_time?: string | null
+  activity_type?: string | null
   source_app?: string | null
   screenshot_url?: string | null
   image_hash?: string | null
@@ -2208,13 +2246,19 @@ export async function saveMemberMileageLog(input: {
     duration: input.duration?.trim() || null,
     pace: input.pace?.trim() || null,
     heart_rate: input.heart_rate ?? null,
+    max_heart_rate: input.max_heart_rate ?? null,
     calories: input.calories ?? null,
     activity_time: input.activity_time?.trim() || null,
+    activity_type: input.activity_type?.trim() || null,
     source_app: input.source_app?.trim() || null,
     screenshot_url: input.screenshot_url?.trim() || null,
     image_hash: input.image_hash?.trim() || null,
     extraction_confidence: input.extraction_confidence ?? null,
-    extraction_raw_json: input.extraction_raw_json ?? null,
+    extraction_raw_json: {
+      ...(input.extraction_raw_json ?? {}),
+      ...(input.activity_type ? { activity_type: input.activity_type } : {}),
+      ...(input.max_heart_rate != null ? { max_heart_rate: input.max_heart_rate } : {}),
+    },
     verification_status: input.verification_status ?? (input.source === 'import' ? 'confirmed' : 'manual'),
     updated_at: new Date().toISOString(),
   }
@@ -2223,6 +2267,12 @@ export async function saveMemberMileageLog(input: {
   let { error } = await supabase.from('running_league_mileage_logs').insert(insertPayload)
   if (error && isMissingShoeSchema(error)) {
     delete insertPayload.shoe_id
+    const retry = await supabase.from('running_league_mileage_logs').insert(insertPayload)
+    error = retry.error
+  }
+  if (error && /activity_type|max_heart_rate/i.test(error.message ?? '')) {
+    delete insertPayload.activity_type
+    delete insertPayload.max_heart_rate
     const retry = await supabase.from('running_league_mileage_logs').insert(insertPayload)
     error = retry.error
   }
@@ -2327,12 +2377,15 @@ export async function saveSystemMileageLog(input: {
   duration?: string | null
   pace?: string | null
   heart_rate?: number | null
+  max_heart_rate?: number | null
   calories?: number | null
+  activity_type?: string | null
   source_app?: string | null
   image_hash?: string | null
   external_activity_id?: string | null
   verification_status?: 'pending' | 'confirmed' | 'manual' | 'rejected'
   activity_time?: string | null
+  extraction_raw_json?: Record<string, unknown> | null
 }): Promise<
   | { ok: true; mileageKm: number }
   | { ok: false; error: string; duplicate?: boolean }
@@ -2445,14 +2498,16 @@ export async function saveSystemMileageLog(input: {
     duration: input.duration?.trim() || null,
     pace: input.pace?.trim() || null,
     heart_rate: input.heart_rate ?? null,
+    max_heart_rate: input.max_heart_rate ?? null,
     calories: input.calories ?? null,
     activity_time: input.activity_time?.trim() || null,
+    activity_type: input.activity_type?.trim() || null,
     source_app: input.source_app?.trim() || null,
     screenshot_url: null,
     image_hash: imageHash,
     external_activity_id: externalActivityId,
     extraction_confidence: null,
-    extraction_raw_json: null,
+    extraction_raw_json: input.extraction_raw_json ?? null,
     verification_status: input.verification_status ?? 'confirmed',
     updated_at: new Date().toISOString(),
   }
@@ -2466,6 +2521,12 @@ export async function saveSystemMileageLog(input: {
   }
   if (error && String(error.message ?? '').includes('external_activity_id')) {
     delete insertPayload.external_activity_id
+    const retry = await supabase.from('running_league_mileage_logs').insert(insertPayload)
+    error = retry.error
+  }
+  if (error && /activity_type|max_heart_rate/i.test(error.message ?? '')) {
+    delete insertPayload.activity_type
+    delete insertPayload.max_heart_rate
     const retry = await supabase.from('running_league_mileage_logs').insert(insertPayload)
     error = retry.error
   }
@@ -3110,12 +3171,21 @@ export async function fetchStaffMemberRecords(memberId: string): Promise<
     return { ok: false, error: mileageResult.error.message }
   }
 
+  const storedLogs = (mileageResult.data ?? []).map((row) =>
+    mapMileageLog(row as Record<string, unknown>),
+  )
+  const garminLogs = await loadUnmatchedGarminMileageLogs(supabase, {
+    memberIds: [resolved.memberId],
+    start,
+    end,
+    existingLogs: storedLogs,
+    participantIdByMember: new Map([[resolved.memberId, ensured.participant.id]]),
+  })
+
   return {
     ok: true,
     memberName: memberResult.data?.name?.trim() || '회원',
-    mileageLogs: (mileageResult.data ?? []).map((row) =>
-      mapMileageLog(row as Record<string, unknown>),
-    ),
+    mileageLogs: [...storedLogs, ...garminLogs],
     pbRecords: pbItems,
   }
 }

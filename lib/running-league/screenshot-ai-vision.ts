@@ -15,13 +15,16 @@ heart_rate (integer),
 calories (integer),
 activity_date (YYYY-MM-DD),
 activity_time (HH:mm 24h),
-activity_type (running),
+activity_type (running | treadmill | interval | track | trail | easy | long),
 source_app (app name in English),
+max_heart_rate (integer or null),
 confidence (0 to 1 number).
 
 Rules:
-- Read the main total distance in km, not lap distance.
-- Use Korean or English labels (거리, km, pace, 페이스, bpm, kcal, 시간).
+- Read the main total distance in km, including warmup, work sets, and cooldown. Do not use a single lap or interval split.
+- Treadmill and indoor runs count as running distance.
+- heart_rate is average heart rate. Put peak heart rate in max_heart_rate when shown.
+- Use Korean or English labels (거리, 총 거리, km, pace, 페이스, bpm, kcal, 시간).
 - If unsure, set that field to null instead of guessing.
 - Prefer Samsung Health, Garmin, Strava, Nike Run Club, Apple Fitness, 런데이 layouts.`
 
