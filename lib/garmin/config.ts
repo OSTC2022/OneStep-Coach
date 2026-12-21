@@ -59,9 +59,9 @@ export function defaultGarminReturnPath(): string {
  */
 export function getBoosterSiteUrl(): string {
   const configured = (process.env.BOOSTER_SITE_URL?.trim() ?? '').replace(/\/+$/, '')
-  // 예전 배포 주소(osa-booster.vercel.app)가 남아 있으면 새 크루허브 주소로 돌려보낸다
-  if (!configured || /osa-booster\.vercel\.app/i.test(configured)) {
-    return 'https://crewhub-kr.vercel.app'
+  // 예전 배포 주소(crewhub-kr.vercel.app · osa-booster.vercel.app)가 남아 있으면 공식 크루허브 주소로 돌려보낸다
+  if (!configured || /(crewhub-kr|osa-booster)\.vercel\.app/i.test(configured)) {
+    return 'https://crewhub.co.kr'
   }
   return configured
 }
