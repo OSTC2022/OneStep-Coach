@@ -891,7 +891,7 @@ function ProfileSummaryCard({
           <span className="truncate">{name}</span>
           <FeaturedRunningBadgeMark memberId={memberId} size={20} />
         </p>
-        <p className="line-clamp-2 text-xs leading-snug text-muted-foreground md:text-[13px]">
+        <p className="min-w-0 break-keep text-xs leading-snug text-muted-foreground md:text-[13px]">
           {metaLine}
         </p>
       </CardContent>

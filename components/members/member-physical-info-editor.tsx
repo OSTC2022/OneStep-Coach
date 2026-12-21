@@ -83,10 +83,20 @@ export function MemberPhysicalInfoEditor({
 
   async function handleSave() {
     setIsSaving(true)
-    const result = await updateMemberPhysicalInfo(memberId, {
-      height_cm: formData.height_cm,
-      weight_kg: formData.weight_kg,
-    })
+    let result: Awaited<ReturnType<typeof updateMemberPhysicalInfo>>
+    try {
+      result = await updateMemberPhysicalInfo(memberId, {
+        height_cm: formData.height_cm,
+        weight_kg: formData.weight_kg,
+      })
+    } catch (error) {
+      console.error('updateMemberPhysicalInfo:', error)
+      setIsSaving(false)
+      toast.error('저장 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return
+    }
     setIsSaving(false)
 
     if (result.error) {

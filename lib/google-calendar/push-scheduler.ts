@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { after } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import {
@@ -15,11 +16,31 @@ function normalizeLessonIds(lessonIds: string | string[]): string[] {
   return (Array.isArray(lessonIds) ? lessonIds : [lessonIds]).filter(Boolean)
 }
 
-/** Supabase 저장 직후 Google에 즉시 반영하고, 실패하면 pending/failed로 남겨 재시도한다. */
+/**
+ * Supabase 저장 직후 Google에 반영한다. 응답을 Google API 왕복만큼 붙잡지 않도록
+ * 응답 이후(after)에 실행하고, 실패하면 pending/failed로 남겨 재시도한다.
+ */
 export async function scheduleGoogleLessonPush(lessonIds: string | string[]) {
   const ids = normalizeLessonIds(lessonIds)
   if (!ids.length) return
-  await runGoogleLessonPush(ids)
+
+  const run = async () => {
+    try {
+      await runGoogleLessonPush(ids)
+    } catch (error) {
+      console.error(
+        '[google-calendar] deferred push failed:',
+        error instanceof Error ? error.message : error,
+      )
+    }
+  }
+
+  try {
+    after(run)
+  } catch {
+    // after()를 쓸 수 없는 컨텍스트(스크립트 등)에서는 기존처럼 기다린다.
+    await run()
+  }
 }
 
 /** 반복·예외 수업 저장 직후 app_modified_at 갱신 + Google 즉시 푸시 */
@@ -104,7 +125,23 @@ export async function scheduleGoogleLessonDeletes(
       recurringMasterId: snapshot.recurring_master_id ?? null,
     })),
   )
-  await runGoogleLessonDeletes(snapshots)
+
+  const run = async () => {
+    try {
+      await runGoogleLessonDeletes(snapshots)
+    } catch (error) {
+      console.error(
+        '[google-calendar] deferred delete failed:',
+        error instanceof Error ? error.message : error,
+      )
+    }
+  }
+
+  try {
+    after(run)
+  } catch {
+    await run()
+  }
 }
 
 export async function recordGoogleOccurrenceDeletion(input: {

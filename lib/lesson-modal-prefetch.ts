@@ -8,7 +8,9 @@ import {
 } from '@/lib/actions/sessions'
 
 const CACHE_TTL_MS = 3 * 60 * 1000
-export const LESSON_MODAL_FETCH_TIMEOUT_MS = 4000
+// 콜드 스타트·혼잡 시 4초는 너무 짧아 정상 응답도 '수업권 확인 필요'로 바뀌었다.
+// 모달은 이미 낙관적으로 열리므로 응답 대기 여유를 둔다.
+export const LESSON_MODAL_FETCH_TIMEOUT_MS = 12_000
 
 type CacheEntry<T> = { at: number; data: T }
 

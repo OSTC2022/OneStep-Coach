@@ -99,13 +99,23 @@ export function MemberBasicInfoEditor({
 
   async function handleSave() {
     setIsSaving(true)
-    const result = await updateMemberBasicInfo(memberId, {
-      birth_date: formData.birth_date || undefined,
-      age: formData.age,
-      grade: formData.grade,
-      sport: formData.sport,
-      school: formData.school,
-    })
+    let result: Awaited<ReturnType<typeof updateMemberBasicInfo>>
+    try {
+      result = await updateMemberBasicInfo(memberId, {
+        birth_date: formData.birth_date || undefined,
+        age: formData.age,
+        grade: formData.grade,
+        sport: formData.sport,
+        school: formData.school,
+      })
+    } catch (error) {
+      console.error('updateMemberBasicInfo:', error)
+      setIsSaving(false)
+      toast.error('저장 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return
+    }
     setIsSaving(false)
 
     if (result.error) {

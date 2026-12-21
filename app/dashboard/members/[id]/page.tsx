@@ -77,14 +77,33 @@ export default async function MemberDetailPage({
     lesson_sessions(checked_in_at)
   `
 
-  const lessonQuery = await supabase
-    .from('lessons')
-    .select(lessonSelect)
-    .eq('member_id', id)
-    .or(`lesson_date.lte.${todayKey},session_deducted.eq.true`)
-    .order('lesson_date', { ascending: false })
-    .order('start_time', { ascending: false })
-    .limit(MEMBER_LESSON_FETCH_LIMIT)
+  const lessonFallbackSelect = `id, lesson_date, start_time, end_time, lesson_type, attendance_status, session_deducted, lesson_no, content, special_note, created_at, instructor:instructors(id, name)`
+
+  // 수업 목록·회차 번호·신체 기록을 한 라운드로 병렬 조회 (순차 3라운드 → 1라운드)
+  const [lessonQuery, numberingQuery, bodyRecordsResult] = await Promise.all([
+    supabase
+      .from('lessons')
+      .select(lessonSelect)
+      .eq('member_id', id)
+      .or(`lesson_date.lte.${todayKey},session_deducted.eq.true`)
+      .order('lesson_date', { ascending: false })
+      .order('start_time', { ascending: false })
+      .limit(MEMBER_LESSON_FETCH_LIMIT),
+    supabase
+      .from('lessons')
+      .select(
+        'id, lesson_date, start_time, created_at, lesson_no, session_deducted, attendance_status',
+      )
+      .eq('member_id', id)
+      .order('lesson_date', { ascending: true })
+      .order('start_time', { ascending: true }),
+    getMemberBodyRecords(member.id, {
+      weight_kg: member.weight_kg,
+      height_cm: member.height_cm,
+      registered_at: member.registered_at,
+      body_baseline_recorded_at: member.body_baseline_recorded_at,
+    }),
+  ])
 
   let lessonRows = lessonQuery.data
 
@@ -92,9 +111,7 @@ export default async function MemberDetailPage({
     console.error('Error fetching member lessons:', lessonQuery.error.message)
     const fallback = await supabase
       .from('lessons')
-      .select(
-        `id, lesson_date, start_time, end_time, lesson_type, attendance_status, session_deducted, lesson_no, content, special_note, created_at, instructor:instructors(id, name)`,
-      )
+      .select(lessonFallbackSelect)
       .eq('member_id', id)
       .or(`lesson_date.lte.${todayKey},session_deducted.eq.true`)
       .order('lesson_date', { ascending: false })
@@ -105,27 +122,13 @@ export default async function MemberDetailPage({
     }
   }
 
-  const { data: numberingLessons } = await supabase
-    .from('lessons')
-    .select(
-      'id, lesson_date, start_time, created_at, lesson_no, session_deducted, attendance_status',
-    )
-    .eq('member_id', id)
-    .order('lesson_date', { ascending: true })
-    .order('start_time', { ascending: true })
-
+  const numberingLessons = numberingQuery.data
   const lessons = filterLessonsForRecentRecords(lessonRows ?? [])
   const sessionNumberByLessonId = buildLessonSessionNumberMap(numberingLessons ?? [], {
     packageOnly: true,
   })
 
-  const { records: bodyRecords, tableReady: bodyTableReady } =
-    await getMemberBodyRecords(member.id, {
-      weight_kg: member.weight_kg,
-      height_cm: member.height_cm,
-      registered_at: member.registered_at,
-      body_baseline_recorded_at: member.body_baseline_recorded_at,
-    })
+  const { records: bodyRecords, tableReady: bodyTableReady } = bodyRecordsResult
 
   const instructor = member.primary_instructor
   const instructorAccount = instructor

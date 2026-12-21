@@ -56,28 +56,46 @@ export function MemberEditForm({ member, instructors }: MemberEditFormProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isLoading) return
     setIsLoading(true)
 
-    const result = await updateMember(member.id, {
-      name: formData.name,
-      birth_date: formData.birth_date,
-      age: formData.age,
-      grade: formData.grade,
-      school: formData.school,
-      phone: formData.phone,
-      parent_phone: formData.parent_phone,
-      sport: formData.sport,
-      height_cm: formData.height_cm ? Number(formData.height_cm) : undefined,
-      weight_kg: formData.weight_kg ? Number(formData.weight_kg) : undefined,
-      goal: formData.goal,
-      injury_history: formData.injury_history,
-      memo: formData.memo,
-      primary_instructor_id: normalizePrimaryInstructorId(formData.primary_instructor_id),
-    })
+    const nextHeight = formData.height_cm ? Number(formData.height_cm) : undefined
+    const nextWeight = formData.weight_kg ? Number(formData.weight_kg) : undefined
+    // 바뀐 경우에만 키·몸무게를 보낸다 (안 바뀌면 신체 기록 저장·재계산을 생략해 저장을 빠르게)
+    const heightChanged =
+      nextHeight !== undefined && Number(nextHeight) !== Number(member.height_cm)
+    const weightChanged =
+      nextWeight !== undefined && Number(nextWeight) !== Number(member.weight_kg)
 
-    setIsLoading(false)
+    let result: Awaited<ReturnType<typeof updateMember>>
+    try {
+      result = await updateMember(member.id, {
+        name: formData.name,
+        birth_date: formData.birth_date,
+        age: formData.age,
+        grade: formData.grade,
+        school: formData.school,
+        phone: formData.phone,
+        parent_phone: formData.parent_phone,
+        sport: formData.sport,
+        height_cm: heightChanged ? nextHeight : undefined,
+        weight_kg: weightChanged ? nextWeight : undefined,
+        goal: formData.goal,
+        injury_history: formData.injury_history,
+        memo: formData.memo,
+        primary_instructor_id: normalizePrimaryInstructorId(formData.primary_instructor_id),
+      })
+    } catch (error) {
+      console.error('updateMember:', error)
+      setIsLoading(false)
+      toast.error('저장 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return
+    }
 
     if (result.error) {
+      setIsLoading(false)
       toast.error('저장 실패', { description: result.error })
       return
     }
@@ -89,11 +107,13 @@ export function MemberEditForm({ member, instructors }: MemberEditFormProps) {
     if (formData.is_active !== member.is_active) {
       const statusResult = await toggleMemberStatus(member.id, formData.is_active)
       if (statusResult.error) {
+        setIsLoading(false)
         toast.error('활성 상태 저장 실패', { description: statusResult.error })
         return
       }
     }
 
+    setIsLoading(false)
     toast.success('회원 정보가 저장되었습니다.')
 
     const primaryInstructorId = normalizePrimaryInstructorId(formData.primary_instructor_id)
@@ -110,8 +130,8 @@ export function MemberEditForm({ member, instructors }: MemberEditFormProps) {
       phone: toNullableTrimmed(formData.phone),
       parent_phone: toNullableTrimmed(formData.parent_phone),
       sport: toNullableTrimmed(formData.sport),
-      height_cm: formData.height_cm ? Number(formData.height_cm) : null,
-      weight_kg: formData.weight_kg ? Number(formData.weight_kg) : null,
+      height_cm: nextHeight ?? null,
+      weight_kg: nextWeight ?? null,
       goal: toNullableTrimmed(formData.goal),
       injury_history: toNullableTrimmed(formData.injury_history),
       memo: toNullableTrimmed(formData.memo),
@@ -121,8 +141,8 @@ export function MemberEditForm({ member, instructors }: MemberEditFormProps) {
         : null,
     })
 
+    // 상세 페이지는 force-dynamic이라 replace 이동만으로 서버에서 새로 읽는다.
     router.replace(`/dashboard/members/${member.id}`)
-    router.refresh()
   }
 
   const calculatedBMI = formData.height_cm && formData.weight_kg

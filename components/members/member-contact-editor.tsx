@@ -115,12 +115,22 @@ export function MemberContactEditor({
 
   async function handleSave() {
     setIsSaving(true)
-    const result = await updateMemberContactInfo(memberId, {
-      phone: formData.phone,
-      parent_phone: formData.parent_phone,
-      kakao_id: formData.kakao_id,
-      instagram_id: formData.instagram_id,
-    })
+    let result: Awaited<ReturnType<typeof updateMemberContactInfo>>
+    try {
+      result = await updateMemberContactInfo(memberId, {
+        phone: formData.phone,
+        parent_phone: formData.parent_phone,
+        kakao_id: formData.kakao_id,
+        instagram_id: formData.instagram_id,
+      })
+    } catch (error) {
+      console.error('updateMemberContactInfo:', error)
+      setIsSaving(false)
+      toast.error('저장 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return
+    }
     setIsSaving(false)
 
     if (result.error) {

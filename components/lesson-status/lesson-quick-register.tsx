@@ -83,19 +83,32 @@ function LessonQuickRegisterForm({
     }
 
     setSaving(true)
-    const result = await createLesson({
-      member_id: memberId,
-      lesson_date: lessonDate,
-      start_time: normalizedStart,
-      end_time: normalizedEnd,
-      instructor_id: normalizePrimaryInstructorId(instructorId) || undefined,
-      lesson_type: '개인레슨',
-      attendance_status: 'present',
-    })
+    let result: Awaited<ReturnType<typeof createLesson>>
+    try {
+      result = await createLesson({
+        member_id: memberId,
+        lesson_date: lessonDate,
+        start_time: normalizedStart,
+        end_time: normalizedEnd,
+        instructor_id: normalizePrimaryInstructorId(instructorId) || undefined,
+        lesson_type: '개인레슨',
+        attendance_status: 'present',
+      })
+    } catch (error) {
+      console.error('LessonQuickRegister createLesson:', error)
+      setSaving(false)
+      toast.error('수업 등록 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return
+    }
     setSaving(false)
 
-    if (result.error) {
-      toast.error('수업 등록 실패', { description: result.error })
+    if (result.error || !result.data) {
+      toast.error('수업 등록 실패', {
+        description:
+          result.error ?? '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.',
+      })
       return
     }
 
@@ -103,9 +116,7 @@ function LessonQuickRegisterForm({
       toast.warning('DB 마이그레이션 필요', { description: result.warning })
     }
 
-    if (result.data) {
-      onCreated(result.data)
-    }
+    onCreated(result.data)
 
     toast.success('수업이 등록되었습니다.', {
       description: memberName ? `${memberName} · ${normalizedStart}` : normalizedStart,

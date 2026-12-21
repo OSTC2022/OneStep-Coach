@@ -7,6 +7,7 @@ import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import type { SessionPackage, SessionPackageFormData } from '@/lib/types'
 import {
   SESSION_PACKAGE_DETAIL_SELECT,
@@ -1197,9 +1198,10 @@ export async function updateSessionPackage(
   const actor = await requireRole(['admin'])
   const supabase = await sessionWriteClient()
 
+  // 기존 값은 한 번에 조회 (note 포함)
   const { data: before } = await supabase
     .from('session_packages')
-    .select('member_id, total_sessions, remaining_sessions')
+    .select('member_id, total_sessions, remaining_sessions, note')
     .eq('id', id)
     .maybeSingle()
 
@@ -1211,12 +1213,7 @@ export async function updateSessionPackage(
     payload.expires_at = normalizeOptionalDate(updates.expires_at)
   }
   if ('note' in updates) {
-    const { data: existing } = await supabase
-      .from('session_packages')
-      .select('note')
-      .eq('id', id)
-      .maybeSingle()
-    payload.note = preservePackageExtensionMarkers(existing?.note, updates.note ?? null)
+    payload.note = preservePackageExtensionMarkers(before?.note, updates.note ?? null)
   }
 
   const { data, error } = await supabase
@@ -1231,41 +1228,49 @@ export async function updateSessionPackage(
     return { error: mapSessionPackageError(error.message) }
   }
 
-  if (data?.member_id) {
-    const { error: syncError } = await supabase.rpc('sync_member_remaining_sessions', {
-      p_member_id: data.member_id,
-    })
-    if (syncError) {
-      console.warn('sync_member_remaining_sessions:', syncError.message)
-    }
-  }
+  // 회원 잔여 동기화·이력 기록·캐시 무효화는 응답 뒤로 마룠다 (확인 버튼 응답 지연 방지)
+  const updatedPackage = data as SessionPackage
+  after(async () => {
+    try {
+      if (updatedPackage?.member_id) {
+        const { error: syncError } = await supabase.rpc('sync_member_remaining_sessions', {
+          p_member_id: updatedPackage.member_id,
+        })
+        if (syncError) {
+          console.warn('sync_member_remaining_sessions:', syncError.message)
+        }
 
-  if (
-    before &&
-    data &&
-    (before.remaining_sessions !== data.remaining_sessions ||
-      before.total_sessions !== data.total_sessions)
-  ) {
-    const { error: txError } = await supabase.from('session_transactions').insert({
-      member_id: data.member_id,
-      session_package_id: data.id,
-      delta: data.remaining_sessions - before.remaining_sessions,
-      balance_after: data.remaining_sessions,
-      reason: 'admin_manual_adjust',
-      note: `관리자 수동 수정 · 잔여 ${before.remaining_sessions}→${data.remaining_sessions} · 총 ${before.total_sessions}→${data.total_sessions}`,
-      created_by: actor.id,
-    })
-    if (txError) {
-      console.warn('session_transactions insert:', txError.message)
+        if (
+          before &&
+          (before.remaining_sessions !== updatedPackage.remaining_sessions ||
+            before.total_sessions !== updatedPackage.total_sessions)
+        ) {
+          const { error: txError } = await supabase.from('session_transactions').insert({
+            member_id: updatedPackage.member_id,
+            session_package_id: updatedPackage.id,
+            delta: updatedPackage.remaining_sessions - before.remaining_sessions,
+            balance_after: updatedPackage.remaining_sessions,
+            reason: 'admin_manual_adjust',
+            note: `관리자 수동 수정 · 잔여 ${before.remaining_sessions}→${updatedPackage.remaining_sessions} · 총 ${before.total_sessions}→${updatedPackage.total_sessions}`,
+            created_by: actor.id,
+          })
+          if (txError) {
+            console.warn('session_transactions insert:', txError.message)
+          }
+        }
+      }
+    } catch (postError) {
+      console.warn('updateSessionPackage after:', postError)
     }
-  }
 
-  revalidatePath('/dashboard/members')
-  if (data?.member_id) {
-    revalidatePath(`/dashboard/members/${data.member_id}`)
-  }
-  revalidatePath('/dashboard/sessions')
-  return { data: data as SessionPackage }
+    revalidatePath('/dashboard/members')
+    if (updatedPackage?.member_id) {
+      revalidatePath(`/dashboard/members/${updatedPackage.member_id}`)
+    }
+    revalidatePath('/dashboard/sessions')
+  })
+
+  return { data: updatedPackage }
 }
 
 /** 휴지통으로 이동 (소프트 삭제) */

@@ -7,6 +7,7 @@ import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath, unstable_noStore as noStore } from 'next/cache'
+import { after } from 'next/server'
 import type { Member, MemberFormData } from '@/lib/types'
 import { addMemberBodyRecord } from '@/lib/actions/member-body-records'
 import {
@@ -736,6 +737,19 @@ async function memberWriteClient() {
   return getMemberWriteClient() ?? (await createClient())
 }
 
+/** 응답을 막지 않도록 회원 관련 캐시 무효화는 요청 이후로 미룬다 */
+function revalidateMemberPaths(memberId?: string | null, options?: { edit?: boolean; body?: boolean }) {
+  after(() => {
+    revalidatePath('/dashboard/members')
+    if (memberId) {
+      revalidatePath(`/dashboard/members/${memberId}`)
+      if (options?.edit) revalidatePath(`/dashboard/members/${memberId}/edit`)
+      if (options?.body) revalidatePath(`/dashboard/members/${memberId}/body`)
+    }
+    revalidatePath('/dashboard/my')
+  })
+}
+
 export async function createMember(formData: MemberFormData): Promise<{ data?: Member; error?: string }> {
   await requireRole(['admin'])
   const supabase = await memberWriteClient()
@@ -897,10 +911,7 @@ export async function updateMember(id: string, formData: Partial<MemberFormData>
     })
   }
 
-  revalidatePath('/dashboard/members')
-  revalidatePath(`/dashboard/members/${id}`)
-  revalidatePath(`/dashboard/members/${id}/edit`)
-  revalidatePath('/dashboard/my')
+  revalidateMemberPaths(id, { edit: true })
   return {
     data: withMemberRowDefaults(data as Record<string, unknown>) as Member,
     warning,
@@ -985,10 +996,7 @@ export async function updateMemberBasicInfo(
     return { error: mapMemberError(error.message) }
   }
 
-  revalidatePath('/dashboard/members')
-  revalidatePath(`/dashboard/members/${memberId}`)
-  revalidatePath(`/dashboard/members/${memberId}/edit`)
-  revalidatePath('/dashboard/my')
+  revalidateMemberPaths(memberId, { edit: true })
   return { data: withMemberRowDefaults(data as Record<string, unknown>) as Member, warning }
 }
 
@@ -1049,9 +1057,7 @@ export async function updateMemberContactInfo(
     return { error: mapMemberError(error.message) }
   }
 
-  revalidatePath('/dashboard/members')
-  revalidatePath(`/dashboard/members/${memberId}`)
-  revalidatePath('/dashboard/my')
+  revalidateMemberPaths(memberId)
   return { data: withMemberRowDefaults(data as Record<string, unknown>) as Member, warning }
 }
 
@@ -1095,10 +1101,7 @@ export async function updateMemberPhysicalInfo(
     return { error: mapMemberError(error.message) }
   }
 
-  revalidatePath('/dashboard/members')
-  revalidatePath(`/dashboard/members/${memberId}`)
-  revalidatePath(`/dashboard/members/${memberId}/body`)
-  revalidatePath('/dashboard/my')
+  revalidateMemberPaths(memberId, { body: true })
   return { data: withMemberRowDefaults(data as Record<string, unknown>) as Member }
 }
 

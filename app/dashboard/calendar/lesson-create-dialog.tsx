@@ -718,15 +718,21 @@ export function LessonCreateDialog({
 
     let cancelled = false
     const cached = peekMemberSessionPackages(linkedMemberId)
-    const hasCachedForMember =
-      packagesMemberIdRef.current === linkedMemberId || Boolean(cached)
+    const sameMember = packagesMemberIdRef.current === linkedMemberId
 
     if (cached) {
       packagesMemberIdRef.current = linkedMemberId
       setMemberPackages(cached)
       setPackagesLoading(false)
       setPackagesError(false)
-    } else if (!hasCachedForMember) {
+    } else {
+      // 다른 회원의 수업권 목록이 남아 다른 회원 수업권이 연결되는 일을 막는다.
+      if (!sameMember) {
+        setMemberPackages([])
+        setSessionPackageId((current) =>
+          current && selectablePackages.some((pkg) => pkg.id === current) ? current : '',
+        )
+      }
       setPackagesLoading(true)
       setPackagesError(false)
     }
@@ -919,9 +925,15 @@ export function LessonCreateDialog({
         },
       )
 
-      if (result.error) {
+      if (
+        result.error ||
+        (!result.data?.length && !(result.createdCount ?? 0) && !(result.linkedCount ?? 0))
+      ) {
         setIsLoading(false)
-        toast.error('반복 수업 등록 실패', { description: result.error })
+        toast.error('반복 수업 등록 실패', {
+          description:
+            result.error ?? '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.',
+        })
         return
       }
 
@@ -955,13 +967,16 @@ export function LessonCreateDialog({
         !identityPayload.member_id && Boolean(identityPayload.title),
     })
 
-    if (result.error) {
+    if (result.error || !result.data) {
       setIsLoading(false)
-      toast.error('수업 등록 실패', { description: result.error })
+      toast.error('수업 등록 실패', {
+        description:
+          result.error ?? '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.',
+      })
       return
     }
 
-    if (result.data) onSaved(result.data)
+    onSaved(result.data)
     showSaveWarning(result.warning)
 
     setIsLoading(false)
@@ -1134,6 +1149,18 @@ export function LessonCreateDialog({
         return
       }
 
+      if (
+        result.error ||
+        (!result.data?.length && (result.deletedIds?.length ?? 0) === 0)
+      ) {
+        setIsLoading(false)
+        toast.error('반복 해제 실패', {
+          description:
+            result.error ?? '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.',
+        })
+        return
+      }
+
       const saved = result.data ?? []
       const savedIds = new Set(saved.map((item) => item.id))
       saved.forEach((item) => onSaved(item))
@@ -1169,9 +1196,15 @@ export function LessonCreateDialog({
           : resolveRecurrenceEndDate(date, recurrencePattern, recurrenceEndDate),
       )
 
-      if (result.error) {
+      if (
+        result.error ||
+        (!result.data?.length && (result.deletedIds?.length ?? 0) === 0)
+      ) {
         setIsLoading(false)
-        toast.error('반복 일정 등록 실패', { description: result.error })
+        toast.error('반복 일정 등록 실패', {
+          description:
+            result.error ?? '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.',
+        })
         return
       }
 
@@ -1196,13 +1229,16 @@ export function LessonCreateDialog({
         recurrence_group_id: null,
       })
 
-      if (result.error) {
+      if (result.error || !result.data) {
         setIsLoading(false)
-        toast.error('수업 수정 실패', { description: result.error })
+        toast.error('수업 수정 실패', {
+          description:
+            result.error ?? '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.',
+        })
         return
       }
 
-      if (result.data) onSaved(result.data)
+      onSaved(result.data)
       showSaveWarning(result.warning)
       setIsLoading(false)
       toast.success('수업이 수정되었습니다.')
@@ -1293,6 +1329,19 @@ export function LessonCreateDialog({
   }
 
   async function handleSubmit(e: React.FormEvent) {
+    try {
+      await runHandleSubmit(e)
+    } catch (error) {
+      console.error('LessonCreateDialog submit:', error)
+      submittingRef.current = false
+      setIsLoading(false)
+      toast.error('저장 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+    }
+  }
+
+  async function runHandleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (submittingRef.current || isLoading) return
     const trimmedCalendar = calendarDisplayText.trim()
@@ -1409,13 +1458,16 @@ export function LessonCreateDialog({
 
       const primaryResult = await updateLesson(target.id, updates)
 
-      if (primaryResult.error) {
+      if (primaryResult.error || !primaryResult.data) {
         setIsLoading(false)
-        toast.error('수업 수정 실패', { description: primaryResult.error })
+        toast.error('수업 수정 실패', {
+          description:
+            primaryResult.error ?? '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.',
+        })
         return
       }
 
-      if (primaryResult.data) onSaved(primaryResult.data)
+      onSaved(primaryResult.data)
       showSaveWarning(primaryResult.warning)
 
       setIsLoading(false)

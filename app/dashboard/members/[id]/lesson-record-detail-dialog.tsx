@@ -171,11 +171,21 @@ export function LessonRecordDetailDialog({
   async function handleSave() {
     if (!lesson) return
     setIsSaving(true)
-    const result = await updateLessonRecord(lesson.id, {
-      instructor_id: instructorId,
-      lesson_type: lessonType,
-      session_package_id: sessionPackageId || null,
-    })
+    let result: Awaited<ReturnType<typeof updateLessonRecord>>
+    try {
+      result = await updateLessonRecord(lesson.id, {
+        instructor_id: instructorId,
+        lesson_type: lessonType,
+        session_package_id: sessionPackageId || null,
+      })
+    } catch (error) {
+      console.error('updateLessonRecord:', error)
+      setIsSaving(false)
+      toast.error('수업 기록 수정 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return
+    }
     setIsSaving(false)
 
     if (result.error) {

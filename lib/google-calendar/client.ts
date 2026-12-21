@@ -193,11 +193,11 @@ export async function listGoogleCalendarEvents(
       params.set('pageToken', query.pageToken)
     }
   } else {
+    // 전체 동기화는 nextSyncToken을 받기 위해 orderBy / singleEvents를 쓰지 않는다.
+    // (Google Calendar API는 orderBy·singleEvents가 있으면 nextSyncToken을 돌려주지 않아
+    //  매번 전체 동기화가 반복된다. 증분 동기화 파라미터와도 일치시킨다.)
     params.set('timeMin', query.timeMin)
     params.set('timeMax', query.timeMax)
-    params.set('singleEvents', 'true')
-    params.set('orderBy', 'startTime')
-    params.set('sortOrder', 'ascending')
     params.set('showDeleted', 'true')
     if (query.pageToken) {
       params.set('pageToken', query.pageToken)

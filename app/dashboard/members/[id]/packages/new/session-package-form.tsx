@@ -401,20 +401,30 @@ export function SessionPackageForm({ member, sessionPackage }: SessionPackageFor
       note: formData.note || undefined,
     }
 
-    const result = isEditing && sessionPackage
-      ? await updateSessionPackage(sessionPackage.id, {
-          ...payload,
-          remaining_sessions: showSessionCounts
-            ? formData.remaining_sessions
-            : isMonthlyPlanMode
-              ? 0
-              : formData.remaining_sessions,
-          is_active: formData.is_active,
-        })
-      : await createSessionPackage({
-          member_id: member.id,
-          ...payload,
-        })
+    let result: Awaited<ReturnType<typeof updateSessionPackage>> | Awaited<ReturnType<typeof createSessionPackage>>
+    try {
+      result = isEditing && sessionPackage
+        ? await updateSessionPackage(sessionPackage.id, {
+            ...payload,
+            remaining_sessions: showSessionCounts
+              ? formData.remaining_sessions
+              : isMonthlyPlanMode
+                ? 0
+                : formData.remaining_sessions,
+            is_active: formData.is_active,
+          })
+        : await createSessionPackage({
+            member_id: member.id,
+            ...payload,
+          })
+    } catch (error) {
+      console.error('SessionPackageForm submit:', error)
+      setIsLoading(false)
+      toast.error(isEditing ? '수업권 수정 실패' : '수업권 저장 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return
+    }
 
     setIsLoading(false)
 

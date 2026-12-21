@@ -1298,7 +1298,7 @@ export function LessonCalendar({
     return () => registerLessonSaved(null)
   }, [registerLessonSaved])
 
-  async function handleMemoSubmit(payload: MemoQuickAddPayload) {
+  async function handleMemoSubmit(payload: MemoQuickAddPayload): Promise<{ error?: string }> {
     const codedInstructor = resolveInstructorByQuickCode(
       instructors,
       payload.instructorCode,
@@ -1360,7 +1360,32 @@ export function LessonCalendar({
       return next
     })
     setSearchPoolLessons((prev) => [...prev, optimistic])
-    toast.success('일정이 추가되었습니다.')
+
+    const rollbackOptimistic = () => {
+      setLessons((prev) => {
+        if (!prev.some((lesson) => lesson.id === tempId)) return prev
+        const next = prev.filter((lesson) => lesson.id !== tempId)
+        lessonsRef.current = next
+        const { cacheKey } = resolveRangeKey(currentDate, view, 'all')
+        setCachedLessons(cacheKey, next)
+        return next
+      })
+      setSearchPoolLessons((prev) =>
+        prev.filter((lesson) => lesson.id !== tempId),
+      )
+      setEditingLesson((prev) => {
+        if (prev?.id !== tempId) return prev
+        setEditOpen(false)
+        setEditAnchor(null)
+        return null
+      })
+    }
+
+    // 성공 멘트는 서버 저장(DB INSERT + 응답 행 확인)이 끝난 뒤에만 띄운다.
+    let settleResult: (value: { error?: string }) => void = () => {}
+    const resultPromise = new Promise<{ error?: string }>((resolve) => {
+      settleResult = resolve
+    })
 
     const createPromise = createLesson({
       lesson_date: payload.date,
@@ -1373,28 +1398,15 @@ export function LessonCalendar({
       preserve_title_identity: !payload.memberId && Boolean(payload.title),
     })
       .then((result) => {
-        if (result.error) {
-          setLessons((prev) => {
-            const next = prev.filter((lesson) => lesson.id !== tempId)
-            lessonsRef.current = next
-            const { cacheKey } = resolveRangeKey(currentDate, view, 'all')
-            setCachedLessons(cacheKey, next)
-            return next
+        if (result.error || !result.data) {
+          rollbackOptimistic()
+          settleResult({
+            error:
+              result.error ??
+              '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.',
           })
-          setSearchPoolLessons((prev) =>
-            prev.filter((lesson) => lesson.id !== tempId),
-          )
-          setEditingLesson((prev) => {
-            if (prev?.id !== tempId) return prev
-            setEditOpen(false)
-            setEditAnchor(null)
-            return null
-          })
-          toast.error('일정 추가 실패', { description: result.error })
           return null
         }
-
-        if (!result.data) return null
 
         const enriched = enrichLessonWithInstructorCatalog(
           result.data,
@@ -1424,23 +1436,15 @@ export function LessonCalendar({
         if (result.warning) {
           toast.warning('DB 마이그레이션 필요', { description: result.warning })
         }
-
+        toast.success('일정이 추가되었습니다.')
+        settleResult({})
         return enriched
       })
       .catch((error) => {
         console.error('handleMemoSubmit createLesson:', error)
-        setLessons((prev) => {
-          const next = prev.filter((lesson) => lesson.id !== tempId)
-          lessonsRef.current = next
-          const { cacheKey } = resolveRangeKey(currentDate, view, 'all')
-          setCachedLessons(cacheKey, next)
-          return next
-        })
-        setSearchPoolLessons((prev) =>
-          prev.filter((lesson) => lesson.id !== tempId),
-        )
-        toast.error('일정 추가 실패', {
-          description: '서버 요청 중 오류가 발생했습니다.',
+        rollbackOptimistic()
+        settleResult({
+          error: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
         })
         return null
       })
@@ -1449,7 +1453,7 @@ export function LessonCalendar({
       })
 
     pendingOptimisticCreatesRef.current.set(tempId, createPromise)
-    return {}
+    return resultPromise
   }
 
   async function handleLessonMove(
@@ -1628,15 +1632,21 @@ export function LessonCalendar({
       ),
     )
 
-    const result = await updateLesson(persisted.id, {
-      member_id: memberId,
-      title,
-      start_time: startTime,
-      end_time: endTime,
-      ...(codedInstructor ? { instructor_id: codedInstructor.id } : {}),
-    })
+    let result: Awaited<ReturnType<typeof updateLesson>>
+    try {
+      result = await updateLesson(persisted.id, {
+        member_id: memberId,
+        title,
+        start_time: startTime,
+        end_time: endTime,
+        ...(codedInstructor ? { instructor_id: codedInstructor.id } : {}),
+      })
+    } catch (error) {
+      console.error('handleLessonLineUpdate:', error)
+      result = { error: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.' }
+    }
 
-    if (result.error) {
+    if (result.error || !result.data) {
       setLessons((prev) => {
         const next = prev.map((item) =>
           item.id === persisted.id ? persisted : item,
@@ -1649,11 +1659,14 @@ export function LessonCalendar({
       setSearchPoolLessons((prev) =>
         prev.map((item) => (item.id === persisted.id ? persisted : item)),
       )
-      toast.error('일정 저장 실패', { description: result.error })
+      toast.error('일정 저장 실패', {
+        description:
+          result.error ?? '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.',
+      })
       return
     }
 
-    if (result.data) handleLessonSaved(result.data)
+    handleLessonSaved(result.data)
     if (result.warning) {
       toast.warning('DB 마이그레이션 필요', { description: result.warning })
     }

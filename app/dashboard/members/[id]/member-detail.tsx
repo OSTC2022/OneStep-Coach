@@ -124,6 +124,29 @@ function formatPackageDate(value: string | null | undefined) {
   return value.split('T')[0]
 }
 
+/** 수업권 이력 시각 — Asia/Seoul 기준 YYYY.MM.DD HH:mm */
+function formatTransactionDateTime(value: string | null | undefined): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Seoul',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date)
+    const get = (type: string) =>
+      parts.find((part) => part.type === type)?.value ?? ''
+    return `${get('year')}.${get('month')}.${get('day')} ${get('hour')}:${get('minute')}`
+  } catch {
+    return ''
+  }
+}
+
 export function MemberDetail({
   member,
   sessionPackages: initialPackages,
@@ -777,12 +800,19 @@ export function MemberDetail({
                     key={tx.id}
                     className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs"
                   >
-                    <span className="text-foreground">
+                    <span className="min-w-0 text-foreground">
                       {formatSessionTransactionReason(tx.reason)}
                       {tx.note ? ` · ${tx.note}` : ''}
                     </span>
-                    <span className="tabular-nums text-muted-foreground">
-                      {tx.delta > 0 ? `+${tx.delta}` : tx.delta}회 · 잔여 {tx.balance_after}회
+                    <span className="flex shrink-0 items-baseline gap-2 tabular-nums text-muted-foreground">
+                      {formatTransactionDateTime(tx.created_at) ? (
+                        <span className="text-[11px] text-muted-foreground/80">
+                          {formatTransactionDateTime(tx.created_at)}
+                        </span>
+                      ) : null}
+                      <span>
+                        {tx.delta > 0 ? `+${tx.delta}` : tx.delta}회 · 잔여 {tx.balance_after}회
+                      </span>
                     </span>
                   </li>
                 ))}
