@@ -399,6 +399,61 @@ export async function upsertCrewGarminConnection(input: {
   return { ok: true }
 }
 
+/** 크루원 id(crew_members.id)로 크루허브 가민 연결 조회 — 과거 기록 백필(수동 동기화)용 */
+export async function getCrewGarminConnectionByMemberId(
+  memberId: string,
+): Promise<CrewGarminConnectionRow | null> {
+  const id = String(memberId ?? '').trim()
+  if (!id) return null
+  try {
+    const db = createServiceRoleClient()
+    const { data, error } = await db
+      .from('crew_garmin_connections')
+      .select('*')
+      .eq('member_id', id)
+      .maybeSingle()
+    if (error) {
+      if (isMissingCrewTable(error)) return null
+      console.error('[garmin] getCrewGarminConnectionByMemberId', error)
+      return null
+    }
+    return (data as CrewGarminConnectionRow | null) ?? null
+  } catch (error) {
+    console.error('[garmin] getCrewGarminConnectionByMemberId failed', error)
+    return null
+  }
+}
+
+/** 크루허브 가민 연결 토큰 갱신 저장 (백필 요청 전 access_token 만료 시) */
+export async function updateCrewGarminConnectionTokens(
+  memberId: string,
+  input: {
+    accessToken: string
+    refreshToken: string
+    tokenExpiresAt: string
+    refreshTokenExpiresAt: string | null
+  },
+): Promise<void> {
+  try {
+    const db = createServiceRoleClient()
+    const { error } = await db
+      .from('crew_garmin_connections')
+      .update({
+        access_token: input.accessToken,
+        refresh_token: input.refreshToken,
+        token_expires_at: input.tokenExpiresAt,
+        refresh_token_expires_at: input.refreshTokenExpiresAt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('member_id', memberId)
+    if (error && !isMissingCrewTable(error)) {
+      console.error('[garmin] updateCrewGarminConnectionTokens', error)
+    }
+  } catch (error) {
+    console.error('[garmin] updateCrewGarminConnectionTokens failed', error)
+  }
+}
+
 async function getCrewGarminConnectionByGarminUserId(
   garminUserId: string,
 ): Promise<CrewGarminConnectionRow | null> {

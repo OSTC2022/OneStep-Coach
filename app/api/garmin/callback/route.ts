@@ -15,6 +15,7 @@ import {
   getCrewMemberById,
   upsertCrewGarminConnection,
 } from '@/lib/garmin/booster-bridge'
+import { runGarminBackfill } from '@/lib/garmin/backfill'
 
 export const dynamic = 'force-dynamic'
 
@@ -102,7 +103,21 @@ async function handleBoosterCallback(input: {
       return redirectToBooster(`garmin=error&reason=${encodeURIComponent(saved.error)}`)
     }
 
-    return redirectToBooster('garmin=connected')
+    // 가민 연동 직후 최근 90일 과거 활동 백필을 자동 요청 (실패해도 연결 자체는 유지)
+    let bf = 'error'
+    try {
+      const backfill = await runGarminBackfill({
+        accessToken: token.access_token,
+        scope: 'crewhub',
+        memberId: crewMember.id,
+        garminUserId,
+      })
+      bf = backfill.status
+    } catch (err) {
+      console.error('[garmin] booster backfill after connect failed', err)
+    }
+
+    return redirectToBooster(`garmin=connected&bf=${encodeURIComponent(bf)}`)
   } catch (err) {
     console.error('[garmin] booster callback', err)
     const reason = err instanceof Error ? err.message.slice(0, 80) : 'token_exchange_failed'
@@ -176,7 +191,21 @@ export async function GET(request: NextRequest) {
 
     await awardMemberBadgesQuietly(memberId)
 
-    return redirectWithGarmin(request, returnPath, 'garmin=connected')
+    // 가민 연동 직후 최근 90일 과거 활동 백필을 자동 요청 (실패해도 연결 자체는 유지)
+    let bf = ''
+    try {
+      const backfill = await runGarminBackfill({
+        accessToken: token.access_token,
+        scope: 'onestep',
+        memberId,
+        garminUserId,
+      })
+      bf = `&bf=${encodeURIComponent(backfill.status)}`
+    } catch (err) {
+      console.error('[garmin] backfill after connect failed', err)
+    }
+
+    return redirectWithGarmin(request, returnPath, `garmin=connected${bf}`)
   } catch (err) {
     console.error('[garmin] callback', err)
     const reason =
