@@ -71,6 +71,15 @@
   height: 0;
 }
 
+@media (min-width: 640px) {
+  .gear-chip-track {
+    flex-wrap: wrap;
+    overflow: visible;
+    margin-right: 0;
+    padding-right: 0;
+  }
+}
+
 .gear-chip {
   display: inline-flex;
   flex: 0 0 auto;
