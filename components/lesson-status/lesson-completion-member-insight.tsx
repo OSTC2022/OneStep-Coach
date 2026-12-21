@@ -30,6 +30,7 @@ import {
   weightDeltaTextClass,
 } from '@/lib/member-weight-delta'
 import { formatBodyMetric } from '@/lib/member-utils'
+import { formatMonthlyPlanRemainingPeriod } from '@/lib/session-package-utils'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
@@ -109,7 +110,14 @@ function chartLabel(date: string) {
   }
 }
 
-function formatRemainingPreview(remaining: number | null): string {
+function formatRemainingPreview(
+  remaining: number | null,
+  unlimited = false,
+  expiresAt: string | null = null,
+): string {
+  if (unlimited) {
+    return `월정액 수업권 · ${formatMonthlyPlanRemainingPeriod(expiresAt)}`
+  }
   if (remaining == null || !Number.isFinite(remaining)) {
     return '수업권 확인 필요'
   }
@@ -153,6 +161,12 @@ export const LessonCompletionMemberInsight = forwardRef<
       seededInitial.remainingSessions ??
       remainingSessions,
   )
+  const [remainingUnlimited, setRemainingUnlimited] = useState(
+    Boolean(cachedInsight?.remainingUnlimited),
+  )
+  const [remainingExpiresAt, setRemainingExpiresAt] = useState<string | null>(
+    cachedInsight?.remainingExpiresAt ?? null,
+  )
   const [weightDraft, setWeightDraft] = useState(
     metricDraft(cachedInsight?.todayWeightKg ?? seededInitial.todayWeightKg),
   )
@@ -180,6 +194,8 @@ export const LessonCompletionMemberInsight = forwardRef<
   function applyInsight(data: LessonCompletionMemberInsightResult, fillEmptyDrafts: boolean) {
     setRecords(data.records)
     setBaselineHeightCm(data.baselineHeightCm)
+    setRemainingUnlimited(Boolean(data.remainingUnlimited))
+    setRemainingExpiresAt(data.remainingExpiresAt ?? null)
     if (data.remainingSessions != null && Number.isFinite(data.remainingSessions)) {
       setResolvedRemaining(data.remainingSessions)
     }
@@ -395,7 +411,11 @@ export const LessonCompletionMemberInsight = forwardRef<
     >
       <div className="flex shrink-0 items-center gap-2 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1.5">
         <p className="min-w-0 flex-1 truncate text-base font-semibold tabular-nums leading-none text-foreground sm:text-lg">
-          {formatRemainingPreview(resolvedRemaining)}
+          {formatRemainingPreview(
+            resolvedRemaining,
+            remainingUnlimited,
+            remainingExpiresAt,
+          )}
         </p>
         {headerTrailing ? (
           <div className="flex shrink-0 items-center">{headerTrailing}</div>

@@ -3,11 +3,16 @@ export type LessonCompletionRemainingInput = {
   session_package_remaining?: number
   session_overage?: number
   no_session_package?: boolean
+  monthly_unlimited?: boolean
 }
 
 export function formatLessonCompletionRemainingLabel(
   data: LessonCompletionRemainingInput,
 ): string | null {
+  if (data.monthly_unlimited) {
+    return '월정액 수업권 · 횟수 무제한'
+  }
+
   const memberRemaining = data.member_remaining_sessions
 
   if (

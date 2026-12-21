@@ -35,6 +35,7 @@ import { calculateMemberBmi, roundBodyMetric } from '@/lib/member-utils'
 import { getKstDateKey } from '@/lib/member-backup/kst-date'
 import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
+import { isMonthlyPlanPackage } from '@/lib/session-package-utils'
 
 export type MemberBodyRecord = {
   id: string
@@ -900,6 +901,9 @@ export type LessonCompletionMemberInsightResult = {
     maxSpeedKmh: number | null
   }>
   remainingSessions: number | null
+  /** 월정액 등 횟수 무제한 수업권 보유 여부 */
+  remainingUnlimited?: boolean
+  remainingExpiresAt?: string | null
   todayWeightKg: number | null
   todayHeightCm: number | null
   todayMaxSpeedKmh: number | null
@@ -994,7 +998,7 @@ export async function getLessonCompletionMemberInsight(
       .maybeSingle(),
     supabase
       .from('session_packages')
-      .select('remaining_sessions')
+      .select('remaining_sessions, note, expires_at')
       .eq('member_id', memberId)
       .eq('is_active', true)
       .is('deleted_at', null),
@@ -1021,27 +1025,41 @@ export async function getLessonCompletionMemberInsight(
   const latest = chartRecords[chartRecords.length - 1] ?? null
 
   let remainingSessions: number | null = null
+  let remainingUnlimited = false
+  let remainingExpiresAt: string | null = null
 
-  const resolvePackageSum = (
-    rows: Array<{ remaining_sessions: number | null }> | null | undefined,
-  ) => {
-    if (!rows || rows.length === 0) return null
-    return rows.reduce(
-      (sum, pkg) => sum + (Number(pkg.remaining_sessions) || 0),
-      0,
-    )
+  type InsightPackageRow = {
+    remaining_sessions: number | null
+    note?: string | null
+    expires_at?: string | null
   }
 
-  if (!packagesResult.error) {
-    remainingSessions = resolvePackageSum(packagesResult.data)
-  } else {
+  const applyPackages = (rows: InsightPackageRow[] | null | undefined) => {
+    if (!rows || rows.length === 0) return false
+    const monthly = rows.filter((pkg) => isMonthlyPlanPackage(pkg.note))
+    remainingUnlimited = monthly.length > 0
+    remainingExpiresAt =
+      monthly
+        .map((pkg) => pkg.expires_at ?? null)
+        .filter((value): value is string => Boolean(value))
+        .sort()[0] ?? null
+    // 월정액(무제한)이어도 일반 횟수권 잔여는 함께 계산해 둔다.
+    remainingSessions = rows.reduce(
+      (sum, pkg) =>
+        sum + (isMonthlyPlanPackage(pkg.note) ? 0 : Number(pkg.remaining_sessions) || 0),
+      0,
+    )
+    return true
+  }
+
+  if (packagesResult.error) {
     const retry = await supabase
       .from('session_packages')
-      .select('remaining_sessions')
+      .select('remaining_sessions, note, expires_at')
       .eq('member_id', memberId)
       .eq('is_active', true)
     if (!retry.error) {
-      remainingSessions = resolvePackageSum(retry.data)
+      applyPackages(retry.data as InsightPackageRow[] | null)
     } else {
       console.error(
         'getLessonCompletionMemberInsight session_packages:',
@@ -1049,6 +1067,8 @@ export async function getLessonCompletionMemberInsight(
         retry.error.message,
       )
     }
+  } else {
+    applyPackages(packagesResult.data as InsightPackageRow[] | null)
   }
 
   if (remainingSessions == null && memberResult.data?.remaining_sessions != null) {
@@ -1058,6 +1078,8 @@ export async function getLessonCompletionMemberInsight(
   return {
     records: chartRecords,
     remainingSessions,
+    remainingUnlimited,
+    remainingExpiresAt,
     todayWeightKg: today?.weightKg ?? null,
     todayHeightCm: today?.heightCm ?? latest?.heightCm ?? null,
     todayMaxSpeedKmh: today?.maxSpeedKmh ?? null,

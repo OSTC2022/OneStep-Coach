@@ -595,6 +595,7 @@ async function tryDeductLessonSessionOnce(
   memberRemaining?: number
   sessionOverage?: number
   noSessionPackage?: boolean
+  monthlyUnlimited?: boolean
   sessionPackageId?: string
   error?: string
 }> {
@@ -692,6 +693,7 @@ async function tryDeductLessonSessionOnce(
       deducted: true,
       newRemaining: chargePkg.remaining_sessions,
       memberRemaining: member?.remaining_sessions ?? undefined,
+      monthlyUnlimited: true,
       sessionPackageId,
     }
   }
@@ -773,6 +775,7 @@ export async function completeLessonWithSignature(
     session_package_remaining?: number
     session_overage?: number
     no_session_package?: boolean
+    monthly_unlimited?: boolean
     /** 서명·종료는 저장됐지만 수업권 차감만 실패한 경우 안내 */
     deduction_warning?: string
   }
@@ -917,6 +920,7 @@ export async function completeLessonWithSignature(
   let sessionOverage: number | undefined
   let noSessionPackage = false
   let sessionDeducted = lesson.session_deducted
+  let monthlyUnlimited = false
   let deductionWarning: string | undefined
 
   if (!lesson.session_deducted) {
@@ -945,6 +949,7 @@ export async function completeLessonWithSignature(
         sessionPackageRemaining = deduct.newRemaining
         sessionOverage = deduct.sessionOverage
         sessionDeducted = true
+        monthlyUnlimited = Boolean(deduct.monthlyUnlimited)
         if (deduct.sessionPackageId) {
           sessionPackageId = deduct.sessionPackageId
         }
@@ -1023,6 +1028,7 @@ export async function completeLessonWithSignature(
       session_package_remaining: sessionPackageRemaining,
       session_overage: sessionOverage,
       no_session_package: noSessionPackage || undefined,
+      monthly_unlimited: monthlyUnlimited || undefined,
       deduction_warning: deductionWarning,
     },
   }
@@ -2215,6 +2221,7 @@ export async function addSignatureToPastLesson(
     member_remaining_sessions?: number
     session_overage?: number
     no_session_package?: boolean
+    monthly_unlimited?: boolean
     deduction_warning?: string
   }
   error?: string
@@ -2317,6 +2324,7 @@ async function addSignatureToPastLessonViaComplete(
           member_remaining_sessions: result.data.member_remaining_sessions,
           session_overage: result.data.session_overage,
           no_session_package: result.data.no_session_package,
+          monthly_unlimited: result.data.monthly_unlimited,
           deduction_warning: result.data.deduction_warning,
         }
       : undefined,
