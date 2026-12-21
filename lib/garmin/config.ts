@@ -58,5 +58,10 @@ export function defaultGarminReturnPath(): string {
  * OAuth 승인 후 이 주소의 /me 로 되돌려 보낸다. (Vercel 환경변수 BOOSTER_SITE_URL)
  */
 export function getBoosterSiteUrl(): string {
-  return (process.env.BOOSTER_SITE_URL?.trim() ?? '').replace(/\/+$/, '')
+  const configured = (process.env.BOOSTER_SITE_URL?.trim() ?? '').replace(/\/+$/, '')
+  // 예전 배포 주소(osa-booster.vercel.app)가 남아 있으면 새 크루허브 주소로 돌려보낸다
+  if (!configured || /osa-booster\.vercel\.app/i.test(configured)) {
+    return 'https://crewhub-kr.vercel.app'
+  }
+  return configured
 }

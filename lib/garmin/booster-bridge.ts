@@ -10,7 +10,7 @@ import type { GarminWebhookActivity } from '@/lib/garmin/types'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 
 /**
- * 크루허브(CrewHub, osa-booster.vercel.app) 가민 브릿지 — 원스텝 가민 연동과 완전히 분리된
+ * 크루허브(CrewHub, crewhub-kr.vercel.app · 기존 osa-booster.vercel.app) 가민 브릿지 — 원스텝 가민 연동과 완전히 분리된
  * crew_* 테이블만 읽고 쓴다.
  *
  * 흐름
