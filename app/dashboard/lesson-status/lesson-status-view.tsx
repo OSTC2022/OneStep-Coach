@@ -387,8 +387,18 @@ const AthleteTile = memo(function AthleteTile({
     }
 
     setIsCompleting(true)
-    const result = await completeLessonWithSignature(lesson.id, signatureData, endTime)
-    setIsCompleting(false)
+    let result: Awaited<ReturnType<typeof completeLessonWithSignature>>
+    try {
+      result = await completeLessonWithSignature(lesson.id, signatureData, endTime)
+    } catch (error) {
+      console.error('completeLessonWithSignature:', error)
+      toast.error('수업 종료 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return null
+    } finally {
+      setIsCompleting(false)
+    }
 
     if (result.error) {
       toast.error('수업 종료 실패', { description: result.error })
@@ -437,6 +447,13 @@ const AthleteTile = memo(function AthleteTile({
         )
       }
 
+      if (result.data.deduction_warning) {
+        toast.warning('서명은 저장됐지만 수업권 차감에 실패했습니다', {
+          description: `${result.data.deduction_warning} 수업권 화면에서 차감 상태를 확인해주세요.`,
+          duration: 8000,
+        })
+      }
+
       return { remainingLabel }
     }
 
@@ -445,8 +462,18 @@ const AthleteTile = memo(function AthleteTile({
 
   async function handleCancelCompletion() {
     setIsCancelling(true)
-    const result = await cancelLessonCompletion(lesson.id)
-    setIsCancelling(false)
+    let result: Awaited<ReturnType<typeof cancelLessonCompletion>>
+    try {
+      result = await cancelLessonCompletion(lesson.id)
+    } catch (error) {
+      console.error('cancelLessonCompletion:', error)
+      toast.error('종료 취소 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return
+    } finally {
+      setIsCancelling(false)
+    }
 
     if (result.error) {
       toast.error('종료 취소 실패', { description: result.error })
@@ -476,8 +503,18 @@ const AthleteTile = memo(function AthleteTile({
     }
 
     setIsSavingEndTime(true)
-    const result = await updateLessonEndTime(lesson.id, editEndTime)
-    setIsSavingEndTime(false)
+    let result: Awaited<ReturnType<typeof updateLessonEndTime>>
+    try {
+      result = await updateLessonEndTime(lesson.id, editEndTime)
+    } catch (error) {
+      console.error('updateLessonEndTime:', error)
+      toast.error('종료 시간 수정 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return
+    } finally {
+      setIsSavingEndTime(false)
+    }
 
     if (result.error) {
       toast.error('종료 시간 수정 실패', { description: result.error })

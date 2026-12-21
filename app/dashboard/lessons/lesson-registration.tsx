@@ -6,8 +6,9 @@ import { useState, useRef, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { format, parseISO } from 'date-fns'
 import { ko } from 'date-fns/locale'
-import { createClient } from '@/lib/supabase/client'
+import { toast } from 'sonner'
 import { isPackageUsableForLesson } from '@/lib/session-package-utils'
+import { createLesson } from '@/lib/actions/lessons'
 import { completeLessonWithSignature } from '@/lib/actions/lesson-sessions'
 import { pickSessionPackageForDeduction } from '@/lib/session-package-deduction'
 import { Lesson, SessionPackage } from '@/types/database'
@@ -256,69 +257,106 @@ export function LessonRegistration({
 
   const handleSubmitLesson = async () => {
     if (!selectedMember) return
-    
+
     setIsLoading(true)
-    const supabase = createClient()
+    try {
+      // 수업권이 없거나 목록을 못 불러왔어도 수업 일정 등록은 막지 않는다.
+      // 수업권이 있으면 자동 선택해 연결하고, 없으면 session_package_id=null로 등록한다.
+      const activePackage = getActivePackage(selectedMember)
 
-    // Get active package
-    const activePackage = getActivePackage(selectedMember)
-    if (!activePackage) {
-      alert('활성 수업권이 없습니다.')
-      setIsLoading(false)
-      return
-    }
-
-    // Create lesson without deducting. 차감은 서명 완료 경로에서만 한다.
-    const { data: lesson, error } = await supabase
-      .from('lessons')
-      .insert({
+      // Create lesson without deducting. 차감은 서명 완료 경로에서만 한다.
+      const created = await createLesson({
         member_id: selectedMember.id,
-        instructor_id: formData.instructor_id || null,
-        session_package_id: activePackage.id,
+        instructor_id: formData.instructor_id || undefined,
+        session_package_id: activePackage?.id ?? undefined,
         lesson_date: formData.lesson_date,
-        start_time: formData.start_time || null,
-        end_time: null,
+        start_time: formData.start_time || undefined,
+        end_time: undefined,
         lesson_type: formData.lesson_type,
-        content: formData.content || null,
-        special_note: formData.special_note || null,
+        content: formData.content || undefined,
+        special_note: formData.special_note || undefined,
         attendance_status: 'present',
-        session_deducted: false,
       })
-      .select(`
-        *,
-        member:members(name, phone),
-        instructor:instructors(name)
-      `)
-      .single()
 
-    if (!error && lesson) {
+      if (created.error || !created.data) {
+        toast.error('수업 등록 실패', {
+          description:
+            created.error ??
+            '저장 결과를 확인하지 못했습니다. 새로고침 후 다시 확인해 주세요.',
+        })
+        return
+      }
+
+      if (created.warning) {
+        toast.warning('DB 마이그레이션 필요', { description: created.warning })
+      }
+
+      const lessonRecord = created.data
+      let savedLesson: LessonWithRelations = {
+        ...(lessonRecord as unknown as LessonWithRelations),
+        member: lessonRecord.member
+          ? { name: lessonRecord.member.name, phone: lessonRecord.member.phone ?? null }
+          : null,
+        instructor: lessonRecord.instructor
+          ? { name: lessonRecord.instructor.name }
+          : null,
+      }
+
+      let signatureError: string | null = null
       if (signatureData && formData.end_time) {
-        const complete = await completeLessonWithSignature(
-          lesson.id,
-          signatureData,
-          formData.end_time,
-        )
-        if (complete.error) {
-          alert(complete.error)
-        } else if (complete.data) {
-          lesson.end_time = complete.data.end_time
-          lesson.session_deducted = complete.data.session_deducted
-          lesson.signature_id = complete.data.signature_id
+        try {
+          const complete = await completeLessonWithSignature(
+            savedLesson.id,
+            signatureData,
+            formData.end_time,
+          )
+          if (complete.error) {
+            signatureError = complete.error
+          } else if (complete.data) {
+            savedLesson = {
+              ...savedLesson,
+              end_time: complete.data.end_time,
+              session_deducted: complete.data.session_deducted,
+              signature_id: complete.data.signature_id,
+            }
+          }
+        } catch (error) {
+          console.error('LessonRegistration completeLessonWithSignature:', error)
+          signatureError = '서명 저장 중 서버 오류가 발생했습니다.'
         }
       }
 
       setLessons((prev) =>
         sortRecentLessons(
-          [lesson as LessonWithRelations, ...prev].filter(
+          [savedLesson, ...prev].filter(
             (item) => item.lesson_date >= dateFrom && item.lesson_date <= dateTo,
           ),
         ),
       )
-      resetForm()
-    }
 
-    setIsLoading(false)
-    router.refresh()
+      if (signatureError) {
+        toast.warning('수업은 등록됐지만 서명 저장에 문제가 있습니다', {
+          description: `${signatureError} 수업현황에서 서명을 다시 받아주세요.`,
+          duration: 8000,
+        })
+      } else if (signatureData && !formData.end_time) {
+        toast.success('수업이 등록되었습니다.', {
+          description: '종료 시간이 없어 서명·종료 처리는 나중에 수업현황에서 해주세요.',
+        })
+      } else {
+        toast.success('수업이 등록되었습니다.')
+      }
+
+      resetForm()
+      router.refresh()
+    } catch (error) {
+      console.error('LessonRegistration createLesson:', error)
+      toast.error('수업 등록 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const resetForm = () => {
@@ -490,13 +528,16 @@ export function LessonRegistration({
 
           <div className="space-y-4">
             {selectedMember && (
-              <div className="p-3 rounded-lg bg-secondary/50">
+              <div className="p-3 rounded-lg bg-secondary/50 space-y-1">
                 <div className="flex justify-between items-center">
                   <span className="text-sm">잔여 수업</span>
                   <span className="font-bold text-primary">
                     {getRemainingSession(selectedMember)}회
                   </span>
                 </div>
+                <p className="text-[11px] text-muted-foreground">
+                  수업권이 없거나 불러오지 못해도 수업은 미연결 상태로 등록됩니다.
+                </p>
               </div>
             )}
 

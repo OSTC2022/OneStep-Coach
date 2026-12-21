@@ -328,14 +328,24 @@ export const LessonCompletionMemberInsight = forwardRef<
     }
 
     setSaving(true)
-    const result = await recordLessonStatusWeight(
-      memberId,
-      lessonDate,
-      weight,
-      heightCm,
-      maxSpeedKmh,
-    )
-    setSaving(false)
+    let result: Awaited<ReturnType<typeof recordLessonStatusWeight>>
+    try {
+      result = await recordLessonStatusWeight(
+        memberId,
+        lessonDate,
+        weight,
+        heightCm,
+        maxSpeedKmh,
+      )
+    } catch (error) {
+      console.error('recordLessonStatusWeight:', error)
+      toast.error('신체 기록 저장 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return false
+    } finally {
+      setSaving(false)
+    }
 
     if (result.error) {
       toast.error('신체 기록 저장 실패', {
@@ -461,17 +471,22 @@ export const LessonCompletionMemberInsight = forwardRef<
       </div>
 
       {chartError ? (
-        <div className="flex shrink-0 items-center justify-end">
+        <div className="flex shrink-0 items-center justify-end gap-1.5">
+          <span className="text-[10px] text-muted-foreground">
+            정보를 불러오지 못했습니다. 서명은 그대로 진행할 수 있습니다.
+          </span>
           <button
             type="button"
             className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
             onClick={() => loadInsight(true)}
           >
-            다시 시도
+            다시 불러오기
           </button>
         </div>
       ) : chartPending ? (
-        <p className="shrink-0 text-right text-[10px] text-muted-foreground">추이 불러오는 중</p>
+        <p className="shrink-0 text-right text-[10px] text-muted-foreground">
+          수업권·신체정보 불러오는 중
+        </p>
       ) : null}
       <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2">
           <MiniMetric

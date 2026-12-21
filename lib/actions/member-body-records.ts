@@ -1042,6 +1042,12 @@ export async function getLessonCompletionMemberInsight(
       .eq('is_active', true)
     if (!retry.error) {
       remainingSessions = resolvePackageSum(retry.data)
+    } else {
+      console.error(
+        'getLessonCompletionMemberInsight session_packages:',
+        packagesResult.error.message,
+        retry.error.message,
+      )
     }
   }
 

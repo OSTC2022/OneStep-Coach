@@ -1809,9 +1809,11 @@ export function LessonCreateDialog({
                 <SelectValue
                   placeholder={
                     selectablePackages.length === 0 && !sessionPackageId
-                      ? packagesError
-                        ? '확인 필요'
-                        : '수업권 선택'
+                      ? packagesLoading
+                        ? '불러오는 중…'
+                        : packagesError
+                          ? '미연결로 저장'
+                          : '수업권 선택'
                       : '수업권 선택'
                   }
                 />
@@ -1832,29 +1834,37 @@ export function LessonCreateDialog({
         ) : null}
       </div>
       {linkedMemberId && packagesError ? (
-        <button
-          type="button"
-          className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
-          onClick={() => {
-            if (!linkedMemberId) return
-            setPackagesLoading(true)
-            setPackagesError(false)
-            void loadMemberSessionPackages(linkedMemberId, { force: true })
-              .then((data) => {
-                packagesMemberIdRef.current = linkedMemberId
-                setMemberPackages(data)
-                setPackagesError(false)
-              })
-              .catch(() => {
-                setPackagesError(true)
-              })
-              .finally(() => {
-                setPackagesLoading(false)
-              })
-          }}
-        >
-          다시 시도
-        </button>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+          <span>수업권을 불러오지 못해도 수업은 미연결 상태로 그대로 저장됩니다.</span>
+          <button
+            type="button"
+            className="font-medium text-primary underline-offset-2 hover:underline"
+            disabled={packagesLoading}
+            onClick={() => {
+              if (!linkedMemberId) return
+              setPackagesLoading(true)
+              setPackagesError(false)
+              void loadMemberSessionPackages(linkedMemberId, { force: true })
+                .then((data) => {
+                  packagesMemberIdRef.current = linkedMemberId
+                  setMemberPackages(data)
+                  setPackagesError(false)
+                })
+                .catch(() => {
+                  setPackagesError(true)
+                })
+                .finally(() => {
+                  setPackagesLoading(false)
+                })
+            }}
+          >
+            {packagesLoading ? '불러오는 중…' : '다시 불러오기'}
+          </button>
+        </div>
+      ) : linkedMemberId && !packagesLoading && selectablePackages.length === 0 ? (
+        <p className="text-[10px] text-muted-foreground">
+          선택할 수 있는 수업권이 없어 미연결 상태로 저장됩니다. 수업권은 나중에 연결할 수 있어요.
+        </p>
       ) : null}
 
       {fixedLessonPayHint ? (

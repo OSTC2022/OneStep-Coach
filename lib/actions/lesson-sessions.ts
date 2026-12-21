@@ -773,6 +773,8 @@ export async function completeLessonWithSignature(
     session_package_remaining?: number
     session_overage?: number
     no_session_package?: boolean
+    /** 서명·종료는 저장됐지만 수업권 차감만 실패한 경우 안내 */
+    deduction_warning?: string
   }
   error?: string
 }> {
@@ -915,6 +917,7 @@ export async function completeLessonWithSignature(
   let sessionOverage: number | undefined
   let noSessionPackage = false
   let sessionDeducted = lesson.session_deducted
+  let deductionWarning: string | undefined
 
   if (!lesson.session_deducted) {
     if (!sessionPackageId) {
@@ -932,15 +935,19 @@ export async function completeLessonWithSignature(
       })
 
       if (deduct.error) {
-        return { error: deduct.error }
-      }
-
-      memberRemaining = deduct.memberRemaining
-      sessionPackageRemaining = deduct.newRemaining
-      sessionOverage = deduct.sessionOverage
-      sessionDeducted = true
-      if (deduct.sessionPackageId) {
-        sessionPackageId = deduct.sessionPackageId
+        // 서명·출석 기록은 이미 저장됐다. 수업권 차감 오류로 종료·서명 전체를 실패 처리하지 않고
+        // 미차감 상태로 종료(서명)만 확정한 뒤 경고로 알린다. 차감은 나중에 수업권 화면에서 보정한다.
+        console.error('completeLessonWithSignature deduct:', deduct.error)
+        deductionWarning = deduct.error
+        sessionDeducted = false
+      } else {
+        memberRemaining = deduct.memberRemaining
+        sessionPackageRemaining = deduct.newRemaining
+        sessionOverage = deduct.sessionOverage
+        sessionDeducted = true
+        if (deduct.sessionPackageId) {
+          sessionPackageId = deduct.sessionPackageId
+        }
       }
     }
   }
@@ -1016,6 +1023,7 @@ export async function completeLessonWithSignature(
       session_package_remaining: sessionPackageRemaining,
       session_overage: sessionOverage,
       no_session_package: noSessionPackage || undefined,
+      deduction_warning: deductionWarning,
     },
   }
 }
@@ -2207,6 +2215,7 @@ export async function addSignatureToPastLesson(
     member_remaining_sessions?: number
     session_overage?: number
     no_session_package?: boolean
+    deduction_warning?: string
   }
   error?: string
 }> {
@@ -2308,6 +2317,7 @@ async function addSignatureToPastLessonViaComplete(
           member_remaining_sessions: result.data.member_remaining_sessions,
           session_overage: result.data.session_overage,
           no_session_package: result.data.no_session_package,
+          deduction_warning: result.data.deduction_warning,
         }
       : undefined,
   }

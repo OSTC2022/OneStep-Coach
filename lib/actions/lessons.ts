@@ -657,6 +657,16 @@ async function syncTrialPayForLesson(
 
 const MEMBER_SLOT_CONFLICT_MESSAGE = '이미 같은 시간에 배정된 회원입니다.'
 
+/** 수업권 연결(외래키·UUID) 오류 — 일정 등록 자체는 막지 않고 미연결로 재시도 */
+function isSessionPackageLinkError(error?: { message?: string; code?: string } | null) {
+  if (!error) return false
+  const message = (error.message ?? '').toLowerCase()
+  return (
+    (error.code === '23503' || error.code === '22P02') &&
+    message.includes('session_package')
+  )
+}
+
 async function assertMemberSlotAvailable(
   supabase: Awaited<ReturnType<typeof lessonWriteClient>>,
   params: {
@@ -1003,6 +1013,22 @@ export async function createLesson(formData: LessonFormData): Promise<LessonMuta
       .single()
     data = retry.data
     error = retry.error
+  }
+
+  if (error && sessionPackageIdFromForm && isSessionPackageLinkError(error)) {
+    // 삭제된 수업권 등 잘못된 연결값 때문에 일정 등록이 실패하지 않게 미연결(null)로 다시 저장한다.
+    const retryPayload = { ...payload, session_package_id: null }
+    const retry = await supabase
+      .from('lessons')
+      .insert(retryPayload)
+      .select(LESSON_MUTATION_SELECT_LEGACY)
+      .single()
+    if (!retry.error) {
+      data = retry.data
+      error = null
+      warning =
+        '선택한 수업권을 연결하지 못해 미연결 상태로 등록했습니다. 수업권은 나중에 연결할 수 있어요.'
+    }
   }
 
   if (error && isMissingTitleColumn(error) && !memberId && title) {

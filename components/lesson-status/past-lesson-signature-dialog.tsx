@@ -115,18 +115,26 @@ export function PastLessonSignatureDialog({
 
   const loadLessons = useCallback(async () => {
     setIsLoading(true)
-    const rows = await searchPastLessonsForSignature(
-      memberId || memberLabel
-        ? {
-            memberId: memberId ?? undefined,
-            memberLabel: memberId ? undefined : memberLabel,
-            allLessons: true,
-            limit: 200,
-          }
-        : undefined,
-    )
-    setLessons(rows)
-    setIsLoading(false)
+    try {
+      const rows = await searchPastLessonsForSignature(
+        memberId || memberLabel
+          ? {
+              memberId: memberId ?? undefined,
+              memberLabel: memberId ? undefined : memberLabel,
+              allLessons: true,
+              limit: 200,
+            }
+          : undefined,
+      )
+      setLessons(rows)
+    } catch (error) {
+      console.error('searchPastLessonsForSignature:', error)
+      toast.error('수업 기록을 불러오지 못했습니다.', {
+        description: '잠시 후 다시 시도해주세요.',
+      })
+    } finally {
+      setIsLoading(false)
+    }
   }, [memberId, memberLabel])
 
   useEffect(() => {
@@ -188,8 +196,18 @@ export function PastLessonSignatureDialog({
     if (!selectedLesson) return
 
     setIsSaving(true)
-    const result = await addSignatureToPastLesson(selectedLesson.id, signatureData)
-    setIsSaving(false)
+    let result: Awaited<ReturnType<typeof addSignatureToPastLesson>>
+    try {
+      result = await addSignatureToPastLesson(selectedLesson.id, signatureData)
+    } catch (error) {
+      console.error('addSignatureToPastLesson:', error)
+      toast.error('서명 저장 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
+      return
+    } finally {
+      setIsSaving(false)
+    }
 
     if (result.error) {
       toast.error('서명 저장 실패', { description: result.error })
@@ -238,6 +256,13 @@ export function PastLessonSignatureDialog({
           }),
           { duration: 8000 },
         )
+      }
+
+      if (result.data.deduction_warning) {
+        toast.warning('서명은 저장됐지만 수업권 차감에 실패했습니다', {
+          description: `${result.data.deduction_warning} 수업권 화면에서 차감 상태를 확인해주세요.`,
+          duration: 8000,
+        })
       }
     }
 

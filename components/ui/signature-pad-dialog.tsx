@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { CheckCircle2, GripVertical, History, Lock, RotateCcw, Clock, Unlock } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { TimeInput24 } from '@/components/ui/time-input-24'
@@ -473,18 +474,25 @@ export function SignaturePadDialog({
     if (!signatureData) return
     if (showEndTime && !endTime.trim()) return
 
-    if (onBeforeConfirm) {
-      const ok = await onBeforeConfirm()
-      if (!ok) return
-    }
+    try {
+      if (onBeforeConfirm) {
+        const ok = await onBeforeConfirm()
+        if (!ok) return
+      }
 
-    const result = await onConfirm(signatureData, showEndTime ? endTime : undefined)
-    if (result === null || result === false) return
-    if (result && typeof result === 'object') {
-      setSuccessSummary(result)
-      return
+      const result = await onConfirm(signatureData, showEndTime ? endTime : undefined)
+      if (result === null || result === false) return
+      if (result && typeof result === 'object') {
+        setSuccessSummary(result)
+        return
+      }
+      onOpenChange(false)
+    } catch (error) {
+      console.error('SignaturePadDialog confirm:', error)
+      toast.error('서명 저장 실패', {
+        description: '서버 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+      })
     }
-    onOpenChange(false)
   }
 
   const pastLessonControl =

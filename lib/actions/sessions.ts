@@ -356,9 +356,9 @@ export async function getMemberSessionPackagesForLessonPicker(
   let data: LessonSessionPackageOption[] | null = null
   let error: { message: string; code?: string } | null = null
 
-  const mode = getCachedPackageSelectMode() ?? 'full'
+  let effectiveMode = getCachedPackageSelectMode() ?? 'full'
   const select =
-    mode === 'legacy' || mode === 'no_pause'
+    effectiveMode === 'legacy' || effectiveMode === 'no_pause'
       ? LESSON_PACKAGE_PICKER_SELECT_NO_PAUSE
       : LESSON_PACKAGE_PICKER_SELECT
 
@@ -370,7 +370,7 @@ export async function getMemberSessionPackagesForLessonPicker(
       .order('created_at', { ascending: true })
       .limit(80)
 
-    if (mode !== 'legacy') {
+    if (effectiveMode !== 'legacy') {
       query = query.is('deleted_at', null)
     }
 
@@ -380,6 +380,7 @@ export async function getMemberSessionPackagesForLessonPicker(
   }
 
   if (error && isPauseColumnMissingError(error.message, error.code)) {
+    effectiveMode = 'no_pause'
     rememberPackageSelectMode('no_pause')
     const fallback = await supabase
       .from('session_packages')
@@ -395,6 +396,7 @@ export async function getMemberSessionPackagesForLessonPicker(
   }
 
   if (error && isDeletedAtMissingError(error.message, error.code)) {
+    effectiveMode = 'legacy'
     rememberPackageSelectMode('legacy')
     const legacy = await supabase
       .from('session_packages')
@@ -417,7 +419,8 @@ export async function getMemberSessionPackagesForLessonPicker(
     )
   }
 
-  if (mode === 'full' && !error) {
+  // 폴백으로 성공한 경우(full → no_pause/legacy) 'full'로 되돌리지 않는다.
+  if (effectiveMode === 'full' && !error) {
     rememberPackageSelectMode('full')
   }
 
