@@ -4,6 +4,7 @@ import { getRunningPortalMemberForCurrentUser } from '@/lib/actions/staff-runnin
 import {
   GARMIN_AUTHORIZE_URL,
   GARMIN_REDIRECT_URI,
+  getBoosterSiteUrl,
   getGarminClientCredentials,
   isGarminConfigured,
 } from '@/lib/garmin/config'
@@ -14,6 +15,7 @@ import {
   createGarminOAuthState,
 } from '@/lib/garmin/pkce'
 import { buildLoginRedirectUrl } from '@/lib/auth/safe-next-path'
+import { getCrewMemberForBoosterLink } from '@/lib/garmin/booster-bridge'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,7 +26,67 @@ async function resolveMemberId() {
   return portal?.id ?? null
 }
 
+function buildGarminAuthorizeUrl(state: string, codeChallenge: string): string {
+  const { clientId } = getGarminClientCredentials()
+  const authorize = new URL(GARMIN_AUTHORIZE_URL)
+  authorize.searchParams.set('response_type', 'code')
+  authorize.searchParams.set('client_id', clientId)
+  authorize.searchParams.set('redirect_uri', GARMIN_REDIRECT_URI)
+  authorize.searchParams.set('code_challenge', codeChallenge)
+  authorize.searchParams.set('code_challenge_method', 'S256')
+  authorize.searchParams.set('state', state)
+  return authorize.toString()
+}
+
+/**
+ * 크루허브(CrewHub) 가민 연동 시작 — /api/garmin/connect?mode=booster&bm=<crew_members.id>&bt=<link token>
+ * 원스텝 로그인 없이, 링크 토큰이 맞는 크루원의 가민 연결을 진행한다.
+ * 콜백은 crew_garmin_connections(부스터/크루허브 전용 테이블)에만 저장하고 크루허브 사이트로 복귀.
+ */
+async function handleBoosterConnect(request: NextRequest) {
+  const boosterSiteUrl = getBoosterSiteUrl()
+  const fail = (reason: string) => {
+    if (!boosterSiteUrl) {
+      return NextResponse.json({ ok: false, error: reason }, { status: 400 })
+    }
+    return NextResponse.redirect(`${boosterSiteUrl}/me?garmin=error&reason=${encodeURIComponent(reason)}`)
+  }
+
+  if (!boosterSiteUrl) return fail('booster_site_not_configured')
+  if (!isGarminConfigured()) return fail('not_configured')
+
+  const memberId = request.nextUrl.searchParams.get('bm') ?? ''
+  const linkToken = request.nextUrl.searchParams.get('bt') ?? ''
+  const crewMember = await getCrewMemberForBoosterLink(memberId, linkToken)
+  if (!crewMember) return fail('invalid_member_link')
+
+  try {
+    getGarminClientCredentials()
+  } catch {
+    return fail('not_configured')
+  }
+
+  const state = createGarminOAuthState()
+  const codeVerifier = createGarminCodeVerifier()
+  const codeChallenge = createGarminCodeChallenge(codeVerifier)
+
+  const response = NextResponse.redirect(buildGarminAuthorizeUrl(state, codeChallenge))
+  applyGarminOAuthCookies(response, {
+    state,
+    codeVerifier,
+    returnPath: '/dashboard/my',
+    mode: 'booster',
+    boosterMemberId: crewMember.id,
+  })
+  return response
+}
+
 export async function GET(request: NextRequest) {
+  const modeParam = request.nextUrl.searchParams.get('mode')
+  if (modeParam === 'booster') {
+    return handleBoosterConnect(request)
+  }
+
   const returnParam = request.nextUrl.searchParams.get('return')
   const referer = request.headers.get('referer') ?? ''
   const returnPath =
@@ -57,17 +119,8 @@ export async function GET(request: NextRequest) {
   const state = createGarminOAuthState()
   const codeVerifier = createGarminCodeVerifier()
   const codeChallenge = createGarminCodeChallenge(codeVerifier)
-  const { clientId } = getGarminClientCredentials()
 
-  const authorize = new URL(GARMIN_AUTHORIZE_URL)
-  authorize.searchParams.set('response_type', 'code')
-  authorize.searchParams.set('client_id', clientId)
-  authorize.searchParams.set('redirect_uri', GARMIN_REDIRECT_URI)
-  authorize.searchParams.set('code_challenge', codeChallenge)
-  authorize.searchParams.set('code_challenge_method', 'S256')
-  authorize.searchParams.set('state', state)
-
-  const response = NextResponse.redirect(authorize.toString())
+  const response = NextResponse.redirect(buildGarminAuthorizeUrl(state, codeChallenge))
   applyGarminOAuthCookies(response, {
     state,
     codeVerifier,

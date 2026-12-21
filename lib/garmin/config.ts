@@ -18,6 +18,9 @@ export const GARMIN_REDIRECT_URI =
 export const GARMIN_OAUTH_STATE_COOKIE = 'garmin_oauth_state'
 export const GARMIN_OAUTH_VERIFIER_COOKIE = 'garmin_oauth_verifier'
 export const GARMIN_OAUTH_RETURN_COOKIE = 'garmin_oauth_return'
+/** 'booster' 이면 원스텝 회원이 아니라 크루허브(CrewHub) 크루원 가민 연결로 처리 */
+export const GARMIN_OAUTH_MODE_COOKIE = 'garmin_oauth_mode'
+export const GARMIN_OAUTH_BOOSTER_MEMBER_COOKIE = 'garmin_oauth_booster_member'
 export const GARMIN_OAUTH_COOKIE_MAX_AGE = 60 * 10
 
 /** access_token 만료 10분 전에 갱신 */
@@ -48,4 +51,12 @@ export function isGarminConfigured(): boolean {
 
 export function defaultGarminReturnPath(): string {
   return '/dashboard/my'
+}
+
+/**
+ * 크루허브(CrewHub) 사이트 주소 — 가민 연동이 크루허브에서 시작됐을 때(/api/garmin/connect?mode=booster)
+ * OAuth 승인 후 이 주소의 /me 로 되돌려 보낸다. (Vercel 환경변수 BOOSTER_SITE_URL)
+ */
+export function getBoosterSiteUrl(): string {
+  return (process.env.BOOSTER_SITE_URL?.trim() ?? '').replace(/\/+$/, '')
 }

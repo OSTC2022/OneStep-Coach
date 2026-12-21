@@ -21,6 +21,11 @@ import {
 } from '@/lib/garmin/connections'
 import type { GarminWebhookActivity, GarminWebhookBody } from '@/lib/garmin/types'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
+import {
+  applyGarminActivityToCrewBattle,
+  deleteCrewGarminConnectionByGarminUserId,
+  updateCrewGarminPermissions,
+} from '@/lib/garmin/booster-bridge'
 
 async function upsertGarminActivity(input: {
   memberId: string
@@ -102,37 +107,60 @@ async function processActivity(activity: GarminWebhookActivity): Promise<void> {
   const summaryId = normalizeGarminSummaryId(activity)
   if (!summaryId) return
 
+  // ── ① 원스텝(onesteptc) 회원이면 기존 원스텝 룰대로 원스텝 mileage_logs 에 업로드
+  let knownUser = false
   const connection = await getGarminConnectionByGarminUserId(userId)
-  if (!connection) {
-    console.warn('[garmin] webhook activity for unknown user', userId)
-    return
-  }
-
-  const { inserted } = await upsertGarminActivity({
-    memberId: connection.member_id,
-    garminUserId: userId,
-    summaryId,
-    activity,
-  })
-
-  if (!isGarminRunningActivity(String(activity.activityType ?? ''), String(activity.activityName ?? ''))) {
-    return
-  }
-
-  // 신규 적재이거나 수동 수정 푸시여도 마일리지 반영 시도(중복은 image_hash로 차단)
-  const mileage = await applyGarminRunToMileage({
-    memberId: connection.member_id,
-    summaryId,
-    activity,
-  })
-  if (!mileage.ok && !mileage.skipped) {
-    console.error('[garmin] mileage apply failed', summaryId, mileage.error)
-  } else if (mileage.ok && inserted && mileage.mileageKm > 0) {
-    console.info('[garmin] mileage applied', {
+  if (connection) {
+    knownUser = true
+    const { inserted } = await upsertGarminActivity({
       memberId: connection.member_id,
+      garminUserId: userId,
       summaryId,
-      mileageKm: mileage.mileageKm,
+      activity,
     })
+
+    if (isGarminRunningActivity(String(activity.activityType ?? ''), String(activity.activityName ?? ''))) {
+      // 신규 적재이거나 수동 수정 푸시여도 마일리지 반영 시도(중복은 image_hash로 차단)
+      const mileage = await applyGarminRunToMileage({
+        memberId: connection.member_id,
+        summaryId,
+        activity,
+      })
+      if (!mileage.ok && !mileage.skipped) {
+        console.error('[garmin] mileage apply failed', summaryId, mileage.error)
+      } else if (mileage.ok && inserted && mileage.mileageKm > 0) {
+        console.info('[garmin] mileage applied', {
+          memberId: connection.member_id,
+          summaryId,
+          mileageKm: mileage.mileageKm,
+        })
+      }
+    }
+  }
+
+  // ── ② 크루허브(CrewHub) 가민 연결이 있으면 크루허브 룰대로 crew_mileage_logs 에 동시 업로드
+  //    (양쪽에 같은 garmin_user_id 가 연결돼 있으면 둘 다 각자의 룰로 업로드된다)
+  try {
+    const crew = await applyGarminActivityToCrewBattle({
+      garminUserId: userId,
+      summaryId,
+      activity,
+    })
+    if (crew.known) knownUser = true
+    if (crew.applied) {
+      console.info('[garmin] crewhub mileage applied', {
+        summaryId,
+        creditedKm: crew.creditedKm,
+      })
+    } else if (crew.known && crew.skipped) {
+      console.info('[garmin] crewhub skip', { summaryId, reason: crew.skipped })
+    }
+  } catch (error) {
+    console.error('[garmin] crewhub fan-out failed', summaryId, error)
+  }
+
+  if (!knownUser) {
+    console.warn('[garmin] webhook activity for unknown user', userId)
   }
 }
 
@@ -166,6 +194,8 @@ export async function processGarminWebhookBody(body: GarminWebhookBody): Promise
     if (!userId) continue
     try {
       await deleteGarminConnectionByGarminUserId(userId)
+      // 크루허브(CrewHub) 쪽 연결도 같이 정리 (가민 등록 해제는 양쪽 공통)
+      await deleteCrewGarminConnectionByGarminUserId(userId)
       console.info('[garmin] deregistered', userId)
     } catch (error) {
       console.error('[garmin] deregistration', error)
@@ -182,8 +212,10 @@ export async function processGarminWebhookBody(body: GarminWebhookBody): Promise
     try {
       if (permissions.length === 0) {
         await deleteGarminConnectionByGarminUserId(userId)
+        await deleteCrewGarminConnectionByGarminUserId(userId)
       } else {
         await updateGarminPermissions(userId, permissions)
+        await updateCrewGarminPermissions(userId, permissions)
       }
     } catch (error) {
       console.error('[garmin] permissions change', error)

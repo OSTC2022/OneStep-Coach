@@ -8,9 +8,13 @@ import {
   exchangeGarminAuthorizationCode,
   tokenExpiryFromNow,
 } from '@/lib/garmin/tokens'
-import { defaultGarminReturnPath } from '@/lib/garmin/config'
+import { defaultGarminReturnPath, getBoosterSiteUrl } from '@/lib/garmin/config'
 import { buildLoginRedirectUrl } from '@/lib/auth/safe-next-path'
 import { awardMemberBadgesQuietly } from '@/lib/running-badges/evaluate'
+import {
+  getCrewMemberById,
+  upsertCrewGarminConnection,
+} from '@/lib/garmin/booster-bridge'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,8 +35,96 @@ function redirectWithGarmin(
   return response
 }
 
+/**
+ * 크루허브(CrewHub) 가민 콜백 분기 — mode=booster.
+ * 원스텝 members / garmin_connections 는 건드리지 않고
+ * crew_garmin_connections 에만 저장한 뒤 크루허브 사이트(/me)로 돌려보낸다.
+ */
+async function handleBoosterCallback(input: {
+  request: NextRequest
+  code: string | null
+  state: string | null
+  oauthState: string | null
+  codeVerifier: string | null
+  boosterMemberId: string | null
+}): Promise<NextResponse> {
+  const boosterSiteUrl = getBoosterSiteUrl()
+  const redirectToBooster = (query: string) => {
+    if (!boosterSiteUrl) {
+      return NextResponse.json({ ok: false, error: query }, { status: 400 })
+    }
+    const response = NextResponse.redirect(`${boosterSiteUrl}/me?${query}`)
+    clearGarminOAuthCookies(response)
+    return response
+  }
+
+  const errorParam = input.request.nextUrl.searchParams.get('error')
+  if (errorParam) {
+    return redirectToBooster(`garmin=error&reason=${encodeURIComponent(errorParam)}`)
+  }
+
+  if (!input.code || !input.state || !input.oauthState || !input.codeVerifier) {
+    return redirectToBooster('garmin=error&reason=missing_oauth')
+  }
+  if (input.state !== input.oauthState) {
+    return redirectToBooster('garmin=error&reason=state_mismatch')
+  }
+  if (!input.boosterMemberId) {
+    return redirectToBooster('garmin=error&reason=missing_member')
+  }
+
+  const crewMember = await getCrewMemberById(input.boosterMemberId)
+  if (!crewMember) {
+    return redirectToBooster('garmin=error&reason=member_not_found')
+  }
+
+  try {
+    const token = await exchangeGarminAuthorizationCode({
+      code: input.code,
+      codeVerifier: input.codeVerifier,
+    })
+    const garminUserId = await fetchGarminUserId(token.access_token)
+    const permissions = await fetchGarminPermissions(token.access_token)
+
+    const saved = await upsertCrewGarminConnection({
+      memberId: crewMember.id,
+      crewId: crewMember.crew_id,
+      garminUserId,
+      accessToken: token.access_token,
+      refreshToken: token.refresh_token,
+      tokenExpiresAt: tokenExpiryFromNow(token.expires_in).toISOString(),
+      refreshTokenExpiresAt: token.refresh_token_expires_in
+        ? tokenExpiryFromNow(token.refresh_token_expires_in).toISOString()
+        : null,
+      permissions,
+    })
+    if (!saved.ok) {
+      return redirectToBooster(`garmin=error&reason=${encodeURIComponent(saved.error)}`)
+    }
+
+    return redirectToBooster('garmin=connected')
+  } catch (err) {
+    console.error('[garmin] booster callback', err)
+    const reason = err instanceof Error ? err.message.slice(0, 80) : 'token_exchange_failed'
+    return redirectToBooster(`garmin=error&reason=${encodeURIComponent(reason)}`)
+  }
+}
+
 export async function GET(request: NextRequest) {
   const oauth = await readGarminOAuthCookies()
+
+  // ── 크루허브(CrewHub) 가민 연결 콜백
+  if (oauth.mode === 'booster') {
+    return handleBoosterCallback({
+      request,
+      code: request.nextUrl.searchParams.get('code'),
+      state: request.nextUrl.searchParams.get('state'),
+      oauthState: oauth.state,
+      codeVerifier: oauth.codeVerifier,
+      boosterMemberId: oauth.boosterMemberId,
+    })
+  }
+
   const returnPath = oauth.returnPath || defaultGarminReturnPath()
 
   const error = request.nextUrl.searchParams.get('error')
