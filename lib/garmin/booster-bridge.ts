@@ -4,6 +4,7 @@ import { getKstDateKey } from '@/lib/date'
 import {
   garminActivityDistanceMeters,
   garminActivityLocalDateKey,
+  garminActivityStartUtcIso,
 } from '@/lib/garmin/activity-parse'
 import type { GarminWebhookActivity } from '@/lib/garmin/types'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
@@ -80,11 +81,83 @@ type CrewSeasonRow = {
   name: string
   start_date: string
   end_date: string
+  starts_at?: string | null
+  ends_at?: string | null
+  status?: string | null
   allowed_types: string[]
   min_distance_km: number | string
   daily_max_km: number | string
   weekend_bonus_multiplier: number | string
   is_active: boolean
+}
+
+// ─────────────────────────────────────────────────────────────
+// 시즌 시작/종료 시각 — 시작 전(scheduled)·종료 후(ended)에는 가민 기록을 집계하지 않는다.
+// (크루허브 앱 lib/season.ts 와 같은 규칙을 미러링)
+// ─────────────────────────────────────────────────────────────
+function addDaysToDateKey(dateKey: string, days: number): string {
+  const [y, m, d] = dateKey.slice(0, 10).split('-').map(Number)
+  const shifted = new Date(Date.UTC(y, m - 1, d + days))
+  const yyyy = shifted.getUTCFullYear()
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(shifted.getUTCDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
+function kstDateKeyOf(d: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d)
+}
+
+function kstTimeKeyOf(d: Date): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Seoul',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(d)
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00'
+  const hour = get('hour') === '24' ? '00' : get('hour')
+  return `${hour}:${get('minute')}:${get('second')}`
+}
+
+function crewSeasonWindow(season: CrewSeasonRow): { startsAt: Date; endsAt: Date } {
+  const startIso =
+    season.starts_at && !Number.isNaN(new Date(season.starts_at).getTime())
+      ? season.starts_at
+      : `${season.start_date}T00:00:00+09:00`
+  const endIso =
+    season.ends_at && !Number.isNaN(new Date(season.ends_at).getTime())
+      ? season.ends_at
+      : `${addDaysToDateKey(season.end_date, 1)}T00:00:00+09:00`
+  const startsAt = new Date(startIso)
+  let endsAt = new Date(endIso)
+  if (endsAt.getTime() <= startsAt.getTime()) {
+    endsAt = new Date(startsAt.getTime() + 86_400_000)
+  }
+  return { startsAt, endsAt }
+}
+
+function crewSeasonPhase(season: CrewSeasonRow, now: Date): 'scheduled' | 'active' | 'ended' {
+  if (season.is_active === false) return 'ended'
+  const { startsAt, endsAt } = crewSeasonWindow(season)
+  const t = now.getTime()
+  if (t < startsAt.getTime()) return 'scheduled'
+  if (t >= endsAt.getTime()) return 'ended'
+  return 'active'
+}
+
+function crewSeasonDateKeys(season: CrewSeasonRow): { startKey: string; endKey: string } {
+  const { startsAt, endsAt } = crewSeasonWindow(season)
+  const startKey = kstDateKeyOf(startsAt)
+  const endDateKey = kstDateKeyOf(endsAt)
+  const endKey = kstTimeKeyOf(endsAt) === '00:00:00' ? addDaysToDateKey(endDateKey, -1) : endDateKey
+  return { startKey, endKey: endKey < startKey ? startKey : endKey }
 }
 
 type CrewSeasonEntryRow = {
@@ -383,21 +456,40 @@ export async function updateCrewGarminPermissions(
   }
 }
 
-async function findCrewSeasonForDate(dateKey: string): Promise<CrewSeasonRow | null> {
+/**
+ * 지금(now) 활성(active) 구간에 있고, 활동 시각(activityAt)과 활동 날짜(dateKey)가
+ * 시즌 기간 안에 들어오는 시즌만 돌려준다.
+ *  · 아직 시작 전(scheduled) 이거나 종료 시각이 지난(ended) 시즌은 null → 웹훅 기록이 적재되지 않는다.
+ */
+async function findActiveCrewSeasonForDate(
+  dateKey: string,
+  now: Date,
+  activityAt: Date | null,
+): Promise<CrewSeasonRow | null> {
   const db = createServiceRoleClient()
   const { data, error } = await db
     .from('crew_seasons')
     .select('*')
     .eq('is_active', true)
-    .lte('start_date', dateKey)
-    .gte('end_date', dateKey)
     .order('start_date', { ascending: false })
-    .limit(1)
   if (error) {
-    if (!isMissingCrewTable(error)) console.error('[garmin] findCrewSeasonForDate', error)
+    if (!isMissingCrewTable(error)) console.error('[garmin] findActiveCrewSeasonForDate', error)
     return null
   }
-  return ((data as CrewSeasonRow[]) ?? [])[0] ?? null
+  const rows = (data as CrewSeasonRow[]) ?? []
+  for (const season of rows) {
+    if (crewSeasonPhase(season, now) !== 'active') continue
+    const { startsAt, endsAt } = crewSeasonWindow(season)
+    if (
+      activityAt &&
+      (activityAt.getTime() < startsAt.getTime() || activityAt.getTime() >= endsAt.getTime())
+    ) {
+      continue
+    }
+    const { startKey, endKey } = crewSeasonDateKeys(season)
+    if (dateKey >= startKey && dateKey <= endKey) return season
+  }
+  return null
 }
 
 async function getCrewSeasonEntry(
@@ -475,8 +567,11 @@ export async function applyGarminActivityToCrewBattle(input: {
     activityDate = today
   }
 
-  const season = await findCrewSeasonForDate(activityDate)
-  if (!season) return { known: true, applied: false, skipped: 'no_active_season' }
+  const activityStartIso = garminActivityStartUtcIso(activity)
+  const activityAt = activityStartIso ? new Date(activityStartIso) : null
+  // 시즌 시작 전·종료 후(또는 시작/종료 시각 밖의 활동)에는 집계를 막는다
+  const season = await findActiveCrewSeasonForDate(activityDate, new Date(), activityAt)
+  if (!season) return { known: true, applied: false, skipped: 'season_not_active' }
 
   const entry = await getCrewSeasonEntry(season.id, member.crew_id)
   if (!entry) return { known: true, applied: false, skipped: 'crew_not_entered' }
