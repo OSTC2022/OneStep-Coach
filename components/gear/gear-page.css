@@ -253,6 +253,17 @@
   background: #1f1f1f;
 }
 
+.gear-center-banner .gear-banner-btn-outline {
+  border-color: color-mix(in srgb, var(--bs-black) 24%, transparent);
+  background: transparent;
+  color: var(--bs-black);
+}
+
+.gear-center-banner .gear-banner-btn-outline:hover {
+  border-color: var(--bs-black);
+  background: color-mix(in srgb, var(--bs-black) 5%, transparent);
+}
+
 .gear-disclosure {
   display: flex;
   align-items: flex-start;

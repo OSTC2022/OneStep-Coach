@@ -287,7 +287,7 @@ export function GearPageView() {
               </Link>
               <Link
                 href="/pace"
-                className="bs-btn w-full border-[color:var(--bs-black)]/25 text-[color:var(--bs-black)] sm:w-auto"
+                className="bs-btn gear-banner-btn-outline w-full justify-between sm:w-auto sm:justify-center"
               >
                 내 훈련 페이스 측정
                 <ArrowRight className="h-4 w-4" aria-hidden />
