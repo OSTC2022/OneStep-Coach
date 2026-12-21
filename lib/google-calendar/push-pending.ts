@@ -2,11 +2,15 @@ import 'server-only'
 
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { isGoogleCalendarConfigured } from '@/lib/google-calendar/config'
+import { getKstDateKey, shiftDateKey } from '@/lib/date'
 import {
   deleteLessonFromGoogleSnapshot,
   pushLessonsToGoogle,
 } from '@/lib/google-calendar/push'
 import { getGoogleCalendarSyncRow } from '@/lib/google-calendar/sync'
+
+// 오래 전 실패 행을 매번 재시도하지 않도록 최근 30일 이내 수업만 재푸시한다.
+const RETRY_WINDOW_DAYS_BACK = 30
 
 function isMissingSyncColumn(error: { message?: string } | null): boolean {
   if (!error?.message) return false
@@ -61,6 +65,7 @@ export async function pushPendingGoogleLessons(limit = 40): Promise<number> {
 
   const supabase = createServiceRoleClient()
   const ids = new Set<string>()
+  const retrySinceDate = shiftDateKey(getKstDateKey(), -RETRY_WINDOW_DAYS_BACK)
 
   const failed = await supabase
     .from('lessons')
@@ -69,6 +74,7 @@ export async function pushPendingGoogleLessons(limit = 40): Promise<number> {
     .eq('session_deducted', false)
     .neq('attendance_status', 'cancelled')
     .neq('event_status', 'cancelled')
+    .gte('lesson_date', retrySinceDate)
     .order('google_push_attempted_at', { ascending: true })
     .limit(limit)
 
@@ -82,6 +88,7 @@ export async function pushPendingGoogleLessons(limit = 40): Promise<number> {
       .select('id')
       .in('google_push_status', ['pending', 'failed'])
       .eq('session_deducted', false)
+      .gte('lesson_date', retrySinceDate)
       .order('google_push_attempted_at', { ascending: true })
       .limit(limit)
     for (const item of fallbackFailed.data ?? []) {
@@ -97,6 +104,7 @@ export async function pushPendingGoogleLessons(limit = 40): Promise<number> {
       .eq('session_deducted', false)
       .neq('event_type', 'materialized')
       .neq('attendance_status', 'cancelled')
+      .gte('lesson_date', retrySinceDate)
       .order('created_at', { ascending: false })
       .limit(limit - ids.size)
 
@@ -108,6 +116,7 @@ export async function pushPendingGoogleLessons(limit = 40): Promise<number> {
         .select('id')
         .is('google_event_id', null)
         .eq('session_deducted', false)
+        .gte('lesson_date', retrySinceDate)
         .order('created_at', { ascending: false })
         .limit(limit - ids.size)
       rows = fallback.data
