@@ -53,7 +53,7 @@ import type { Instructor, Lesson } from '@/lib/types'
 import { InstructorColorLabel } from '@/components/instructors/instructor-color-label'
 import { CalendarSearch } from './calendar-search'
 import { CalendarInstructorList } from './calendar-instructor-list'
-import { addWeeks, isSameMonth } from 'date-fns'
+import { addDays, addWeeks, isSameMonth } from 'date-fns'
 import {
   isEditableTarget,
   matchCalendarShortcut,
@@ -87,6 +87,14 @@ import {
 
 /** 캘린더 페이지가 열려 있는 동안 Google → 앱 증분 동기화 (Vercel Cron 대신) */
 const GOOGLE_SYNC_POLL_MS = 60_000
+
+/** 월간 캘린더 방향키 날짜 이동 (일·주 단위) */
+const ARROW_KEY_DAY_DELTA: Record<string, number> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  ArrowUp: -7,
+  ArrowDown: 7,
+}
 /** 첫 화면 렌더 후 Google 동기화 — 메뉴 이동 체감 속도 우선 */
 const GOOGLE_INBOUND_SYNC_DELAY_MS = 2_500
 
@@ -244,6 +252,8 @@ export function LessonCalendar({
   const optimisticToRealIdRef = useRef(new Map<string, string>())
   const currentDateRef = useRef(currentDate)
   currentDateRef.current = currentDate
+  const agendaSelectedDateRef = useRef(agendaSelectedDate)
+  agendaSelectedDateRef.current = agendaSelectedDate
   const viewRef = useRef(view)
   viewRef.current = view
   const {
@@ -790,11 +800,31 @@ export function LessonCalendar({
     void syncRange(today, view)
   }
 
+  /** 월간 뷰에서 방향키로 선택 날짜 이동 — 월 경계를 넘으면 보고 있는 달도 함께 이동 */
+  const moveSelectedDay = useCallback(
+    (deltaDays: number) => {
+      if (viewRef.current !== 'month') return
+      const next = addDays(agendaSelectedDateRef.current, deltaDays)
+      agendaSelectedDateRef.current = next
+      setAgendaSelectedDate(next)
+
+      if (isSameMonth(next, currentDateRef.current)) return
+      currentDateRef.current = next
+      setCurrentDate(next)
+      setSearchPoolKey(null)
+      applyCachedRange(next, 'month')
+      void syncRange(next, 'month')
+    },
+    [applyCachedRange, syncRange],
+  )
+
   const handleViewChangeRef = useRef(handleViewChange)
   const goToTodayRef = useRef(goToToday)
   const goToTodayHandledAtRef = useRef(0)
+  const moveSelectedDayRef = useRef(moveSelectedDay)
   handleViewChangeRef.current = handleViewChange
   goToTodayRef.current = goToToday
+  moveSelectedDayRef.current = moveSelectedDay
 
   function triggerGoToToday() {
     const now = Date.now()
@@ -943,6 +973,27 @@ export function LessonCalendar({
     function handleKeyDown(e: KeyboardEvent) {
       if (createOpen || editOpen) return
       if (isEditableTarget(e.target)) return
+
+      if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        viewRef.current === 'month'
+      ) {
+        const delta = ARROW_KEY_DAY_DELTA[e.key]
+        const targetEl = e.target instanceof Element ? e.target : null
+        const inOverlay = Boolean(
+          targetEl?.closest(
+            '[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]',
+          ),
+        )
+        if (delta && !inOverlay) {
+          e.preventDefault()
+          e.stopPropagation()
+          moveSelectedDayRef.current(delta)
+          return
+        }
+      }
 
       if (e.key === 'Escape' && selectionCount > 0) {
         e.preventDefault()

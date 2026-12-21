@@ -80,7 +80,7 @@ import {
   peekMemberSessionPackages,
 } from '@/lib/lesson-modal-prefetch'
 import { pickSessionPackageIdForDeduction } from '@/lib/session-package-deduction'
-import { formatPackagePlanLabel, isMonthlyPlanPackage } from '@/lib/session-package-utils'
+import { isMonthlyPlanPackage } from '@/lib/session-package-utils'
 import {
   Dialog,
   DialogContent,
@@ -133,6 +133,28 @@ interface LessonCreateDialogProps {
 
 const LESSON_TYPES = [...LESSON_TYPE_OPTIONS]
 const EMPTY_SLOT_LESSONS: Lesson[] = []
+
+/** 3열 모바일 칸에서도 잘리지 않는 짧은 수업 유형 표기 (저장 값은 원래 이름 유지) */
+const LESSON_TYPE_SHORT_LABELS: Record<string, string> = {
+  개인레슨: '개인',
+  그룹레슨: '그룹',
+  체험레슨: '체험',
+  러닝레슨: '러닝',
+  육상부: '육상부',
+}
+
+function getLessonTypeShortLabel(lessonType: string) {
+  return LESSON_TYPE_SHORT_LABELS[lessonType] ?? lessonType.replace(/레슨$/, '')
+}
+
+/** 수업권 칸 표기 — 총횟수 없이 남은 횟수만, 기간권은 월정액으로 짧게 */
+function getSessionPackageShortLabel(pkg: {
+  remaining_sessions: number
+  note?: string | null
+}) {
+  if (isMonthlyPlanPackage(pkg.note)) return '월정액'
+  return `잔여 ${pkg.remaining_sessions}회`
+}
 
 const POPUP_FIELD_LABEL =
   'text-[9px] font-semibold uppercase tracking-[0.1em] text-muted-foreground'
@@ -1717,12 +1739,14 @@ export function LessonCreateDialog({
             onChange={setInstructorId}
             instructors={instructors}
             compact={isCompactForm}
+            triggerShowDot={false}
             className="min-w-0"
             labelClassName="text-xs"
             triggerClassName={cn(
               'w-full min-w-0 truncate',
-              isCompactForm &&
-                'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none',
+              isCompactForm
+                ? 'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none'
+                : 'gap-1 px-2 text-xs',
             )}
           />
         </div>
@@ -1736,8 +1760,9 @@ export function LessonCreateDialog({
             <SelectTrigger
               className={cn(
                 'w-full min-w-0 truncate',
-                isCompactForm &&
-                  'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none',
+                isCompactForm
+                  ? 'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none'
+                  : 'gap-1 px-2 text-xs',
               )}
             >
               <SelectValue />
@@ -1745,7 +1770,7 @@ export function LessonCreateDialog({
             <SelectContent>
               {LESSON_TYPES.map((t) => (
                 <SelectItem key={t} value={t}>
-                  {t}
+                  {getLessonTypeShortLabel(t)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -1776,15 +1801,16 @@ export function LessonCreateDialog({
                 id="lesson-session-package"
                 className={cn(
                   'w-full min-w-0 truncate',
-                  isCompactForm &&
-                    'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none',
+                  isCompactForm
+                    ? 'h-7 border-0 bg-transparent px-0 text-xs font-semibold shadow-none'
+                    : 'gap-1 px-2 text-xs',
                 )}
               >
                 <SelectValue
                   placeholder={
                     selectablePackages.length === 0 && !sessionPackageId
                       ? packagesError
-                        ? '수업권 확인 필요'
+                        ? '확인 필요'
                         : '수업권 선택'
                       : '수업권 선택'
                   }
@@ -1793,12 +1819,11 @@ export function LessonCreateDialog({
               <SelectContent>
                 {sessionPackageId &&
                 !selectablePackages.some((pkg) => pkg.id === sessionPackageId) ? (
-                  <SelectItem value={sessionPackageId}>연결된 수업권</SelectItem>
+                  <SelectItem value={sessionPackageId}>연결 수업권</SelectItem>
                 ) : null}
                 {selectablePackages.map((pkg) => (
                   <SelectItem key={pkg.id} value={pkg.id}>
-                    {formatPackagePlanLabel(pkg.total_sessions, pkg.note)} · 잔여{' '}
-                    {pkg.remaining_sessions}회
+                    {getSessionPackageShortLabel(pkg)}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -29,6 +29,8 @@ interface InstructorSelectFieldProps {
   labelClassName?: string
   triggerClassName?: string
   compact?: boolean
+  /** 선택된 강사 표시(트리거)에서 색상 점 숨김 — 이름 색상만으로 구분 */
+  triggerShowDot?: boolean
 }
 
 export function InstructorSelectField({
@@ -42,6 +44,7 @@ export function InstructorSelectField({
   labelClassName,
   triggerClassName,
   compact = false,
+  triggerShowDot = true,
 }: InstructorSelectFieldProps) {
   const selectedInstructor = instructors.find((instructor) => instructor.id === value)
 
@@ -69,6 +72,7 @@ export function InstructorSelectField({
               name={selectedInstructor.name}
               instructor={selectedInstructor}
               compact={compact}
+              showDot={triggerShowDot}
             />
           ) : (
             <SelectValue placeholder="담당 강사" />
