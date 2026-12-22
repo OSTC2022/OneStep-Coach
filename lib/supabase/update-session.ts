@@ -351,6 +351,41 @@ export async function updateSession(request: NextRequest) {
     } = await supabase.auth.getUser()
     const staleSession = false
 
+    // 루트(/) — 이미 로그인된 회원은 브랜드 랜딩·대시보드를 거치지 않고 바로 본인 화면으로 직행.
+    // · 회원/학부모/성인회원 → /dashboard/my (회원 포털 홈)
+    // · 관리자/강사 → /dashboard
+    // 비로그인 방문자는 아래 공개 브랜드 홈 분기로 빠져 랜딩(SEO)을 그대로 본다.
+    // 공식 홈을 직접 보고 싶은 로그인 회원은 /home 으로 들어가면 된다(리다이렉트 없음).
+    if (user && request.nextUrl.pathname === '/') {
+      const metadataStatus = user.user_metadata?.approval_status as
+        | ProfileApprovalStatus
+        | undefined
+      const approvalStatus = await getProfileApprovalStatus(
+        supabase,
+        user.id,
+        user.email,
+        metadataStatus,
+      )
+      const url = request.nextUrl.clone()
+      url.search = ''
+
+      if (!isProfileAccessAllowed(approvalStatus, user.email)) {
+        url.pathname =
+          approvalStatus === 'rejected' ? '/auth/rejected' : '/auth/pending'
+      } else {
+        const role = await resolveUserSessionRole(supabase, user)
+        url.pathname = getDefaultDashboardPath(role)
+      }
+
+      const response = redirectWithSessionCookies(url, request, supabaseResponse)
+      // 세션별로 갈라지는 응답이라 공유 캐시(CDN·브라우저)에 남기지 않는다.
+      response.headers.set(
+        'Cache-Control',
+        'private, no-cache, no-store, max-age=0, must-revalidate',
+      )
+      return response
+    }
+
     if (
       isPublicCarbCalculatorPath(request.nextUrl.pathname) ||
       isPublicPrivacyPath(request.nextUrl.pathname) ||
