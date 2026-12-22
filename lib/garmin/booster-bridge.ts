@@ -257,6 +257,13 @@ function resolveCrewRules(season: CrewSeasonRow, entry: CrewSeasonEntryRow | nul
   }
 }
 
+const DEFAULT_CREW_RULES: CrewRuleConfig = {
+  allowedTypes: [...CREW_ACTIVITY_CATEGORIES],
+  minDistanceKm: 1,
+  dailyMaxKm: 20,
+  weekendBonusMultiplier: 1.2,
+}
+
 function evaluateCrewRules(input: {
   category: CrewActivityCategory
   distanceKm: number
@@ -514,7 +521,9 @@ export async function updateCrewGarminPermissions(
 /**
  * 지금(now) 활성(active) 구간에 있고, 활동 시각(activityAt)과 활동 날짜(dateKey)가
  * 시즌 기간 안에 들어오는 시즌만 돌려준다.
- *  · 아직 시작 전(scheduled) 이거나 종료 시각이 지난(ended) 시즌은 null → 웹훅 기록이 적재되지 않는다.
+ *  · 아직 시작 전(scheduled) 이거나 종료 시각이 지난(ended) 시즌은 null.
+ *  · 이 결과는 '대항전 시즌 점수(season_id)'에만 쓴다. 활동 로그 적재(개인 월간 마일리지·크루 마일리지)는
+ *    시즌 상태와 무관하게 항상 한다.
  */
 async function findActiveCrewSeasonForDate(
   dateKey: string,
@@ -563,6 +572,33 @@ async function getCrewSeasonEntry(
     return null
   }
   return (data as CrewSeasonEntryRow | null) ?? null
+}
+
+/**
+ * 진행 중 시즌이 없거나 활동이 시즌 기간 밖일 때, 개인 월간 마일리지 적재에 쓸 룰.
+ * 가장 최근 시즌(크루 오버라이드 포함)의 종목·최소 거리·일일 상한·주말 배수를 그대로 쓰고,
+ * 시즌이 하나도 없으면 기본 룰(4개 러닝 종목 · 최소 1km · 일일 20km · 주말 1.2배)을 쓴다.
+ */
+async function getLatestCrewRules(member: { crew_id: string }): Promise<CrewRuleConfig> {
+  try {
+    const db = createServiceRoleClient()
+    const { data, error } = await db
+      .from('crew_seasons')
+      .select('*')
+      .order('start_date', { ascending: false })
+      .limit(1)
+    if (error) {
+      if (!isMissingCrewTable(error)) console.error('[garmin] getLatestCrewRules', error)
+      return DEFAULT_CREW_RULES
+    }
+    const season = ((data as CrewSeasonRow[] | null) ?? [])[0] ?? null
+    if (!season) return DEFAULT_CREW_RULES
+    const entry = await getCrewSeasonEntry(season.id, member.crew_id)
+    return resolveCrewRules(season, entry)
+  } catch (error) {
+    console.error('[garmin] getLatestCrewRules failed', error)
+    return DEFAULT_CREW_RULES
+  }
 }
 
 export type CrewBattleFanoutResult = {
@@ -625,69 +661,6 @@ export async function applyGarminActivityToCrewBattle(input: {
   const activityStartIso = garminActivityStartUtcIso(activity)
   const activityAt = activityStartIso ? new Date(activityStartIso) : null
 
-  // 가민 마일리지 집계 기준: 가민 연동 설정 시점(connected_at) 이후 활동만 마일리지·랭킹에 반영한다.
-  // 연동 전 활동은 DB에 훈련 분석용으로만 저장(mileage_counted = false, credited_km = 0).
-  const connectedAtMs = connection.connected_at ? new Date(connection.connected_at).getTime() : null
-  const activityMs = activityAt ? activityAt.getTime() : null
-  const mileageCounted =
-    connectedAtMs == null
-      ? true
-      : activityMs != null
-        ? activityMs >= connectedAtMs
-        : activityDate >= getKstDateKey(new Date(connectedAtMs))
-
-  const durationRawEarly = Number(activity.durationInSeconds)
-  const activityNameEarly =
-    String(activity.activityName ?? activity.activityType ?? 'Garmin Run').trim() || 'Garmin Run'
-
-  if (!mileageCounted) {
-    const { data: existingTraining } = await db
-      .from('crew_mileage_logs')
-      .select('id')
-      .eq('garmin_summary_id', input.summaryId)
-      .maybeSingle()
-    if (existingTraining) return { known: true, applied: false, skipped: 'duplicate' }
-    const { error: trainingInsertError } = await db.from('crew_mileage_logs').insert({
-      crew_id: member.crew_id,
-      member_id: member.id,
-      season_id: null,
-      team_id: member.team_id,
-      activity_date: activityDate,
-      distance_km: distanceKm,
-      credited_km: 0,
-      duration_seconds:
-        Number.isFinite(durationRawEarly) && durationRawEarly > 0
-          ? Math.round(durationRawEarly)
-          : null,
-      activity_type: category,
-      raw_activity_type: activity.activityType != null ? String(activity.activityType) : null,
-      memo: activityNameEarly.slice(0, 120),
-      source: 'garmin',
-      garmin_summary_id: input.summaryId,
-      verification_status: 'garmin_verified',
-      rule_note: '가민 연동 전 활동 — 마일리지 미반영 (훈련 분석용)',
-      raw_payload: activity as unknown as Record<string, unknown>,
-      mileage_counted: false,
-    })
-    if (trainingInsertError) {
-      if (trainingInsertError.code === '23505') {
-        return { known: true, applied: false, skipped: 'duplicate' }
-      }
-      if (isMissingCrewTable(trainingInsertError)) {
-        return { known: true, applied: false, skipped: 'crew_tables_missing' }
-      }
-      throw new Error(trainingInsertError.message)
-    }
-    return { known: true, applied: false, creditedKm: 0, skipped: 'before_connection_training_only' }
-  }
-
-  // 시즌 시작 전·종료 후(또는 시작/종료 시각 밖의 활동)에는 집계를 막는다
-  const season = await findActiveCrewSeasonForDate(activityDate, new Date(), activityAt)
-  if (!season) return { known: true, applied: false, skipped: 'season_not_active' }
-
-  const entry = await getCrewSeasonEntry(season.id, member.crew_id)
-  if (!entry) return { known: true, applied: false, skipped: 'crew_not_entered' }
-
   // 중복 웹훅 방지 (idempotency): 같은 garmin summaryId 는 한 번만
   const { data: existing, error: existingError } = await db
     .from('crew_mileage_logs')
@@ -699,12 +672,23 @@ export async function applyGarminActivityToCrewBattle(input: {
   }
   if (existing) return { known: true, applied: false, skipped: 'duplicate' }
 
+  // 대항전 시즌 매칭(시즌 점수용) — 지금 진행 중(active)이고 활동 시각·날짜가 시즌 기간 안일 때만 season_id 를 붙인다.
+  // 시즌이 종료됐거나 시작 전이어도 활동 로그 적재(개인 월간 마일리지·크루 마일리지)는 절대 막지 않는다.
+  const season = await findActiveCrewSeasonForDate(activityDate, new Date(), activityAt)
+  const entry = season ? await getCrewSeasonEntry(season.id, member.crew_id) : null
+  const inSeason = Boolean(season && entry)
+
+  // 가민 마일리지 집계 기준: 연동 설정 시점(connected_at)과 무관하게 모든 러닝 활동(야외·트레드밀·트레일·트랙)을 반영한다.
+  // 시즌 기간 밖 활동은 season_id = null 로 두어 대항전 점수에는 들어가지 않고 개인 월간 마일리지에만 합산된다.
+  const rules = season ? resolveCrewRules(season, entry) : await getLatestCrewRules(member)
+
   // 같은 날 이미 인정된 거리(일일 상한 계산용)
   const { data: todayLogs, error: todayError } = await db
     .from('crew_mileage_logs')
     .select('credited_km')
     .eq('member_id', member.id)
     .eq('activity_date', activityDate)
+    .eq('mileage_counted', true)
   if (todayError && !isMissingCrewTable(todayError)) {
     console.error('[garmin] crewhub daily sum', todayError)
   }
@@ -713,7 +697,6 @@ export async function applyGarminActivityToCrewBattle(input: {
     0,
   )
 
-  const rules = resolveCrewRules(season, entry)
   const evaluation = evaluateCrewRules({
     category,
     distanceKm,
@@ -721,27 +704,24 @@ export async function applyGarminActivityToCrewBattle(input: {
     rules,
     creditedSoFarKm,
   })
-  if (!evaluation.accepted) {
-    console.info('[garmin] crewhub rule skip', {
-      summaryId: input.summaryId,
-      memberId: member.id,
-      reason: evaluation.reason,
-    })
-    return { known: true, applied: false, skipped: evaluation.reason ?? 'rule_rejected' }
-  }
 
   const durationRaw = Number(activity.durationInSeconds)
   const activityName =
     String(activity.activityName ?? activity.activityType ?? 'Garmin Run').trim() || 'Garmin Run'
 
+  // 룰상 인정되지 않는 기록(최소 거리 미달·미인정 종목·일일 상한 초과)도 활동 로그로는 남긴다(훈련 분석용 · 마일리지 미반영).
+  const ruleNote = evaluation.accepted
+    ? [evaluation.note, inSeason ? null : '월간 마일리지 반영'].filter(Boolean).join(' · ') || null
+    : `${evaluation.reason ?? '룰 미달'} · 훈련 분석용`
+
   const row = {
     crew_id: member.crew_id,
     member_id: member.id,
-    season_id: season.id,
+    season_id: inSeason ? (season?.id ?? null) : null,
     team_id: member.team_id,
     activity_date: activityDate,
     distance_km: distanceKm,
-    credited_km: evaluation.creditedKm,
+    credited_km: evaluation.accepted ? evaluation.creditedKm : 0,
     duration_seconds: Number.isFinite(durationRaw) && durationRaw > 0 ? Math.round(durationRaw) : null,
     activity_type: category,
     raw_activity_type: activity.activityType != null ? String(activity.activityType) : null,
@@ -749,9 +729,9 @@ export async function applyGarminActivityToCrewBattle(input: {
     source: 'garmin',
     garmin_summary_id: input.summaryId,
     verification_status: 'garmin_verified',
-    rule_note: evaluation.note || null,
+    rule_note: ruleNote,
     raw_payload: activity as unknown as Record<string, unknown>,
-    mileage_counted: true,
+    mileage_counted: evaluation.accepted,
   }
 
   const { error: insertError } = await db.from('crew_mileage_logs').insert(row)
@@ -763,6 +743,15 @@ export async function applyGarminActivityToCrewBattle(input: {
       return { known: true, applied: false, skipped: 'crew_tables_missing' }
     }
     throw new Error(insertError.message)
+  }
+
+  if (!evaluation.accepted) {
+    console.info('[garmin] crewhub rule skip', {
+      summaryId: input.summaryId,
+      memberId: member.id,
+      reason: evaluation.reason,
+    })
+    return { known: true, applied: false, creditedKm: 0, skipped: evaluation.reason ?? 'rule_rejected' }
   }
 
   return { known: true, applied: true, creditedKm: evaluation.creditedKm }
