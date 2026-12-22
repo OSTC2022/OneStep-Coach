@@ -6,7 +6,9 @@ export function shouldBypassSupabaseSession(pathname: string) {
     pathname === '/favicon.ico' ||
     pathname === '/sw.js' ||
     pathname === '/manifest.webmanifest' ||
-    pathname === '/manifest.json'
+    pathname === '/manifest.json' ||
+    pathname === '/robots.txt' ||
+    pathname === '/sitemap.xml'
   ) {
     return true
   }
