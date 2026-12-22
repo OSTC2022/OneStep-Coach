@@ -54,14 +54,14 @@ export function defaultGarminReturnPath(): string {
 }
 
 /**
- * 크루허브(CrewHub) 사이트 주소 — 가민 연동이 크루허브에서 시작됐을 때(/api/garmin/connect?mode=booster)
+ * 크루원(CrewOne) 사이트 주소 — 가민 연동이 크루원에서 시작됐을 때(/api/garmin/connect?mode=booster)
  * OAuth 승인 후 이 주소의 /me 로 되돌려 보낸다. (Vercel 환경변수 BOOSTER_SITE_URL)
  */
 export function getBoosterSiteUrl(): string {
   const configured = (process.env.BOOSTER_SITE_URL?.trim() ?? '').replace(/\/+$/, '')
-  // 예전 배포 주소(crewhub-kr.vercel.app · osa-booster.vercel.app)가 남아 있으면 공식 크루허브 주소로 돌려보낸다
-  if (!configured || /(crewhub-kr|osa-booster)\.vercel\.app/i.test(configured)) {
-    return 'https://crewhub.co.kr'
+  // 예전 주소(crewhub.co.kr · crewhub-kr.vercel.app · osa-booster.vercel.app)가 남아 있으면 공식 크루원 주소로 돌려보낸다
+  if (!configured || /crewhub\.co\.kr|crewhub-kr\.vercel\.app|osa-booster\.vercel\.app/i.test(configured)) {
+    return 'https://crewone.co.kr'
   }
   return configured
 }
