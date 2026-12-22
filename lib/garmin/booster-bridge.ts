@@ -633,6 +633,33 @@ export async function applyGarminActivityToCrewBattle(input: {
   }
   const member = memberData as Pick<CrewMemberRow, 'id' | 'crew_id' | 'name' | 'team_id'>
 
+  // 다중 크루(최대 2개) — 대항전·챌린지 실적은 회원당 '대항전 대표 크루(is_competition_crew)' 1곳에만 적재한다.
+  //  (crew_members.crew_id 는 주 크루일 뿐이므로, 대표 크루가 따로 있으면 그 크루로 기록한다 — 이중 집계 방지)
+  let competitionCrewId: string | null = member.crew_id ?? null
+  let competitionTeamId: string | null = member.team_id ?? null
+  try {
+    const { data: compData, error: compError } = await db
+      .from('crew_memberships')
+      .select('crew_id, team_id, join_status')
+      .eq('member_id', member.id)
+      .eq('is_competition_crew', true)
+      .maybeSingle()
+    if (!compError && compData) {
+      const comp = compData as { crew_id: string; team_id: string | null; join_status: string | null }
+      if (comp.crew_id && (comp.join_status ?? 'approved') === 'approved') {
+        competitionCrewId = comp.crew_id
+        competitionTeamId = comp.team_id ?? null
+      }
+    } else if (compError && !isMissingCrewTable(compError)) {
+      console.error('[garmin] crewhub competition membership', compError)
+    }
+  } catch (error) {
+    console.error('[garmin] crewhub competition membership failed', error)
+  }
+  if (!competitionCrewId) {
+    return { known: true, applied: false, skipped: 'no_crew' }
+  }
+
   const activity = input.activity
   const category = classifyCrewGarminActivity(
     String(activity.activityType ?? ''),
@@ -675,12 +702,12 @@ export async function applyGarminActivityToCrewBattle(input: {
   // 대항전 시즌 매칭(시즌 점수용) — 지금 진행 중(active)이고 활동 시각·날짜가 시즌 기간 안일 때만 season_id 를 붙인다.
   // 시즌이 종료됐거나 시작 전이어도 활동 로그 적재(개인 월간 마일리지·크루 마일리지)는 절대 막지 않는다.
   const season = await findActiveCrewSeasonForDate(activityDate, new Date(), activityAt)
-  const entry = season ? await getCrewSeasonEntry(season.id, member.crew_id) : null
+  const entry = season ? await getCrewSeasonEntry(season.id, competitionCrewId) : null
   const inSeason = Boolean(season && entry)
 
   // 가민 마일리지 집계 기준: 연동 설정 시점(connected_at)과 무관하게 모든 러닝 활동(야외·트레드밀·트레일·트랙)을 반영한다.
   // 시즌 기간 밖 활동은 season_id = null 로 두어 대항전 점수에는 들어가지 않고 개인 월간 마일리지에만 합산된다.
-  const rules = season ? resolveCrewRules(season, entry) : await getLatestCrewRules(member)
+  const rules = season ? resolveCrewRules(season, entry) : await getLatestCrewRules({ crew_id: competitionCrewId })
 
   // 같은 날 이미 인정된 거리(일일 상한 계산용)
   const { data: todayLogs, error: todayError } = await db
@@ -715,10 +742,10 @@ export async function applyGarminActivityToCrewBattle(input: {
     : `${evaluation.reason ?? '룰 미달'} · 훈련 분석용`
 
   const row = {
-    crew_id: member.crew_id,
+    crew_id: competitionCrewId,
     member_id: member.id,
     season_id: inSeason ? (season?.id ?? null) : null,
-    team_id: member.team_id,
+    team_id: competitionTeamId,
     activity_date: activityDate,
     distance_km: distanceKm,
     credited_km: evaluation.accepted ? evaluation.creditedKm : 0,
