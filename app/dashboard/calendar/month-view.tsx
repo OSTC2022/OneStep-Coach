@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { ko } from 'date-fns/locale'
 import { ChevronDown, ChevronUp } from 'lucide-react'
@@ -34,6 +34,8 @@ interface MonthViewProps {
   currentDate: Date
   selectedDate: Date
   onSelectDate: (date: Date) => void
+  /** `<` `>` 버튼과 동일한 이전(-1)/다음(1) 달 이동 핸들러 */
+  onNavigate?: (direction: -1 | 1) => void
   lessons: Lesson[]
   instructors: Instructor[]
   members: CalendarMemberSearchItem[]
@@ -62,11 +64,18 @@ const MIN_BOTTOM_PX_MOBILE = 160
 const DEFAULT_BOTTOM_PX = 420
 const DEFAULT_BOTTOM_PX_MOBILE = 420
 const RESIZE_HANDLE_PX = 20
+/** 좌우 스와이프 달 넘기기 — 최소 수평 이동(px) */
+const SWIPE_MIN_DX_PX = 50
+/** 좌우 스와이프 달 넘기기 — 수평 이동이 수직 이동보다 이 배율 이상 커야 함 */
+const SWIPE_DIRECTION_RATIO = 1.4
+/** 스와이프 직후 날짜 칸 클릭(선택 변경) 억제 시간(ms) */
+const SWIPE_CLICK_SUPPRESS_MS = 350
 
 export function MonthView({
   currentDate,
   selectedDate,
   onSelectDate,
+  onNavigate,
   lessons,
   instructors,
   members,
@@ -81,6 +90,85 @@ export function MonthView({
   const isMobile = useIsMobileViewport()
   const [gridExpanded, setGridExpanded] = useState(true)
   const containerRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const swipeStartRef = useRef<{ x: number; y: number; tracking: boolean } | null>(null)
+  const lastSwipeAtRef = useRef(0)
+
+  const navigateBySwipe = useCallback(
+    (direction: -1 | 1) => {
+      if (!onNavigate) return
+      lastSwipeAtRef.current = Date.now()
+      onNavigate(direction)
+      // 짧은 슬라이드 힌트 — transform/opacity만 사용해 레이아웃 흔들림(CLS) 없음
+      const el = gridRef.current
+      if (
+        el &&
+        typeof el.animate === 'function' &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ) {
+        el.animate(
+          [
+            {
+              opacity: 0.4,
+              transform: `translateX(${direction === 1 ? 16 : -16}px)`,
+            },
+            { opacity: 1, transform: 'translateX(0)' },
+          ],
+          { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        )
+      }
+    },
+    [onNavigate],
+  )
+
+  const handleGridTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    // 핀치 줌 등 멀티터치는 무시
+    if (e.touches.length !== 1) {
+      swipeStartRef.current = null
+      return
+    }
+    const touch = e.touches[0]
+    swipeStartRef.current = { x: touch.clientX, y: touch.clientY, tracking: true }
+  }, [])
+
+  const handleGridTouchMove = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current
+    if (!start || !start.tracking) return
+    if (e.touches.length !== 1) {
+      start.tracking = false
+      return
+    }
+    const touch = e.touches[0]
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
+    // 세로 스크롤이 뚜렷하게 우세해지면 이번 터치는 스와이프로 보지 않는다
+    if (Math.abs(dy) > 16 && Math.abs(dy) > Math.abs(dx) * SWIPE_DIRECTION_RATIO) {
+      start.tracking = false
+    }
+  }, [])
+
+  const handleGridTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      const start = swipeStartRef.current
+      swipeStartRef.current = null
+      if (!start || !start.tracking) return
+      if (e.touches.length > 0) return
+      const touch = e.changedTouches[0]
+      if (!touch) return
+      const dx = touch.clientX - start.x
+      const dy = touch.clientY - start.y
+      if (Math.abs(dx) < SWIPE_MIN_DX_PX) return
+      if (Math.abs(dx) <= Math.abs(dy) * SWIPE_DIRECTION_RATIO) return
+      // 왼쪽으로 밀면 다음 달, 오른쪽으로 밀면 이전 달
+      navigateBySwipe(dx < 0 ? 1 : -1)
+    },
+    [navigateBySwipe],
+  )
+
+  const handleGridTouchCancel = useCallback(() => {
+    swipeStartRef.current = null
+  }, [])
+
   const gridDates = getMonthGridDates(currentDate)
   const weeks = useMemo(
     () =>
@@ -153,10 +241,17 @@ export function MonthView({
       </div>
 
       <div
-        className="grid min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        ref={gridRef}
+        data-month-calendar-grid
+        className="grid min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain"
         style={{
           gridTemplateRows: `repeat(${visibleWeeks.length}, minmax(${MIN_WEEK_ROW_PX}px, 1fr))`,
+          touchAction: 'pan-y',
         }}
+        onTouchStart={handleGridTouchStart}
+        onTouchMove={handleGridTouchMove}
+        onTouchEnd={handleGridTouchEnd}
+        onTouchCancel={handleGridTouchCancel}
       >
         {visibleWeeks.map((week, wi) => (
           <div
@@ -183,7 +278,13 @@ export function MonthView({
                     isToday && !isSelected && 'bg-primary/5',
                     isSelected && 'bg-primary/10 ring-1 ring-inset ring-primary/50',
                   )}
-                  onClick={() => onSelectDate(date)}
+                  onClick={() => {
+                    // 스와이프 직후 발생하는 클릭으로 선택 날짜가 바뀌지 않게 한다
+                    if (Date.now() - lastSwipeAtRef.current < SWIPE_CLICK_SUPPRESS_MS) {
+                      return
+                    }
+                    onSelectDate(date)
+                  }}
                 >
                   <div className="flex h-5 shrink-0 items-center justify-center gap-0.5">
                     <span

@@ -1969,6 +1969,7 @@ export function LessonCalendar({
             currentDate={currentDate}
             selectedDate={agendaSelectedDate}
             onSelectDate={handleSelectAgendaDate}
+            onNavigate={handleNavigate}
             lessons={filteredLessons}
             instructors={instructors}
             members={members}
