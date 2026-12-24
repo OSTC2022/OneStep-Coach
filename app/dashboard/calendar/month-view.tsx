@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { ko } from 'date-fns/locale'
 import { ChevronDown, ChevronUp } from 'lucide-react'
@@ -128,6 +128,7 @@ export function MonthView({
   )
 
   const handleGridPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    // window pointerdown 리스너보다 먼저 실행될 수 있어 여기서도 기록한다
     activePointersRef.current.add(e.pointerId)
     // 핀치 줌 등 멀티터치는 무시
     if (activePointersRef.current.size > 1) {
@@ -146,41 +147,61 @@ export function MonthView({
     }
   }, [])
 
-  const handleGridPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    const swipe = swipeRef.current
-    if (!swipe || swipe.pointerId !== e.pointerId || !swipe.tracking) return
-    // 세로 스크롤이 뚜렷하게 우세해지면 이번 제스처는 스와이프로 보지 않는다
-    if (shouldCancelCalendarSwipe(e.clientX - swipe.x, e.clientY - swipe.y)) {
-      swipe.tracking = false
-    }
-  }, [])
-
-  const finishGridPointer = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>, canceled: boolean) => {
-      activePointersRef.current.delete(e.pointerId)
+  // 그리드 밖으로 포인터가 나가도 pointerup/cancel을 놓치지 않도록 window에서 추적한다
+  useEffect(() => {
+    const finishSwipe = (
+      pointerId: number,
+      clientX: number,
+      clientY: number,
+      canceled: boolean,
+    ) => {
+      activePointersRef.current.delete(pointerId)
       const swipe = swipeRef.current
+      if (!swipe || swipe.pointerId !== pointerId) return
       swipeRef.current = null
-      if (!swipe || swipe.pointerId !== e.pointerId) return
       if (canceled || !swipe.tracking) return
       if (activePointersRef.current.size > 0) return
       const direction = resolveCalendarSwipeDirection(
-        e.clientX - swipe.x,
-        e.clientY - swipe.y,
+        clientX - swipe.x,
+        clientY - swipe.y,
       )
       if (direction) navigateBySwipe(direction)
-    },
-    [navigateBySwipe],
-  )
+    }
 
-  const handleGridPointerUp = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => finishGridPointer(e, false),
-    [finishGridPointer],
-  )
+    const onPointerDown = (e: PointerEvent) => {
+      activePointersRef.current.add(e.pointerId)
+      const swipe = swipeRef.current
+      // 다른 손가락이 추가로 내려오면 멀티터치(핀치 등)로 보고 취소한다
+      if (swipe && swipe.pointerId !== e.pointerId) {
+        swipe.tracking = false
+      }
+    }
 
-  const handleGridPointerCancel = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => finishGridPointer(e, true),
-    [finishGridPointer],
-  )
+    const onPointerMove = (e: PointerEvent) => {
+      const swipe = swipeRef.current
+      if (!swipe || swipe.pointerId !== e.pointerId || !swipe.tracking) return
+      // 세로 스크롤이 뚜렷하게 우세해지면 이번 제스처는 스와이프로 보지 않는다
+      if (shouldCancelCalendarSwipe(e.clientX - swipe.x, e.clientY - swipe.y)) {
+        swipe.tracking = false
+      }
+    }
+
+    const onPointerUp = (e: PointerEvent) =>
+      finishSwipe(e.pointerId, e.clientX, e.clientY, false)
+    const onPointerCancel = (e: PointerEvent) =>
+      finishSwipe(e.pointerId, e.clientX, e.clientY, true)
+
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerCancel)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerCancel)
+    }
+  }, [navigateBySwipe])
 
   const gridDates = getMonthGridDates(currentDate)
   const weeks = useMemo(
@@ -262,9 +283,6 @@ export function MonthView({
           touchAction: 'pan-y',
         }}
         onPointerDown={handleGridPointerDown}
-        onPointerMove={handleGridPointerMove}
-        onPointerUp={handleGridPointerUp}
-        onPointerCancel={handleGridPointerCancel}
       >
         {visibleWeeks.map((week, wi) => (
           <div
