@@ -22,15 +22,19 @@ function PolicySection({
   )
 }
 
-function BulletList({ items }: { items: string[] }) {
+function BulletList({ items }: { items: ReactNode[] }) {
   return (
     <ul className="list-disc space-y-2 pl-5 marker:text-[color:var(--bs-lime)]">
-      {items.map((item) => (
-        <li key={item}>{item}</li>
+      {items.map((item, index) => (
+        <li key={index}>{item}</li>
       ))}
     </ul>
   )
 }
+
+const CONTACT_EMAIL = 'contact@onesteptc.com'
+const CONTACT_EMAIL_LINK_CLASS =
+  'text-[color:var(--bs-lime)] underline underline-offset-2 hover:opacity-80'
 
 export function PrivacyPolicyPage() {
   return (
@@ -163,7 +167,12 @@ export function PrivacyPolicyPage() {
                 'Representative: Kyojik Lee',
                 'Address: 3F, 393 Osan-ro, Osan-si, Gyeonggi-do, 18115, Republic of Korea',
                 'Phone: +82-31-375-6163',
-                'Email: allakj11@gmail.com',
+                <>
+                  Email:{' '}
+                  <a href={`mailto:${CONTACT_EMAIL}`} className={CONTACT_EMAIL_LINK_CLASS}>
+                    {CONTACT_EMAIL}
+                  </a>
+                </>,
               ]}
             />
           </PolicySection>
@@ -252,7 +261,12 @@ export function PrivacyPolicyPage() {
                 '대표자: 이교직',
                 '주소: 경기도 오산시 오산로 393, 3층 (우편번호 18115)',
                 '전화: 031-375-6163',
-                '이메일: allakj11@gmail.com',
+                <>
+                  이메일:{' '}
+                  <a href={`mailto:${CONTACT_EMAIL}`} className={CONTACT_EMAIL_LINK_CLASS}>
+                    {CONTACT_EMAIL}
+                  </a>
+                </>,
               ]}
             />
           </PolicySection>
