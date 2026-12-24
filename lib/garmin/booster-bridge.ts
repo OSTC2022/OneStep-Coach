@@ -7,6 +7,11 @@ import {
   garminActivityStartUtcIso,
 } from '@/lib/garmin/activity-parse'
 import type { GarminWebhookActivity } from '@/lib/garmin/types'
+import {
+  computeCrewSeasonCredit,
+  type CrewActivityCategory,
+  type CrewRuleSource,
+} from '@/lib/garmin/crew-rules'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 
 /**
@@ -21,38 +26,11 @@ import { createServiceRoleClient } from '@/lib/supabase/admin'
  *    crew_garmin_connections 양쪽에 있으면 각자의 룰로 동시에 업로드한다.
  *    (원스텝: 기존 applyGarminRunToMileage / 크루허브: 아래 applyGarminActivityToCrewBattle)
  *
- * ⚠️ 아래 룰 엔진(종목 분류·평가)은 크루허브 앱의 lib/rules.ts 와 같은 규칙을 미러링한다.
+ * ⚠️ 룰 엔진(종목 분류·시즌 점수 평가)은 크루원 앱의 lib/rules-core.ts 와 같은 규칙을 미러링한다.
+ *    · 개인 마일리지(credited_km)는 실제 원거리 100% — 어떤 룰도 적용하지 않는다.
+ *    · 최소 거리·일일 상한·주말 배수는 진행 중 시즌에 참전한 크루의 시즌 점수(season_counted_km)에만 적용.
  *    한쪽을 고치면 다른 쪽도 함께 고칠 것.
  */
-
-const CREW_ACTIVITY_CATEGORIES = [
-  'OUTDOOR_RUN',
-  'TREADMILL_RUN',
-  'TRAIL_RUN',
-  'TRACK_RUN',
-] as const
-type CrewActivityCategory = (typeof CREW_ACTIVITY_CATEGORIES)[number]
-
-const CREW_CATEGORY_LABEL: Record<CrewActivityCategory, string> = {
-  OUTDOOR_RUN: '야외 러닝',
-  TREADMILL_RUN: '트레드밀',
-  TRAIL_RUN: '트레일 러닝',
-  TRACK_RUN: '트랙 러닝',
-}
-
-type CrewRuleConfig = {
-  allowedTypes: string[]
-  minDistanceKm: number
-  dailyMaxKm: number
-  weekendBonusMultiplier: number
-}
-
-type CrewEvaluation = {
-  accepted: boolean
-  creditedKm: number
-  reason: string | null
-  note: string
-}
 
 export type CrewMemberRow = {
   id: string
@@ -85,9 +63,9 @@ type CrewSeasonRow = {
   ends_at?: string | null
   status?: string | null
   allowed_types: string[]
-  min_distance_km: number | string
-  daily_max_km: number | string
-  weekend_bonus_multiplier: number | string
+  min_distance_km: number | string | null
+  daily_max_km: number | string | null
+  weekend_bonus_multiplier: number | string | null
   is_active: boolean
 }
 
@@ -183,19 +161,6 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100
 }
 
-function isCrewCategory(value: unknown): value is CrewActivityCategory {
-  return (
-    typeof value === 'string' &&
-    (CREW_ACTIVITY_CATEGORIES as readonly string[]).includes(value)
-  )
-}
-
-function isWeekendDateKey(dateKey: string): boolean {
-  const [y, m, d] = dateKey.slice(0, 10).split('-').map(Number)
-  const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
-  return wd === 0 || wd === 6
-}
-
 function normalizeToken(value: string | null | undefined): string {
   return String(value ?? '')
     .trim()
@@ -238,79 +203,6 @@ export function classifyCrewGarminActivity(
     return 'OUTDOOR_RUN'
   }
   return null
-}
-
-function resolveCrewRules(season: CrewSeasonRow, entry: CrewSeasonEntryRow | null): CrewRuleConfig {
-  const seasonAllowed = Array.isArray(season.allowed_types)
-    ? season.allowed_types.filter(isCrewCategory)
-    : [...CREW_ACTIVITY_CATEGORIES]
-  const entryAllowed = Array.isArray(entry?.allowed_types)
-    ? entry!.allowed_types.filter(isCrewCategory)
-    : []
-  return {
-    allowedTypes: entryAllowed.length > 0 ? entryAllowed : seasonAllowed,
-    minDistanceKm: Number(entry?.min_distance_km ?? season.min_distance_km ?? 1),
-    dailyMaxKm: Number(entry?.daily_max_km ?? season.daily_max_km ?? 20),
-    weekendBonusMultiplier: Number(
-      entry?.weekend_bonus_multiplier ?? season.weekend_bonus_multiplier ?? 1,
-    ),
-  }
-}
-
-const DEFAULT_CREW_RULES: CrewRuleConfig = {
-  allowedTypes: [...CREW_ACTIVITY_CATEGORIES],
-  minDistanceKm: 1,
-  dailyMaxKm: 20,
-  weekendBonusMultiplier: 1.2,
-}
-
-function evaluateCrewRules(input: {
-  category: CrewActivityCategory
-  distanceKm: number
-  dateKey: string
-  rules: CrewRuleConfig
-  creditedSoFarKm: number
-}): CrewEvaluation {
-  const { category, distanceKm, dateKey, rules } = input
-  if (!Number.isFinite(distanceKm) || distanceKm <= 0) {
-    return { accepted: false, creditedKm: 0, reason: '거리 없음', note: '' }
-  }
-  if (!rules.allowedTypes.includes(category)) {
-    return {
-      accepted: false,
-      creditedKm: 0,
-      reason: `${CREW_CATEGORY_LABEL[category]} 미인정 종목`,
-      note: '',
-    }
-  }
-  if (distanceKm < rules.minDistanceKm) {
-    return {
-      accepted: false,
-      creditedKm: 0,
-      reason: `최소 거리(${rules.minDistanceKm}km) 미달`,
-      note: '',
-    }
-  }
-
-  const weekend = isWeekendDateKey(dateKey)
-  const multiplier = weekend ? Math.max(1, rules.weekendBonusMultiplier) : 1
-  const baseKm = round2(distanceKm * multiplier)
-  const remaining = round2(Math.max(0, rules.dailyMaxKm - input.creditedSoFarKm))
-  if (remaining <= 0) {
-    return {
-      accepted: false,
-      creditedKm: 0,
-      reason: `일일 인정 상한(${rules.dailyMaxKm}km) 도달`,
-      note: '',
-    }
-  }
-  const capped = baseKm > remaining
-  const creditedKm = round2(Math.min(baseKm, remaining))
-  const parts: string[] = []
-  if (weekend && multiplier > 1) parts.push(`주말 ${multiplier}배 적용`)
-  if (capped) parts.push(`일일 상한 ${rules.dailyMaxKm}km까지만 인정`)
-
-  return { accepted: true, creditedKm, reason: null, note: parts.join(' · ') }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -574,33 +466,6 @@ async function getCrewSeasonEntry(
   return (data as CrewSeasonEntryRow | null) ?? null
 }
 
-/**
- * 진행 중 시즌이 없거나 활동이 시즌 기간 밖일 때, 개인 월간 마일리지 적재에 쓸 룰.
- * 가장 최근 시즌(크루 오버라이드 포함)의 종목·최소 거리·일일 상한·주말 배수를 그대로 쓰고,
- * 시즌이 하나도 없으면 기본 룰(4개 러닝 종목 · 최소 1km · 일일 20km · 주말 1.2배)을 쓴다.
- */
-async function getLatestCrewRules(member: { crew_id: string }): Promise<CrewRuleConfig> {
-  try {
-    const db = createServiceRoleClient()
-    const { data, error } = await db
-      .from('crew_seasons')
-      .select('*')
-      .order('start_date', { ascending: false })
-      .limit(1)
-    if (error) {
-      if (!isMissingCrewTable(error)) console.error('[garmin] getLatestCrewRules', error)
-      return DEFAULT_CREW_RULES
-    }
-    const season = ((data as CrewSeasonRow[] | null) ?? [])[0] ?? null
-    if (!season) return DEFAULT_CREW_RULES
-    const entry = await getCrewSeasonEntry(season.id, member.crew_id)
-    return resolveCrewRules(season, entry)
-  } catch (error) {
-    console.error('[garmin] getLatestCrewRules failed', error)
-    return DEFAULT_CREW_RULES
-  }
-}
-
 export type CrewBattleFanoutResult = {
   /** garmin_user_id 가 크루허브에 연결된 크루원인지 */
   known: boolean
@@ -700,55 +565,52 @@ export async function applyGarminActivityToCrewBattle(input: {
   if (existing) return { known: true, applied: false, skipped: 'duplicate' }
 
   // 대항전 시즌 매칭(시즌 점수용) — 지금 진행 중(active)이고 활동 시각·날짜가 시즌 기간 안일 때만 season_id 를 붙인다.
-  // 시즌이 종료됐거나 시작 전이어도 활동 로그 적재(개인 월간 마일리지·크루 마일리지)는 절대 막지 않는다.
+  // 시즌이 종료됐거나 시작 전이어도 활동 로그 적재(개인 월간 마일리지)는 절대 막지 않는다.
   const season = await findActiveCrewSeasonForDate(activityDate, new Date(), activityAt)
   const entry = season ? await getCrewSeasonEntry(season.id, competitionCrewId) : null
-  const inSeason = Boolean(season && entry)
 
-  // 가민 마일리지 집계 기준: 연동 설정 시점(connected_at)과 무관하게 모든 러닝 활동(야외·트레드밀·트레일·트랙)을 반영한다.
-  // 시즌 기간 밖 활동은 season_id = null 로 두어 대항전 점수에는 들어가지 않고 개인 월간 마일리지에만 합산된다.
-  const rules = season ? resolveCrewRules(season, entry) : await getLatestCrewRules({ crew_id: competitionCrewId })
-
-  // 같은 날 이미 인정된 거리(일일 상한 계산용)
-  const { data: todayLogs, error: todayError } = await db
-    .from('crew_mileage_logs')
-    .select('credited_km')
-    .eq('member_id', member.id)
-    .eq('activity_date', activityDate)
-    .eq('mileage_counted', true)
-  if (todayError && !isMissingCrewTable(todayError)) {
-    console.error('[garmin] crewhub daily sum', todayError)
+  // 개인 마일리지 = 실제 원거리 100% (어떤 룰도 적용하지 않는다).
+  // 시즌/대항전 점수(season_counted_km)만 "진행 중 시즌 + 참전 크루(entry)"일 때, 그 시즌/크루가 설정한 룰로 계산한다.
+  let seasonCountedSoFarKm = 0
+  if (season && entry) {
+    const { data: todaySeasonLogs, error: todaySeasonError } = await db
+      .from('crew_mileage_logs')
+      .select('season_counted_km')
+      .eq('member_id', member.id)
+      .eq('activity_date', activityDate)
+      .eq('season_id', season.id)
+      .not('season_counted_km', 'is', null)
+    if (todaySeasonError && !isMissingCrewTable(todaySeasonError)) {
+      console.error('[garmin] crewhub season daily sum', todaySeasonError)
+    }
+    seasonCountedSoFarKm = ((todaySeasonLogs as { season_counted_km: number | string | null }[]) ?? []).reduce(
+      (sum, row) => sum + Number(row.season_counted_km ?? 0),
+      0,
+    )
   }
-  const creditedSoFarKm = ((todayLogs as { credited_km: number | string }[]) ?? []).reduce(
-    (sum, row) => sum + Number(row.credited_km ?? 0),
-    0,
-  )
-
-  const evaluation = evaluateCrewRules({
+  const seasonCredit = computeCrewSeasonCredit({
     category,
     distanceKm,
     dateKey: activityDate,
-    rules,
-    creditedSoFarKm,
+    seasonId: season?.id ?? null,
+    season: season as CrewRuleSource | null,
+    entry: entry as CrewRuleSource | null,
+    seasonCountedSoFarKm,
   })
 
   const durationRaw = Number(activity.durationInSeconds)
   const activityName =
     String(activity.activityName ?? activity.activityType ?? 'Garmin Run').trim() || 'Garmin Run'
 
-  // 룰상 인정되지 않는 기록(최소 거리 미달·미인정 종목·일일 상한 초과)도 활동 로그로는 남긴다(훈련 분석용 · 마일리지 미반영).
-  const ruleNote = evaluation.accepted
-    ? [evaluation.note, inSeason ? null : '월간 마일리지 반영'].filter(Boolean).join(' · ') || null
-    : `${evaluation.reason ?? '룰 미달'} · 훈련 분석용`
-
   const row = {
     crew_id: competitionCrewId,
     member_id: member.id,
-    season_id: inSeason ? (season?.id ?? null) : null,
+    season_id: seasonCredit.seasonId,
     team_id: competitionTeamId,
     activity_date: activityDate,
     distance_km: distanceKm,
-    credited_km: evaluation.accepted ? evaluation.creditedKm : 0,
+    credited_km: distanceKm,
+    season_counted_km: seasonCredit.seasonCountedKm,
     duration_seconds: Number.isFinite(durationRaw) && durationRaw > 0 ? Math.round(durationRaw) : null,
     activity_type: category,
     raw_activity_type: activity.activityType != null ? String(activity.activityType) : null,
@@ -756,9 +618,9 @@ export async function applyGarminActivityToCrewBattle(input: {
     source: 'garmin',
     garmin_summary_id: input.summaryId,
     verification_status: 'garmin_verified',
-    rule_note: ruleNote,
+    rule_note: null,
     raw_payload: activity as unknown as Record<string, unknown>,
-    mileage_counted: evaluation.accepted,
+    mileage_counted: true,
   }
 
   const { error: insertError } = await db.from('crew_mileage_logs').insert(row)
@@ -772,14 +634,5 @@ export async function applyGarminActivityToCrewBattle(input: {
     throw new Error(insertError.message)
   }
 
-  if (!evaluation.accepted) {
-    console.info('[garmin] crewhub rule skip', {
-      summaryId: input.summaryId,
-      memberId: member.id,
-      reason: evaluation.reason,
-    })
-    return { known: true, applied: false, creditedKm: 0, skipped: evaluation.reason ?? 'rule_rejected' }
-  }
-
-  return { known: true, applied: true, creditedKm: evaluation.creditedKm }
+  return { known: true, applied: true, creditedKm: distanceKm }
 }
