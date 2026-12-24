@@ -27,6 +27,10 @@ import { CalendarPanelResizeHandle } from './calendar-panel-resize-handle'
 import { Button } from '@/components/ui/button'
 import { useCalendarPanelSplit } from '@/lib/calendar-panel-split'
 import { useIsMobileViewport } from '@/hooks/use-min-md'
+import {
+  resolveCalendarSwipeDirection,
+  shouldCancelCalendarSwipe,
+} from '@/lib/calendar-swipe'
 
 import type { MemoQuickAddPayload } from './month-memo-input'
 
@@ -64,10 +68,6 @@ const MIN_BOTTOM_PX_MOBILE = 160
 const DEFAULT_BOTTOM_PX = 420
 const DEFAULT_BOTTOM_PX_MOBILE = 420
 const RESIZE_HANDLE_PX = 20
-/** 좌우 스와이프 달 넘기기 — 최소 수평 이동(px) */
-const SWIPE_MIN_DX_PX = 50
-/** 좌우 스와이프 달 넘기기 — 수평 이동이 수직 이동보다 이 배율 이상 커야 함 */
-const SWIPE_DIRECTION_RATIO = 1.4
 /** 스와이프 직후 날짜 칸 클릭(선택 변경) 억제 시간(ms) */
 const SWIPE_CLICK_SUPPRESS_MS = 350
 
@@ -91,7 +91,13 @@ export function MonthView({
   const [gridExpanded, setGridExpanded] = useState(true)
   const containerRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
-  const swipeStartRef = useRef<{ x: number; y: number; tracking: boolean } | null>(null)
+  const swipeRef = useRef<{
+    pointerId: number
+    x: number
+    y: number
+    tracking: boolean
+  } | null>(null)
+  const activePointersRef = useRef<Set<number>>(new Set())
   const lastSwipeAtRef = useRef(0)
 
   const navigateBySwipe = useCallback(
@@ -121,53 +127,60 @@ export function MonthView({
     [onNavigate],
   )
 
-  const handleGridTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+  const handleGridPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.add(e.pointerId)
     // 핀치 줌 등 멀티터치는 무시
-    if (e.touches.length !== 1) {
-      swipeStartRef.current = null
+    if (activePointersRef.current.size > 1) {
+      swipeRef.current = null
       return
     }
-    const touch = e.touches[0]
-    swipeStartRef.current = { x: touch.clientX, y: touch.clientY, tracking: true }
-  }, [])
-
-  const handleGridTouchMove = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
-    const start = swipeStartRef.current
-    if (!start || !start.tracking) return
-    if (e.touches.length !== 1) {
-      start.tracking = false
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+      swipeRef.current = null
       return
     }
-    const touch = e.touches[0]
-    const dx = touch.clientX - start.x
-    const dy = touch.clientY - start.y
-    // 세로 스크롤이 뚜렷하게 우세해지면 이번 터치는 스와이프로 보지 않는다
-    if (Math.abs(dy) > 16 && Math.abs(dy) > Math.abs(dx) * SWIPE_DIRECTION_RATIO) {
-      start.tracking = false
+    swipeRef.current = {
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      tracking: true,
     }
   }, [])
 
-  const handleGridTouchEnd = useCallback(
-    (e: React.TouchEvent<HTMLDivElement>) => {
-      const start = swipeStartRef.current
-      swipeStartRef.current = null
-      if (!start || !start.tracking) return
-      if (e.touches.length > 0) return
-      const touch = e.changedTouches[0]
-      if (!touch) return
-      const dx = touch.clientX - start.x
-      const dy = touch.clientY - start.y
-      if (Math.abs(dx) < SWIPE_MIN_DX_PX) return
-      if (Math.abs(dx) <= Math.abs(dy) * SWIPE_DIRECTION_RATIO) return
-      // 왼쪽으로 밀면 다음 달, 오른쪽으로 밀면 이전 달
-      navigateBySwipe(dx < 0 ? 1 : -1)
+  const handleGridPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const swipe = swipeRef.current
+    if (!swipe || swipe.pointerId !== e.pointerId || !swipe.tracking) return
+    // 세로 스크롤이 뚜렷하게 우세해지면 이번 제스처는 스와이프로 보지 않는다
+    if (shouldCancelCalendarSwipe(e.clientX - swipe.x, e.clientY - swipe.y)) {
+      swipe.tracking = false
+    }
+  }, [])
+
+  const finishGridPointer = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>, canceled: boolean) => {
+      activePointersRef.current.delete(e.pointerId)
+      const swipe = swipeRef.current
+      swipeRef.current = null
+      if (!swipe || swipe.pointerId !== e.pointerId) return
+      if (canceled || !swipe.tracking) return
+      if (activePointersRef.current.size > 0) return
+      const direction = resolveCalendarSwipeDirection(
+        e.clientX - swipe.x,
+        e.clientY - swipe.y,
+      )
+      if (direction) navigateBySwipe(direction)
     },
     [navigateBySwipe],
   )
 
-  const handleGridTouchCancel = useCallback(() => {
-    swipeStartRef.current = null
-  }, [])
+  const handleGridPointerUp = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => finishGridPointer(e, false),
+    [finishGridPointer],
+  )
+
+  const handleGridPointerCancel = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => finishGridPointer(e, true),
+    [finishGridPointer],
+  )
 
   const gridDates = getMonthGridDates(currentDate)
   const weeks = useMemo(
@@ -248,10 +261,10 @@ export function MonthView({
           gridTemplateRows: `repeat(${visibleWeeks.length}, minmax(${MIN_WEEK_ROW_PX}px, 1fr))`,
           touchAction: 'pan-y',
         }}
-        onTouchStart={handleGridTouchStart}
-        onTouchMove={handleGridTouchMove}
-        onTouchEnd={handleGridTouchEnd}
-        onTouchCancel={handleGridTouchCancel}
+        onPointerDown={handleGridPointerDown}
+        onPointerMove={handleGridPointerMove}
+        onPointerUp={handleGridPointerUp}
+        onPointerCancel={handleGridPointerCancel}
       >
         {visibleWeeks.map((week, wi) => (
           <div
