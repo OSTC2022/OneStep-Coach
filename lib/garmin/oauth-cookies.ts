@@ -78,18 +78,21 @@ export async function readGarminOAuthCookies(): Promise<{
   }
 }
 
-function sanitizeReturnPath(raw: string | null | undefined): string {
+export function sanitizeReturnPath(raw: string | null | undefined): string {
   const value = (raw ?? '').trim()
   if (!value.startsWith('/') || value.startsWith('//') || value.includes('://')) {
     return defaultGarminReturnPath()
   }
+  const path = value.split('?')[0] || ''
   if (
-    value.startsWith('/dashboard/my') ||
-    value.startsWith('/dashboard/running-portal') ||
-    value.startsWith('/dashboard/profile') ||
-    value.startsWith('/dashboard/my/profile')
+    path === '/pace' ||
+    path.startsWith('/pace/') ||
+    path.startsWith('/dashboard/my') ||
+    path.startsWith('/dashboard/running-portal') ||
+    path.startsWith('/dashboard/profile') ||
+    path.startsWith('/dashboard/my/profile')
   ) {
-    return value.split('?')[0] || defaultGarminReturnPath()
+    return path || defaultGarminReturnPath()
   }
   return defaultGarminReturnPath()
 }

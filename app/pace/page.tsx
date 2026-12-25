@@ -74,6 +74,7 @@ export default async function PacePage() {
         defaultHrMax={data.defaultHrMax}
         defaultHrRest={data.garminRestingHr}
         garminMaxHr={data.garminMaxHr}
+        isGarminConnected={data.isGarminConnected}
       />
     </main>
   )

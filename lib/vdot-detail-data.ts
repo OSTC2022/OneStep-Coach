@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { formatDurationFromSeconds, isGarminRunningActivity } from '@/lib/garmin/activity-parse'
+import { getGarminConnectionByMemberId } from '@/lib/garmin/connections'
 import { getKstDateKey } from '@/lib/date'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { computeVdotTrainingSummary, type GarminTrainingLog } from '@/lib/training-vdot'
@@ -72,6 +73,8 @@ export type VdotDetailData = {
   garminMaxHr: number | null
   /** 가민 wellness 최근 안정시 심박수 — HRrest 기본 제안용 */
   garminRestingHr: number | null
+  /** 현재 로그인한 회원 본인이 garmin_connections 에 연결돼 있는지 (러닝 기록 0건이어도 연동 완료로 안내) */
+  isGarminConnected: boolean
 }
 
 export const EMPTY_VDOT_DETAIL_DATA: VdotDetailData = {
@@ -83,6 +86,7 @@ export const EMPTY_VDOT_DETAIL_DATA: VdotDetailData = {
   defaultHrMax: 175,
   garminMaxHr: null,
   garminRestingHr: null,
+  isGarminConnected: false,
   checklist: {
     pb5k: null,
     pb10k: null,
@@ -180,7 +184,7 @@ export async function loadVdotDetailData(member: Member): Promise<VdotDetailData
   const db = createServiceRoleClient()
   const today = getKstDateKey()
 
-  const [activitiesRes, recordsRes, wellnessRes] = await Promise.all([
+  const [activitiesRes, recordsRes, wellnessRes, garminConnection] = await Promise.all([
     db
       .from('garmin_activities')
       .select(
@@ -203,6 +207,11 @@ export async function loadVdotDetailData(member: Member): Promise<VdotDetailData
       .not('resting_hr', 'is', null)
       .order('metric_date', { ascending: false })
       .limit(1),
+    // 본인(member.id)의 가민 연동 여부만 확인 — 타인 연결은 조회하지 않는다
+    getGarminConnectionByMemberId(member.id).catch((error) => {
+      console.warn('[vdot-detail] garmin_connections read failed', error instanceof Error ? error.message : error)
+      return null
+    }),
   ])
 
   if (activitiesRes.error) {
@@ -344,6 +353,7 @@ export async function loadVdotDetailData(member: Member): Promise<VdotDetailData
     defaultHrMax: 175,
     garminMaxHr: maxObservedHr,
     garminRestingHr,
+    isGarminConnected: Boolean(garminConnection),
     checklist: {
       pb5k: pb['5km'],
       pb10k: pb['10km'],

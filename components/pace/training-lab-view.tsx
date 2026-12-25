@@ -54,6 +54,8 @@ export type TrainingLabViewProps = {
   garminMaxHr?: number | null;
   /** 가민 wellness 최근 안정시 심박수 — HRrest 기본 제안용 */
   defaultHrRest?: number | null;
+  /** 로그인 회원 본인의 가민 연동(garmin_connections) 여부 — 비로그인은 항상 false */
+  isGarminConnected?: boolean;
 };
 
 /** localStorage 는 외부 저장소 — 구독 이벤트 없이 하이드레이션 후 스냅샷만 읽는다 */
@@ -398,6 +400,7 @@ export function TrainingLabView({
   defaultHrMax = DEFAULT_HR_MAX,
   defaultHrRest = null,
   garminMaxHr = null,
+  isGarminConnected = false,
 }: TrainingLabViewProps) {
   const initialRun = runs.find((r) => r.id === defaultRunId) ?? runs.find((r) => r.avgHr != null) ?? runs[0] ?? null;
   // 가민 기록이 없는 회원은 「직접 입력」 탭을 기본으로 열고 예시값(10.01km · 46:13 · 121bpm)으로 시작한다
@@ -470,6 +473,13 @@ export function TrainingLabView({
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const garminMaxHrSuggest = normalizeGarminMaxHr(garminMaxHr);
+  // 카카오톡 인앱 브라우저로 열린 비로그인 게스트 — UA 는 하이드레이션 후에만 확인한다
+  const [isKakaoTalk, setIsKakaoTalk] = useState(false);
+  useEffect(() => {
+    if (typeof navigator !== "undefined" && /KAKAOTALK/i.test(navigator.userAgent)) {
+      setIsKakaoTalk(true);
+    }
+  }, []);
 
   useEffect(
     () => () => {
@@ -709,19 +719,27 @@ export function TrainingLabView({
 
       {isGuest ? (
         <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#A3E635]/25 bg-[#A3E635]/[0.07] px-3.5 py-3"
+          className="rounded-2xl border border-[#A3E635]/30 bg-[#A3E635]/[0.08] px-3.5 py-3.5"
           data-testid="vdot-guest-banner"
         >
-          <p className="min-w-0 text-[12px] leading-snug font-semibold text-white/75">
-            로그인하면 내 가민 기록으로 <b className="font-extrabold text-white">VDOT · 훈련 페이스 · 심박 구간</b>을 자동으로 채워 드려요.
+          <p className="text-[13px] leading-snug font-semibold text-white/80">
+            지금은 <b className="font-extrabold text-white">둘러보기(비로그인)</b> 화면이에요. 로그인하면 내 가민 기록이 바로 보여요.
           </p>
           <a
             href="/auth/login?next=/pace"
-            className="shrink-0 rounded-xl bg-[#A3E635] px-3 py-1.5 text-[11.5px] font-extrabold text-[#0A0F14] no-underline"
+            className="mt-2.5 inline-flex w-full items-center justify-center rounded-xl bg-[#A3E635] px-3.5 py-2.5 text-[13px] font-extrabold text-[#0A0F14] no-underline"
             data-testid="vdot-guest-login"
           >
-            로그인
+            로그인하고 내 기록 보기
           </a>
+          {isKakaoTalk ? (
+            <p
+              className="mt-2 text-[11.5px] leading-snug font-semibold text-white/60"
+              data-testid="vdot-kakao-guide"
+            >
+              카톡에서 여셨다면 오른쪽 위 ⋮ → 브라우저에서 열기 후 로그인해 주세요.
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -764,31 +782,50 @@ export function TrainingLabView({
           </div>
 
           {!hasGarminRuns ? (
-            <div
-              className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#A3E635]/8 px-3 py-2.5"
-              data-testid="vdot-garmin-cta"
-            >
-              <p className="min-w-0 text-[11.5px] leading-snug font-semibold text-white/70">
-                {isGuest
-                  ? "로그인 후 가민을 연동하면 최근 러닝 기록으로 VDOT·훈련 페이스를 자동으로 계산해."
-                  : "가민을 연동하면 최근 러닝 기록으로 VDOT·훈련 페이스를 자동으로 계산해."}
-              </p>
-              {isGuest ? (
+            isGuest ? (
+              <div
+                className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#A3E635]/8 px-3 py-2.5"
+                data-testid="vdot-garmin-cta"
+              >
+                <p className="min-w-0 text-[11.5px] leading-snug font-semibold text-white/70">
+                  로그인 후 가민을 연동하면 최근 러닝 기록으로 VDOT·훈련 페이스를 자동으로 계산해.
+                </p>
                 <a
                   href="/auth/login?next=/pace"
                   className="shrink-0 rounded-xl bg-[#A3E635] px-3 py-1.5 text-[11.5px] font-extrabold text-[#0A0F14] no-underline"
                 >
                   로그인
                 </a>
-              ) : (
+              </div>
+            ) : isGarminConnected ? (
+              <div
+                className="mt-2.5 flex items-center gap-2 rounded-xl border border-[#A3E635]/30 bg-[#A3E635]/10 px-3 py-2.5"
+                data-testid="vdot-garmin-connected-badge"
+              >
+                <span aria-hidden="true" className="shrink-0 text-[13px] font-black text-[#A3E635]">
+                  ✓
+                </span>
+                <p className="min-w-0 text-[12px] leading-snug font-extrabold text-[#A3E635]">
+                  가민 연동 완료 · 연동 이후 새로 뛴 러닝부터 자동으로 올라와요.
+                </p>
+              </div>
+            ) : (
+              <div
+                className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#A3E635]/8 px-3 py-2.5"
+                data-testid="vdot-garmin-cta"
+              >
+                <p className="min-w-0 text-[11.5px] leading-snug font-semibold text-white/70">
+                  가민을 연동하면 최근 러닝 기록으로 VDOT·훈련 페이스를 자동으로 계산해.
+                </p>
                 <a
                   href="/api/garmin/connect?return=%2Fpace"
                   className="shrink-0 rounded-xl bg-[#A3E635] px-3 py-1.5 text-[11.5px] font-extrabold text-[#0A0F14] no-underline"
+                  data-testid="vdot-garmin-connect"
                 >
                   ⌚ 가민 연동하기
                 </a>
-              )}
-            </div>
+              </div>
+            )
           ) : null}
 
           {mode === "garmin" ? (
