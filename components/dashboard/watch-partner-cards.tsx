@@ -78,7 +78,7 @@ export function WatchPartnerCards({
               </p>
               <span
                 data-testid={`watch-partner-${partner.id}-badge`}
-                className="ml-auto shrink-0 rounded-full border border-[#AAFF00]/35 bg-[#AAFF00]/10 px-2 py-0.5 text-[10px] leading-none font-bold whitespace-nowrap text-[#AAFF00]"
+                className="ml-auto shrink-0 rounded-full border border-[#AAFF00]/35 bg-[#AAFF00]/10 px-2.5 py-0.5 text-[10px] leading-none font-bold whitespace-nowrap text-[#AAFF00]"
               >
                 {approved ? APPROVED_BADGE : PENDING_BADGE}
               </span>
