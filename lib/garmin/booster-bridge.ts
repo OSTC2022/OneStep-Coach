@@ -15,6 +15,7 @@ import {
 } from '@/lib/garmin/crew-rules'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import {
+  hasActivityDetailsData,
   mergeActivityDetailsIntoRaw,
   type GarminActivityDetailsRawFragment,
 } from '@/lib/garmin/activity-details'
@@ -597,8 +598,9 @@ export async function applyGarminActivityToCrewBattle(input: {
     candidateSummaryIds: [input.summaryId, activityIdStr].filter(Boolean),
     activityId: activityIdStr || null,
   })
-  const detailsFragment: GarminActivityDetailsRawFragment | null =
-    storedDetails && storedDetails.laps.length > 0 ? storedDetails : null
+  const detailsFragment: GarminActivityDetailsRawFragment | null = hasActivityDetailsData(storedDetails)
+    ? storedDetails
+    : null
 
   // 중복 웹훅 방지 (idempotency): 같은 garmin summaryId 는 한 번만
   const { data: existing, error: existingError } = await db

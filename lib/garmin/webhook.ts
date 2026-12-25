@@ -35,6 +35,7 @@ import {
   buildActivityDetailsFragment,
   collectWebhookActivityDetails,
   getGarminActivityDetailUserId,
+  hasActivityDetailsData,
   mergeActivityDetailsIntoRaw,
   mergeSummaryRawPayload,
   type GarminActivityDetailItem,
@@ -85,7 +86,7 @@ async function upsertGarminActivity(input: {
     candidateSummaryIds: [input.summaryId, activityIdStr].filter((v): v is string => Boolean(v)),
     activityId: activityIdStr,
   })
-  if (storedDetails && storedDetails.laps.length > 0) {
+  if (hasActivityDetailsData(storedDetails)) {
     rawPayload = mergeActivityDetailsIntoRaw(rawPayload, storedDetails)
   }
 
@@ -237,6 +238,7 @@ async function processActivityDetails(item: GarminActivityDetailItem): Promise<v
     console.info('[garmin] activityDetails merged into garmin_activities', {
       summaryId,
       laps: fragment.laps.length,
+      routePoints: fragment.routePoints?.length ?? 0,
       updated,
     })
   }
@@ -250,6 +252,7 @@ async function processActivityDetails(item: GarminActivityDetailItem): Promise<v
     console.info('[garmin] activityDetails merged into crew_mileage_logs', {
       summaryId,
       laps: fragment.laps.length,
+      routePoints: fragment.routePoints?.length ?? 0,
       updated,
     })
   }

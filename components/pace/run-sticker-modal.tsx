@@ -8,6 +8,8 @@ import {
   STICKER_ACCENTS,
   STICKER_DEFAULT_ACCENT,
   STICKER_HEIGHT,
+  STICKER_NO_ROUTE_SUB,
+  STICKER_NO_ROUTE_TITLE,
   STICKER_NO_SPLIT_SUB,
   STICKER_NO_SPLIT_TITLE,
   STICKER_TEMPLATES,
@@ -20,6 +22,23 @@ import {
   type StickerRunRecord,
   type StickerTextThemeId,
 } from "@/lib/run-sticker";
+
+const N_TEMPLATES = STICKER_TEMPLATES.length;
+
+/**
+ * 무한 순환 캐러셀 슬라이드 — [마지막 클론, 1..8번 실제, 1번 클론].
+ *  · 1번에서 왼쪽으로 밀면 왼쪽 클론(8번)이 자연스럽게 따라오고, 스냅이 끝나면 실제 8번으로 순간 이동한다.
+ *  · 8번에서 오른쪽으로 밀면 오른쪽 클론(1번) → 실제 1번으로 순간 이동한다.
+ */
+const CAROUSEL_SLIDES: readonly { pos: number; templateIndex: number; isClone: boolean }[] = [
+  { pos: 0, templateIndex: N_TEMPLATES - 1, isClone: true },
+  ...STICKER_TEMPLATES.map((_, i) => ({ pos: i + 1, templateIndex: i, isClone: false })),
+  { pos: N_TEMPLATES + 1, templateIndex: 0, isClone: true },
+];
+
+function slideLogicalIndex(pos: number): number {
+  return (((pos - 1) % N_TEMPLATES) + N_TEMPLATES) % N_TEMPLATES;
+}
 
 /** 다크 UI용 체크보드 — 투명 여백을 보여 주는 미리보기 판 */
 const CHECKER_STYLE: React.CSSProperties = {
@@ -45,7 +64,7 @@ function triggerDownload(blob: Blob, fileName: string): void {
  * 원스텝 투명 PNG 오버레이 스티커 공유 모달 (순수 클라이언트 Canvas · 추가 비용 0)
  *
  *  · 인스타 스토리 9:16(1080×1920) — 실제 저장·복사 PNG 는 완전 투명 배경(α=0).
- *  · 원스텝 다크+라임(#0A0F14 + #A3E635) 톤 · 체크보드 미리보기 + 좌우 스와이프 캐러셀 + 점 인디케이터 템플릿 7종.
+ *  · 원스텝 다크+라임(#0A0F14 + #A3E635) 톤 · 체크보드 미리보기 + 무한 순환(wrap-around) 좌우 스와이프 캐러셀 + 점 인디케이터 템플릿 8종.
  *  · 텍스트 테마(화이트/블랙) · 포인트 컬러(라임/블루/오렌지 · 기본 라임).
  *  · 다운로드 · 이미지 클립보드 복사 · Web Share 시트(미지원 시 다운로드 폴백).
  *  · createPortal(document.body) → 스크롤 위치와 무관하게 화면 정중앙 고정.
@@ -62,15 +81,27 @@ export function RunStickerModal({
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(0);
+  const [sliderPos, setSliderPos] = useState(1); // 0=마지막 클론, 1..8=실제, 9=첫 클론
   const [theme, setTheme] = useState<StickerTextThemeId>("white");
   const [accent, setAccent] = useState<StickerAccentId>(STICKER_DEFAULT_ACCENT);
   const [busy, setBusy] = useState<null | "download" | "copy" | "share">(null);
   const [message, setMessage] = useState<string | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const canvasRefs = useRef<Array<HTMLCanvasElement | null>>([]);
+  const indexRef = useRef(0);
+  const settleTimerRef = useRef<number | null>(null);
+  indexRef.current = index;
 
-  // 모달은 부모가 key(기록 id)로 다시 마운트하므로 열릴 때마다 첫 템플릿부터 시작한다
-  // (열림 상태에서 setState 하는 effect 없이 초기화)
+  // 모달은 부모가 key(기록 id)로 다시 마운트하므로 열릴 때마다 첫 템플릿(실제 1번 = 위치 1)부터 시작한다
+  useEffect(() => {
+    if (!open) return;
+    const el = scrollerRef.current;
+    if (!el) return;
+    const raf = requestAnimationFrame(() => {
+      if (el.clientWidth > 0) el.scrollLeft = el.clientWidth;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
 
   // Esc 닫기 + 배경 스크롤 잠금
   useEffect(() => {
@@ -84,6 +115,10 @@ export function RunStickerModal({
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
+      if (settleTimerRef.current != null) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
     };
   }, [open, onClose]);
 
@@ -92,29 +127,61 @@ export function RunStickerModal({
     [record, hrMax],
   );
 
-  // 활성 템플릿 ±1 슬라이드만 그린다 (7장 전체 렌더 부담 최소화)
+  // 현재 위치 ±1 슬라이드만 그린다 (클론 2장 포함 10장 전체 렌더 부담 최소화)
+  //  · 클론에 닿으면 순간 치환될 실제 슬라이드도 미리 그려 빈 프레임이 없게 한다
   useEffect(() => {
     if (!open || !record) return;
-    for (let i = Math.max(0, index - 1); i <= Math.min(STICKER_TEMPLATES.length - 1, index + 1); i += 1) {
-      const canvas = canvasRefs.current[i];
-      if (!canvas) continue;
+    const positions = new Set<number>();
+    for (let p = Math.max(0, sliderPos - 1); p <= Math.min(CAROUSEL_SLIDES.length - 1, sliderPos + 1); p += 1) {
+      positions.add(p);
+    }
+    if (sliderPos === 0) positions.add(N_TEMPLATES);
+    if (sliderPos === N_TEMPLATES + 1) positions.add(1);
+    for (const p of positions) {
+      const slide = CAROUSEL_SLIDES[p];
+      const canvas = canvasRefs.current[p];
+      if (!slide || !canvas) continue;
       renderRunSticker(canvas, {
-        template: STICKER_TEMPLATES[i].id,
+        template: STICKER_TEMPLATES[slide.templateIndex].id,
         theme,
         accent,
         record,
         hrMax: hrMax ?? 175,
       });
     }
-  }, [open, record, index, theme, accent, hrMax]);
+  }, [open, record, sliderPos, theme, accent, hrMax]);
+
+  const settleWrapAround = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el || el.clientWidth <= 0) return;
+    const width = el.clientWidth;
+    const pos = Math.round(el.scrollLeft / width);
+    if (pos <= 0) {
+      // 왼쪽 클론(마지막 템플릿) → 실제 마지막 슬라이드로 순간 이동
+      el.scrollLeft = N_TEMPLATES * width;
+      setSliderPos(N_TEMPLATES);
+      setIndex(N_TEMPLATES - 1);
+    } else if (pos >= N_TEMPLATES + 1) {
+      // 오른쪽 클론(첫 템플릿) → 실제 첫 슬라이드로 순간 이동
+      el.scrollLeft = width;
+      setSliderPos(1);
+      setIndex(0);
+    }
+  }, []);
 
   const goTo = useCallback((next: number) => {
-    const clamped = Math.max(0, Math.min(STICKER_TEMPLATES.length - 1, next));
-    setIndex(clamped);
+    const logical = ((next % N_TEMPLATES) + N_TEMPLATES) % N_TEMPLATES;
+    const current = indexRef.current;
+    // 1번에서 왼쪽으로 한 칸 = 왼쪽 클론(8번), 8번에서 오른쪽으로 한 칸 = 오른쪽 클론(1번)
+    let pos = logical + 1;
+    if (current === 0 && logical === N_TEMPLATES - 1) pos = 0;
+    else if (current === N_TEMPLATES - 1 && logical === 0) pos = N_TEMPLATES + 1;
+    setIndex(logical);
+    setSliderPos(pos);
     setMessage(null);
     const el = scrollerRef.current;
     if (!el) return;
-    const left = clamped * el.clientWidth;
+    const left = pos * el.clientWidth;
     if (typeof el.scrollTo === "function") el.scrollTo({ left, behavior: "smooth" });
     else el.scrollLeft = left;
   }, []);
@@ -122,16 +189,25 @@ export function RunStickerModal({
   const onScroll = useCallback(() => {
     const el = scrollerRef.current;
     if (!el || el.clientWidth <= 0) return;
-    const next = Math.max(
+    const pos = Math.max(
       0,
-      Math.min(STICKER_TEMPLATES.length - 1, Math.round(el.scrollLeft / el.clientWidth)),
+      Math.min(CAROUSEL_SLIDES.length - 1, Math.round(el.scrollLeft / el.clientWidth)),
     );
-    setIndex((prev) => (prev === next ? prev : next));
-  }, []);
+    const logical = slideLogicalIndex(pos);
+    setSliderPos((prev) => (prev === pos ? prev : pos));
+    setIndex((prev) => (prev === logical ? prev : logical));
+    // 스크롤이 멈추면 클론 위치를 실제 슬라이드로 순간 치환 (무한 순환)
+    if (settleTimerRef.current != null) window.clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
+      settleWrapAround();
+    }, 140);
+  }, [settleWrapAround]);
 
   const buildBlob = useCallback(async (): Promise<{ blob: Blob; fileName: string } | null> => {
     if (!record) return null;
-    const canvas = canvasRefs.current[index];
+    // 현재 템플릿의 실제 슬라이드(클론 아님) 캔버스
+    const canvas = canvasRefs.current[index + 1];
     if (!canvas) return null;
     // 화면에 덜 그려진 슬라이드여도 내보내기 직전에 현재 옵션으로 한 번 더 그린다
     renderRunSticker(canvas, {
@@ -246,7 +322,7 @@ export function RunStickerModal({
               📸 스티커 공유
             </h2>
             <p className="mt-0.5 text-[11px] leading-snug font-semibold text-white/55">
-              사진 위에 얹는 투명 PNG · 좌우로 넘겨 템플릿 7종을 골라요
+              사진 위에 얹는 투명 PNG · 좌우로 넘겨 템플릿 8종을 골라요
             </p>
           </div>
           <button
@@ -268,38 +344,41 @@ export function RunStickerModal({
             data-testid="sticker-carousel"
             className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto rounded-2xl"
           >
-            {STICKER_TEMPLATES.map((t, i) => (
-              <div
-                key={t.id}
-                data-testid={`sticker-slide-${t.id}`}
-                className="w-full shrink-0 snap-center px-0.5"
-              >
+            {CAROUSEL_SLIDES.map((slide) => {
+              const t = STICKER_TEMPLATES[slide.templateIndex];
+              return (
                 <div
-                  className="relative mx-auto aspect-[9/16] w-full max-w-[282px] overflow-hidden rounded-2xl ring-1 ring-white/12"
-                  style={CHECKER_STYLE}
-                  data-testid={`sticker-preview-${t.id}`}
+                  key={`${slide.isClone ? "clone-" : ""}${t.id}-${slide.pos}`}
+                  data-testid={slide.isClone ? `sticker-slide-clone-${t.id}` : `sticker-slide-${t.id}`}
+                  aria-hidden={slide.isClone ? true : undefined}
+                  className="w-full shrink-0 snap-center px-0.5"
                 >
-                  <canvas
-                    ref={(el) => {
-                      canvasRefs.current[i] = el;
-                    }}
-                    width={STICKER_WIDTH}
-                    height={STICKER_HEIGHT}
-                    className="block h-full w-full"
-                    data-testid={`sticker-canvas-${t.id}`}
-                    aria-label={`${t.name} 투명 스티커 미리보기`}
-                  />
+                  <div
+                    className="relative mx-auto aspect-[9/16] w-full max-w-[282px] overflow-hidden rounded-2xl ring-1 ring-white/12"
+                    style={CHECKER_STYLE}
+                    data-testid={slide.isClone ? `sticker-preview-clone-${t.id}` : `sticker-preview-${t.id}`}
+                  >
+                    <canvas
+                      ref={(el) => {
+                        canvasRefs.current[slide.pos] = el;
+                      }}
+                      width={STICKER_WIDTH}
+                      height={STICKER_HEIGHT}
+                      className="block h-full w-full"
+                      data-testid={slide.isClone ? `sticker-canvas-clone-${t.id}` : `sticker-canvas-${t.id}`}
+                      aria-label={`${t.name} 투명 스티커 미리보기`}
+                    />
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
           <button
             type="button"
             data-testid="sticker-prev"
             aria-label="이전 템플릿"
-            disabled={index === 0}
-            onClick={() => goTo(index - 1)}
-            className="absolute top-1/2 left-0.5 -translate-y-1/2 rounded-full border border-white/15 bg-[#0A0F14]/90 px-2 py-1 text-[16px] leading-none font-bold text-[#A3E635] shadow-sm disabled:opacity-30"
+            onClick={() => goTo(indexRef.current - 1)}
+            className="absolute top-1/2 left-0.5 -translate-y-1/2 rounded-full border border-white/15 bg-[#0A0F14]/90 px-2 py-1 text-[16px] leading-none font-bold text-[#A3E635] shadow-sm"
           >
             ‹
           </button>
@@ -307,9 +386,8 @@ export function RunStickerModal({
             type="button"
             data-testid="sticker-next"
             aria-label="다음 템플릿"
-            disabled={index === STICKER_TEMPLATES.length - 1}
-            onClick={() => goTo(index + 1)}
-            className="absolute top-1/2 right-0.5 -translate-y-1/2 rounded-full border border-white/15 bg-[#0A0F14]/90 px-2 py-1 text-[16px] leading-none font-bold text-[#A3E635] shadow-sm disabled:opacity-30"
+            onClick={() => goTo(indexRef.current + 1)}
+            className="absolute top-1/2 right-0.5 -translate-y-1/2 rounded-full border border-white/15 bg-[#0A0F14]/90 px-2 py-1 text-[16px] leading-none font-bold text-[#A3E635] shadow-sm"
           >
             ›
           </button>
@@ -334,7 +412,7 @@ export function RunStickerModal({
 
         <div className="mt-1.5 text-center">
           <div className="text-[12.5px] font-extrabold text-white" data-testid="sticker-template-name">
-            {index + 1}/7 · {active.name}
+            {index + 1}/{N_TEMPLATES} · {active.name}
           </div>
           <div className="text-[11px] font-semibold text-white/50">{active.sub}</div>
           {notice ? (
@@ -345,9 +423,9 @@ export function RunStickerModal({
               <p className="text-[11.5px] leading-snug font-extrabold text-amber-200" data-testid="sticker-empty-notice-title">
                 {notice}
               </p>
-              {notice === STICKER_NO_SPLIT_TITLE ? (
+              {notice === STICKER_NO_SPLIT_TITLE || notice === STICKER_NO_ROUTE_TITLE ? (
                 <p className="mt-0.5 text-[11px] leading-snug font-semibold text-amber-100/80" data-testid="sticker-empty-notice-sub">
-                  {STICKER_NO_SPLIT_SUB}
+                  {notice === STICKER_NO_ROUTE_TITLE ? STICKER_NO_ROUTE_SUB : STICKER_NO_SPLIT_SUB}
                 </p>
               ) : null}
             </div>

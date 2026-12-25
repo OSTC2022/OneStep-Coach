@@ -5,6 +5,7 @@ import {
   mergeActivityDetailsIntoRaw,
   type GarminActivityDetailsLap,
   type GarminActivityDetailsRawFragment,
+  type GarminRoutePoint,
 } from '@/lib/garmin/activity-details'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 
@@ -27,6 +28,9 @@ export type StoredGarminActivityDetailsRow = {
   detail_summary: Record<string, unknown> | null
   laps_count: number | null
   samples_count: number | null
+  /** add-garmin-activity-route-points.sql 적용 후 존재 — 없으면 undefined */
+  route_points?: GarminRoutePoint[] | null
+  route_points_count?: number | null
   received_at: string | null
   updated_at: string | null
 }
@@ -41,8 +45,14 @@ export function isMissingActivityDetailsTable(error: { code?: string; message?: 
 
 export function storedDetailsToFragment(row: StoredGarminActivityDetailsRow): GarminActivityDetailsRawFragment {
   const laps = Array.isArray(row.laps) ? row.laps : []
+  const routePoints = Array.isArray(row.route_points)
+    ? row.route_points.filter(
+        (p): p is GarminRoutePoint =>
+          Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]),
+      )
+    : []
   const receivedAt = row.received_at ?? row.updated_at ?? new Date().toISOString()
-  return {
+  const fragment: GarminActivityDetailsRawFragment = {
     laps,
     lapsSource: ACTIVITY_DETAILS_LAPS_SOURCE,
     lapsActivityId: row.activity_id ?? row.summary_id,
@@ -53,9 +63,15 @@ export function storedDetailsToFragment(row: StoredGarminActivityDetailsRow): Ga
       summary: row.detail_summary ?? null,
       lapsCount: row.laps_count ?? laps.length,
       samplesCount: row.samples_count ?? 0,
+      routePointsCount: routePoints.length,
       receivedAt,
     },
   }
+  if (routePoints.length >= 2) {
+    fragment.routePoints = routePoints
+    fragment.routePointsCount = routePoints.length
+  }
+  return fragment
 }
 
 /** activityDetails 원장에 저장(같은 사용자·summaryId 는 덮어쓰기) */
@@ -69,21 +85,35 @@ export async function saveGarminActivityDetails(input: {
   try {
     const db = createServiceRoleClient()
     const now = new Date().toISOString()
-    const { error } = await db.from('garmin_activity_details').upsert(
+    const routePoints = input.fragment.routePoints ?? []
+    const baseRow = {
+      garmin_user_id: input.garminUserId,
+      summary_id: input.summaryId,
+      activity_id: input.activityId,
+      raw_summary_id: input.rawSummaryId,
+      laps: input.fragment.laps,
+      laps_count: input.fragment.laps.length,
+      samples_count: input.fragment.activityDetails.samplesCount,
+      detail_summary: input.fragment.activityDetails.summary,
+      received_at: input.fragment.lapsUpdatedAt,
+      updated_at: now,
+    }
+    let { error } = await db.from('garmin_activity_details').upsert(
       {
-        garmin_user_id: input.garminUserId,
-        summary_id: input.summaryId,
-        activity_id: input.activityId,
-        raw_summary_id: input.rawSummaryId,
-        laps: input.fragment.laps,
-        laps_count: input.fragment.laps.length,
-        samples_count: input.fragment.activityDetails.samplesCount,
-        detail_summary: input.fragment.activityDetails.summary,
-        received_at: input.fragment.lapsUpdatedAt,
-        updated_at: now,
+        ...baseRow,
+        route_points: routePoints.length >= 2 ? routePoints : [],
+        route_points_count: routePoints.length >= 2 ? routePoints.length : 0,
       },
       { onConflict: 'garmin_user_id,summary_id' },
     )
+    if (error && /route_points/i.test(error.message ?? '')) {
+      // route_points 컬럼 추가 SQL 전에도 랩 저장은 계속되게 한다
+      console.warn('[garmin] route_points 컬럼이 없습니다 — supabase/add-garmin-activity-route-points.sql 실행 필요')
+      const retry = await db
+        .from('garmin_activity_details')
+        .upsert(baseRow, { onConflict: 'garmin_user_id,summary_id' })
+      error = retry.error
+    }
     if (error) {
       if (isMissingActivityDetailsTable(error)) {
         console.warn(

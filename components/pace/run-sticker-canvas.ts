@@ -3,19 +3,22 @@
  *
  *  · 1080×1920(인스타 스토리 9:16) 캔버스를 완전히 지우고(clearRect) 글자·막대·배지만 그린다 → 배경 α=0.
  *  · 사진 위에 얹는 스티커라서 사진·그라데이션 배경을 절대 칠하지 않는다.
- *  · 텍스트 테마(화이트/블랙) × 포인트 컬러(라임/블루/오렌지 · 기본 라임) × 템플릿 7종.
+ *  · 텍스트 테마(화이트/블랙) × 포인트 컬러(라임/블루/오렌지 · 기본 라임) × 템플릿 8종.
  *  · 타 브랜드 상표·로고·이름 없이 ONESTEP 워드마크만 찍는다.
  */
 
 import {
   STICKER_BRAND,
   STICKER_HEIGHT,
+  STICKER_NO_ROUTE_SUB,
+  STICKER_NO_ROUTE_TITLE,
   STICKER_NO_SPLIT_SUB,
   STICKER_NO_SPLIT_TITLE,
   STICKER_SPLIT_MAX_ROWS,
   STICKER_WIDTH,
   buildStickerViewModel,
   computeSplitLayout,
+  projectStickerRoute,
   stickerAccentById,
   stickerThemeById,
   type StickerAccentId,
@@ -528,6 +531,153 @@ function drawSplits(d: Draw, kind: "km" | "lap"): void {
   drawBrand(d, 1672);
 }
 
+/* ── 템플릿 8: GPS 코스 라인 (지도 없이 코스 선만 투명하게) ── */
+
+function drawEmptyNotice(d: Draw, title: string, sub: string): void {
+  const { ctx } = d;
+  const cx = d.W / 2;
+  const bx = 120;
+  const by = 760;
+  const bw = 840;
+  const bh = 360;
+  ctx.save();
+  roundRectPath(ctx, bx, by, bw, bh, 44);
+  ctx.fillStyle = d.panel;
+  ctx.fill();
+  ctx.setLineDash([16, 12]);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = d.panelStroke;
+  ctx.stroke();
+  ctx.restore();
+  fillBar(d, cx - 36, by + 74, 72, 10, d.accent);
+
+  const fit1 = fitSize(ctx, title, 800, 40, d.body, bw - 90, 24);
+  drawText(d, title, cx, by + 172, { font: `800 ${fit1}px ${d.body}`, shadow: false });
+  const fit2 = fitSize(ctx, sub, 700, 28, d.body, bw - 90, 18);
+  drawText(d, sub, cx, by + 238, { font: `700 ${fit2}px ${d.body}`, color: d.sub, shadow: false });
+}
+
+function drawRoute(d: Draw): void {
+  const { ctx } = d;
+  const cx = d.W / 2;
+
+  drawText(d, "GPS COURSE", cx, 300, { font: `900 48px ${d.body}`, spacing: 10 });
+  fillBar(d, cx - 70, 330, 140, 10, d.accent);
+  drawText(d, `${d.vm.distanceText} · ${d.vm.paceText} · ${d.vm.dateShort}`, cx, 400, {
+    font: `800 30px ${d.body}`,
+    color: d.sub,
+    spacing: 1,
+  });
+
+  if (!d.vm.hasRoutePoints) {
+    // GPS 좌표가 없는 기록(트레드밀 등) — 가짜 코스를 그리지 않고 안내만
+    drawEmptyNotice(d, STICKER_NO_ROUTE_TITLE, STICKER_NO_ROUTE_SUB);
+    drawBrand(d, 1672);
+    return;
+  }
+
+  const projected = projectStickerRoute(d.vm.routePoints, {
+    x: 150,
+    y: 500,
+    width: 780,
+    height: 1020,
+  });
+  if (projected.length < 2) {
+    drawEmptyNotice(d, STICKER_NO_ROUTE_TITLE, STICKER_NO_ROUTE_SUB);
+    drawBrand(d, 1672);
+    return;
+  }
+
+  const tracePath = () => {
+    ctx.beginPath();
+    projected.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+  };
+
+  // ① 넓고 부드러운 외곽 글로우
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.globalAlpha = 0.3;
+  ctx.strokeStyle = d.accent;
+  ctx.lineWidth = 34;
+  ctx.shadowColor = d.accent;
+  ctx.shadowBlur = 48;
+  tracePath();
+  ctx.stroke();
+  ctx.restore();
+
+  // ② 사진 밝기에 맞춘 얇은 대비 그림자 (화이트 테마=검정, 블랙 테마=흰색)
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.globalAlpha = d.theme === "white" ? 0.38 : 0.5;
+  ctx.strokeStyle = d.theme === "white" ? "rgba(2,6,23,0.9)" : "rgba(255,255,255,0.95)";
+  ctx.lineWidth = 24;
+  tracePath();
+  ctx.stroke();
+  ctx.restore();
+
+  // ③ 코스 본선 — 라운드 조인·캡 + 은은한 글로우
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = d.accent;
+  ctx.lineWidth = 14;
+  ctx.shadowColor = d.accent;
+  ctx.shadowBlur = 20;
+  tracePath();
+  ctx.stroke();
+  ctx.restore();
+
+  const start = projected[0];
+  const end = projected[projected.length - 1];
+
+  // ④ 출발점 — 속이 빈 원 (안을 투명하게 뚫고 링만)
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.beginPath();
+  ctx.arc(start.x, start.y, 20, 0, Math.PI * 2);
+  ctx.fillStyle = "#000000";
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(start.x, start.y, 20, 0, Math.PI * 2);
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = d.fg;
+  ctx.shadowColor = d.accent;
+  ctx.shadowBlur = 22;
+  ctx.stroke();
+  ctx.restore();
+  // 링 그림자가 원 안쪽을 채우지 않도록 가운데를 한 번 더 투명하게 뚫는다
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.beginPath();
+  ctx.arc(start.x, start.y, 13, 0, Math.PI * 2);
+  ctx.fillStyle = "#000000";
+  ctx.fill();
+  ctx.restore();
+
+  // ⑤ 도착점 — 포인트 컬러 채운 원 + 테마 테두리
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(end.x, end.y, 20, 0, Math.PI * 2);
+  ctx.fillStyle = d.accent;
+  ctx.shadowColor = d.accent;
+  ctx.shadowBlur = 28;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = d.fg;
+  ctx.stroke();
+  ctx.restore();
+
+  drawBrand(d, 1672);
+}
+
 /* ── 메인 렌더 ─────────────────────────────────────────────── */
 
 export function renderRunSticker(canvas: HTMLCanvasElement, options: RunStickerRenderOptions): void {
@@ -583,6 +733,9 @@ export function renderRunSticker(canvas: HTMLCanvasElement, options: RunStickerR
       break;
     case "lapSplits":
       drawSplits(d, "lap");
+      break;
+    case "route":
+      drawRoute(d);
       break;
     default:
       drawVertical(d);

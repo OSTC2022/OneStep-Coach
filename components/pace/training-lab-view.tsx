@@ -520,6 +520,7 @@ export function TrainingLabView({
         activityLabel: garminRun.activityLabel,
         source: "garmin",
         laps: garminRun.laps ?? [],
+        routePoints: garminRun.routePoints ?? [],
       });
     }
     return null;
@@ -552,6 +553,7 @@ export function TrainingLabView({
       activityLabel: "러닝",
       source: "manual",
       laps: [],
+      routePoints: [],
     });
   }, [mode, stickerTodayKey, manualDistValid, manualDurationValid, manualDistNum, manualDurationSec, manualHrValid, manualHrNum]);
   const activeStickerRecord = mode === "garmin" ? stickerRecord : manualStickerRecord;

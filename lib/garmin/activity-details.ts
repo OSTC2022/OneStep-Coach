@@ -15,14 +15,19 @@
 
 export const ACTIVITY_DETAILS_LAPS_SOURCE = 'garmin_activity_details_push'
 
-/** 요약(activities) 웹훅이 다시 와도 activityDetails 가 남긴 랩 관련 키는 덮어쓰지 않는다 */
+/** 요약(activities) 웹훅이 다시 와도 activityDetails 가 남긴 랩·GPS 코스 관련 키는 덮어쓰지 않는다 */
 export const ACTIVITY_DETAILS_PRESERVED_RAW_KEYS = [
   'laps',
   'lapsSource',
   'lapsActivityId',
   'lapsUpdatedAt',
   'activityDetails',
+  'routePoints',
+  'routePointsCount',
 ] as const
+
+/** GPS 코스 저장 한 점 — [위도, 경도] 소수점 5자리 (~1m). JSON 이 가벼운 튜플 배열 */
+export type GarminRoutePoint = [number, number]
 
 export type GarminActivityDetailsLap = {
   lapIndex: number
@@ -44,6 +49,7 @@ export type GarminActivityDetailsSummary = {
   summary: Record<string, unknown> | null
   lapsCount: number
   samplesCount: number
+  routePointsCount?: number
   receivedAt: string
 }
 
@@ -53,6 +59,9 @@ export type GarminActivityDetailsRawFragment = {
   lapsActivityId: string | null
   lapsUpdatedAt: string
   activityDetails: GarminActivityDetailsSummary
+  /** samples[] 에서 추출·압축한 GPS 코스 — 유효 점 2개 이상일 때만 있다 (트레드밀 등은 없음) */
+  routePoints?: GarminRoutePoint[]
+  routePointsCount?: number
 }
 
 export type GarminActivityDetailItem = {
@@ -134,6 +143,53 @@ function validHr(value: number | null): number | null {
   if (value == null || !Number.isFinite(value)) return null
   if (value <= 30 || value >= 260) return null
   return Math.round(value)
+}
+
+function finiteNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed) return null
+    const n = Number(trimmed)
+    return Number.isFinite(n) ? n : null
+  }
+  return null
+}
+
+function round5(value: number): number {
+  return Math.round(value * 1e5) / 1e5
+}
+
+/**
+ * activityDetails.samples[] 에서 GPS 좌표(위도·경도)를 순서대로 추출해 균등 리샘플한다.
+ *  · 유효 조건: 유한한 수, 위도 -90~90, 경도 -180~180
+ *  · 최대 maxPoints(기본 200)점으로 균등 샘플링(첫 점·마지막 점 포함)
+ *  · 소수점 5자리 반올림(~1m) → [lat, lng] 튜플 배열 (매우 가벼운 JSON)
+ *  · 유효 점 2개 미만(트레드밀 등)이면 빈 배열 — 저장하지 않는다
+ */
+export function extractRoutePointsFromSamples(
+  samples: unknown,
+  maxPoints = 200,
+): GarminRoutePoint[] {
+  if (!Array.isArray(samples)) return []
+  const valid: GarminRoutePoint[] = []
+  for (const item of samples) {
+    if (!isRecord(item)) continue
+    const lat = finiteNumber(item.latitudeInDegree)
+    const lng = finiteNumber(item.longitudeInDegree)
+    if (lat === null || lng === null) continue
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue
+    valid.push([round5(lat), round5(lng)])
+  }
+  if (valid.length < 2) return []
+  const limit = Number.isFinite(maxPoints) ? Math.max(2, Math.floor(maxPoints)) : 200
+  if (valid.length <= limit) return valid
+  const out: GarminRoutePoint[] = []
+  for (let i = 0; i < limit; i += 1) {
+    const idx = Math.round((i * (valid.length - 1)) / (limit - 1))
+    out.push(valid[idx])
+  }
+  return out
 }
 
 function epochSecondsToIso(seconds: number | null): string | null {
@@ -450,7 +506,7 @@ export function getGarminActivityDetailUserId(item: Record<string, unknown>): st
 
 export function buildActivityDetailsSummary(
   item: Record<string, unknown>,
-  opts: { lapsCount: number; samplesCount?: number; receivedAt: string },
+  opts: { lapsCount: number; samplesCount?: number; routePointsCount?: number; receivedAt: string },
 ): GarminActivityDetailsSummary {
   const summary = isRecord(item.summary) ? item.summary : null
   const rawSummaryId = cleanString(item.summaryId) ?? cleanString(summary?.summaryId)
@@ -463,6 +519,7 @@ export function buildActivityDetailsSummary(
     summary,
     lapsCount: opts.lapsCount,
     samplesCount,
+    routePointsCount: opts.routePointsCount ?? 0,
     receivedAt: opts.receivedAt,
   }
 }
@@ -474,21 +531,33 @@ export function buildActivityDetailsFragment(
   const key = deriveGarminActivityDetailKey(item)
   const summary = isRecord(item.summary) ? item.summary : null
   const laps = normalizeGarminActivityLaps(item.laps, { samples: item.samples, summary })
+  const routePoints = extractRoutePointsFromSamples(item.samples)
   const activityDetails = buildActivityDetailsSummary(item, {
     lapsCount: laps.length,
     samplesCount: Array.isArray(item.samples) ? item.samples.length : 0,
+    routePointsCount: routePoints.length,
     receivedAt,
   })
-  return {
-    key,
-    fragment: {
-      laps,
-      lapsSource: ACTIVITY_DETAILS_LAPS_SOURCE,
-      lapsActivityId: key.activityId ?? key.baseSummaryId,
-      lapsUpdatedAt: receivedAt,
-      activityDetails,
-    },
+  const fragment: GarminActivityDetailsRawFragment = {
+    laps,
+    lapsSource: ACTIVITY_DETAILS_LAPS_SOURCE,
+    lapsActivityId: key.activityId ?? key.baseSummaryId,
+    lapsUpdatedAt: receivedAt,
+    activityDetails,
   }
+  if (routePoints.length >= 2) {
+    fragment.routePoints = routePoints
+    fragment.routePointsCount = routePoints.length
+  }
+  return { key, fragment }
+}
+
+/** activityDetails 조각에 raw_payload 로 병합할 내용(랩 또는 GPS 코스)이 있는지 */
+export function hasActivityDetailsData(
+  fragment: GarminActivityDetailsRawFragment | null | undefined,
+): fragment is GarminActivityDetailsRawFragment {
+  if (!fragment) return false
+  return fragment.laps.length > 0 || (fragment.routePoints?.length ?? 0) >= 2
 }
 
 /**
@@ -511,6 +580,11 @@ export function mergeActivityDetailsIntoRaw(
   next.lapsActivityId = fragment.lapsActivityId
   next.lapsUpdatedAt = fragment.lapsUpdatedAt
   next.activityDetails = fragment.activityDetails
+  // GPS 코스(routePoints) — 새 조각에 유효 점이 있을 때만 갱신, 없으면 기존 값 보존
+  if (Array.isArray(fragment.routePoints) && fragment.routePoints.length >= 2) {
+    next.routePoints = fragment.routePoints
+    next.routePointsCount = fragment.routePoints.length
+  }
   return next
 }
 

@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS public.garmin_activity_details (
   laps JSONB NOT NULL DEFAULT '[]'::jsonb,
   laps_count INTEGER NOT NULL DEFAULT 0,
   samples_count INTEGER NOT NULL DEFAULT 0,
+  route_points JSONB NOT NULL DEFAULT '[]'::jsonb,
+  route_points_count INTEGER NOT NULL DEFAULT 0,
   detail_summary JSONB,
   received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),

@@ -10,6 +10,8 @@ import {
   STICKER_BRAND,
   STICKER_DEFAULT_ACCENT,
   STICKER_HEIGHT,
+  STICKER_NO_ROUTE_SUB,
+  STICKER_NO_ROUTE_TITLE,
   STICKER_NO_SPLIT_MESSAGE,
   STICKER_NO_SPLIT_SUB,
   STICKER_NO_SPLIT_TITLE,
@@ -28,11 +30,13 @@ import {
   computeStickerZone,
   extractKmSplits,
   extractLapSplits,
+  extractRoutePointsFromRaw,
   extractStickerLapsFromRaw,
   formatStickerClock,
   formatStickerDateDot,
   formatStickerKm,
   formatStickerPace,
+  projectStickerRoute,
   stickerAccentById,
   stickerFileName,
   stickerTemplateNotice,
@@ -68,12 +72,15 @@ const RAW_WITH_LAPS = {
   ],
 };
 
-test("템플릿 7종이 계획서 순서 그대로이고 브랜드는 ONESTEP (타사 로고 없음)", () => {
+test("템플릿 8종이 계획서 순서 그대로이고 브랜드는 ONESTEP (타사 로고 없음)", () => {
   assert.deepEqual(
     STICKER_TEMPLATES.map((t) => t.id),
-    ["vertical", "minimalBar", "heroNumber", "withHr", "recordCard", "kmSplits", "lapSplits"],
+    ["vertical", "minimalBar", "heroNumber", "withHr", "recordCard", "kmSplits", "lapSplits", "route"],
   );
-  assert.equal(STICKER_TEMPLATES.length, 7);
+  assert.equal(STICKER_TEMPLATES.length, 8);
+  const route = STICKER_TEMPLATES[7];
+  assert.equal(route.name, "GPS 코스 라인");
+  assert.equal(route.sub, "지도 없이 뛴 코스 선만 투명하게");
   assert.equal(STICKER_BRAND, "ONESTEP");
   assert.equal(STICKER_WIDTH, 1080);
   assert.equal(STICKER_HEIGHT, 1920);
@@ -261,6 +268,91 @@ test("스플릿 행 레이아웃 — 13행은 행 피치를 33% 좁히고 상·�
   assert.equal(L.startY - 410, 1646 - L.endY);
   assert.equal(L.startY + L.blockH / 2, STICKER_SPLIT_CENTER_Y);
   assert.equal(L.overflowNoteY, null);
+});
+
+test("GPS 코스 라인 — raw_payload.routePoints 추출 · 잘못된 좌표는 버린다", () => {
+  const raw = {
+    activityType: "RUNNING",
+    routePoints: [
+      [37.5, 127],
+      [37.501, 127.001],
+      [91, 127.002], // 위도 범위 밖
+      [37.502, 181], // 경도 범위 밖
+      [NaN, 127.003],
+      [37.503, 127.003],
+    ],
+  };
+  const pts = extractRoutePointsFromRaw(raw);
+  assert.equal(pts.length, 3);
+  assert.deepEqual(pts[1], [37.501, 127.001]);
+  assert.deepEqual(pts[2], [37.503, 127.003]);
+  assert.deepEqual(extractRoutePointsFromRaw({ activityType: "TREADMILL_RUNNING" }), []);
+  assert.deepEqual(extractRoutePointsFromRaw(null), []);
+  assert.deepEqual(extractRoutePointsFromRaw({ routePoints: "bad" }), []);
+  // 중첩 구조도 인식
+  assert.equal(extractRoutePointsFromRaw({ activity: { routePoints: [[37.5, 127], [37.51, 127.01]] } }).length, 2);
+});
+
+test("GPS 코스 라인 — 좌표 2개 미만이면 안내 문구 (트레드밀 등), 기술 용어 금지", () => {
+  assert.equal(STICKER_NO_ROUTE_TITLE, "이 기록엔 GPS 코스 데이터가 없어요");
+  assert.equal(STICKER_NO_ROUTE_SUB, "야외 러닝을 가민으로 뛰면 코스 선이 자동으로 그려져요");
+  assert.ok(!/activityDetails|routePoints|samples/i.test(STICKER_NO_ROUTE_TITLE + STICKER_NO_ROUTE_SUB));
+
+  const rec = buildStickerRecord({
+    id: "t",
+    dateKey: "2026-12-25",
+    distanceKm: 9.66,
+    durationSec: 2617,
+    activityLabel: "트레드밀 러닝",
+    routePoints: [[37.5, 127]],
+  });
+  const vm = buildStickerViewModel(rec);
+  assert.equal(vm.hasRoutePoints, false);
+  assert.equal(stickerTemplateNotice("route", vm), STICKER_NO_ROUTE_TITLE);
+
+  const outdoor = buildStickerViewModel(
+    buildStickerRecord({
+      id: "o",
+      dateKey: "2026-12-25",
+      distanceKm: 10.2,
+      durationSec: 2700,
+      activityLabel: "야외 러닝",
+      routePoints: [
+        [37.5, 127],
+        [37.51, 127.01],
+      ],
+    }),
+  );
+  assert.equal(outdoor.hasRoutePoints, true);
+  assert.equal(outdoor.routePoints.length, 2);
+  assert.equal(stickerTemplateNotice("route", outdoor), null);
+});
+
+test("projectStickerRoute — cos(평균 위도) 로 경도 비율을 보정하고 박스 안에 균일 스케일로 맞춘다", () => {
+  // 같은 위도(37.5°): 경도 0.01° 는 약 0.01×cos(37.5°)=0.00793 → 남북 0.01° 보다 짧게 그려져야 한다
+  const box = { x: 100, y: 200, width: 400, height: 400 };
+  const route = [
+    [37.5, 127.0],
+    [37.5, 127.01],
+    [37.51, 127.01],
+    [37.51, 127.0],
+  ];
+  const px = projectStickerRoute(route, box);
+  assert.equal(px.length, 4);
+  // 전체 span 은 박스에 꽉 차고(위도 span 이 더 커서 세로 400px 기준 스케일)
+  const xs = px.map((p) => p.x);
+  const ys = px.map((p) => p.y);
+  const widthPx = Math.max(...xs) - Math.min(...xs);
+  const heightPx = Math.max(...ys) - Math.min(...ys);
+  assert.ok(Math.abs(heightPx - 400) < 0.01, `heightPx=${heightPx}`);
+  const avgLat = (37.5 + 37.5 + 37.51 + 37.51) / 4;
+  const cosLat = Math.cos((avgLat * Math.PI) / 180);
+  assert.ok(Math.abs(widthPx / heightPx - cosLat) < 1e-6, `ratio=${widthPx / heightPx}`);
+  // 위도가 클수록(북쪽) 위쪽 = 작은 y
+  assert.ok(px[2].y < px[0].y);
+  // 좌표 없으면 빈 배열
+  assert.deepEqual(projectStickerRoute([], box), []);
+  assert.deepEqual(projectStickerRoute([], box), []);
 });
 
 test("스플릿 행 레이아웃 — 20행·20행+ 오버플로에서도 겹침·잘림 없음", () => {

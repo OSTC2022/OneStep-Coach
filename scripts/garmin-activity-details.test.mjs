@@ -21,7 +21,9 @@ import {
   buildActivityDetailsFragment,
   collectWebhookActivityDetails,
   deriveGarminActivityDetailKey,
+  extractRoutePointsFromSamples,
   getGarminActivityDetailUserId,
+  hasActivityDetailsData,
   mergeActivityDetailsIntoRaw,
   mergeSummaryRawPayload,
   normalizeGarminActivityLaps,
@@ -340,4 +342,140 @@ test('요약 수집(collectWebhookActivities)은 activityDetails 배열을 적�
   assert.equal(/body\.activityDetails/.test(bucketsBlock), false)
   assert.equal(/body\.activities/.test(bucketsBlock), true)
   assert.equal(/body\.manuallyUpdatedActivities/.test(bucketsBlock), true)
+})
+
+test('extractRoutePointsFromSamples — 유효한 위도·경도 쌍을 순서대로 추출하고 소수점 5자리로 반올림한다', () => {
+  const samples = [
+    { startTimeInSeconds: T0, latitudeInDegree: 37.1234567, longitudeInDegree: 127.0123456, heartRate: 120 },
+    { startTimeInSeconds: T0 + 1 }, // 좌표 없음
+    { startTimeInSeconds: T0 + 2, latitudeInDegree: null, longitudeInDegree: 127.02 },
+    { startTimeInSeconds: T0 + 3, latitudeInDegree: 91, longitudeInDegree: 127.02 }, // 위도 범위 밖
+    { startTimeInSeconds: T0 + 4, latitudeInDegree: 37.2, longitudeInDegree: -181 }, // 경도 범위 밖
+    { startTimeInSeconds: T0 + 5, latitudeInDegree: NaN, longitudeInDegree: 127.03 },
+    { startTimeInSeconds: T0 + 6, latitudeInDegree: 37.2, longitudeInDegree: Infinity },
+    { startTimeInSeconds: T0 + 7, latitudeInDegree: 37.200009, longitudeInDegree: 127.030004 },
+    'bad',
+    null,
+  ]
+  const points = extractRoutePointsFromSamples(samples)
+  assert.equal(points.length, 2)
+  assert.deepEqual(points[0], [37.12346, 127.01235])
+  assert.deepEqual(points[1], [37.20001, 127.03])
+  // 유효 점 2개 미만 → 저장 안 함 (트레드밀 등)
+  assert.deepEqual(extractRoutePointsFromSamples([{ latitudeInDegree: 37.1, longitudeInDegree: 127.1 }]), [])
+  assert.deepEqual(extractRoutePointsFromSamples([]), [])
+  assert.deepEqual(extractRoutePointsFromSamples([{ heartRate: 120 }]), [])
+  assert.deepEqual(extractRoutePointsFromSamples(null), [])
+})
+
+test('extractRoutePointsFromSamples — 균등 리샘플(최대 200점), 첫 점과 마지막 점을 보존한다', () => {
+  const samples = Array.from({ length: 1000 }, (_, i) => ({
+    startTimeInSeconds: T0 + i,
+    latitudeInDegree: 37.5 + i * 0.00001,
+    longitudeInDegree: 127.0 + i * 0.00001,
+  }))
+  const points = extractRoutePointsFromSamples(samples)
+  assert.equal(points.length, 200)
+  assert.deepEqual(points[0], [37.5, 127])
+  assert.deepEqual(points[199], [37.50999, 127.00999])
+  // 균등 간격 (인덱스 ≈ i * 999 / 199)
+  assert.deepEqual(points[100], [37.50502, 127.00502])
+  // maxPoints 지정 시 그 개수로 줄인다
+  assert.equal(extractRoutePointsFromSamples(samples, 5).length, 5)
+  assert.equal(extractRoutePointsFromSamples(samples, 50).length, 50)
+  // 200점 이하는 그대로
+  assert.equal(extractRoutePointsFromSamples(samples.slice(0, 30)).length, 30)
+})
+
+test('buildActivityDetailsFragment — 야외 샘플이면 routePoints·routePointsCount 를 포함, 트레드밀은 없다', () => {
+  const outdoorSamples = Array.from({ length: 20 }, (_, i) => ({
+    startTimeInSeconds: T0 + i,
+    latitudeInDegree: 37.5 + i * 0.0001,
+    longitudeInDegree: 127.0 + i * 0.0001,
+    heartRate: 130,
+  }))
+  const outdoor = buildActivityDetailsFragment(
+    {
+      userId: 'u-1',
+      summaryId: '300-detail',
+      activityId: '300',
+      summary: { activityType: 'RUNNING', distanceInMeters: 5000, durationInSeconds: 1500 },
+      samples: outdoorSamples,
+      laps: [{ startTimeInSeconds: T0 }],
+    },
+    '2026-12-25T07:00:00.000Z',
+  )
+  assert.equal(outdoor.fragment.routePoints.length, 20)
+  assert.equal(outdoor.fragment.routePointsCount, 20)
+  assert.equal(outdoor.fragment.activityDetails.routePointsCount, 20)
+  assert.deepEqual(outdoor.fragment.routePoints[0], [37.5, 127])
+
+  const treadmill = buildActivityDetailsFragment(
+    {
+      userId: 'u-1',
+      summaryId: '301-detail',
+      activityId: '301',
+      summary: { activityType: 'TREADMILL_RUNNING' },
+      samples: Array.from({ length: 10 }, (_, i) => ({ startTimeInSeconds: T0 + i, heartRate: 130 })),
+      laps: [{ startTimeInSeconds: T0 }],
+    },
+    '2026-12-25T07:00:00.000Z',
+  )
+  assert.equal('routePoints' in treadmill.fragment, false)
+  assert.equal(treadmill.fragment.routePointsCount, undefined)
+  assert.equal(treadmill.fragment.activityDetails.routePointsCount, 0)
+  assert.equal(hasActivityDetailsData({ ...treadmill.fragment, laps: [] }), false)
+  assert.equal(hasActivityDetailsData(outdoor.fragment), true)
+  assert.equal(hasActivityDetailsData({ ...treadmill.fragment, laps: [] }), false)
+})
+
+test('activityDetails 병합은 routePoints 를 저장하고, 새 조각에 좌표가 없으면 기존 코스를 보존한다', () => {
+  const existing = {
+    summaryId: '300',
+    activityType: 'RUNNING',
+    distanceInMeters: 5000,
+  }
+  const fragment = {
+    laps: [],
+    lapsSource: ACTIVITY_DETAILS_LAPS_SOURCE,
+    lapsActivityId: '300',
+    lapsUpdatedAt: '2026-12-25T07:00:00.000Z',
+    activityDetails: {
+      summaryId: '300-detail',
+      activityId: '300',
+      summary: null,
+      lapsCount: 0,
+      samplesCount: 20,
+      routePointsCount: 3,
+      receivedAt: '2026-12-25T07:00:00.000Z',
+    },
+    routePoints: [
+      [37.5, 127],
+      [37.501, 127.001],
+      [37.502, 127.002],
+    ],
+    routePointsCount: 3,
+  }
+  const merged = mergeActivityDetailsIntoRaw(existing, fragment)
+  assert.equal(merged.routePoints.length, 3)
+  assert.equal(merged.routePointsCount, 3)
+  assert.deepEqual(merged.routePoints[2], [37.502, 127.002])
+  assert.equal(merged.distanceInMeters, 5000)
+  assert.deepEqual(merged.laps, [])
+
+  // 좌표 없는 조각을 다시 병합해도 기존 routePoints 는 유지
+  const again = mergeActivityDetailsIntoRaw(merged, { ...fragment, routePoints: undefined, routePointsCount: undefined })
+  assert.equal(again.routePoints.length, 3)
+  assert.equal(again.routePointsCount, 3)
+
+  // Summary 웹훅이 다시 와도 routePoints·routePointsCount 를 지우지 않는다
+  const summaryMerged = mergeSummaryRawPayload(again, {
+    summaryId: '300',
+    activityType: 'RUNNING',
+    distanceInMeters: 5000,
+    durationInSeconds: 1500,
+  })
+  assert.equal(summaryMerged.routePoints.length, 3)
+  assert.equal(summaryMerged.routePointsCount, 3)
+  assert.equal(summaryMerged.durationInSeconds, 1500)
 })
