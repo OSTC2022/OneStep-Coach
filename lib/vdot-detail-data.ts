@@ -6,7 +6,12 @@ import { getKstDateKey } from '@/lib/date'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { computeVdotTrainingSummary, type GarminTrainingLog } from '@/lib/training-vdot'
 import { formatRaceTime } from '@/lib/vdot'
-import { extractRoutePointsFromRaw, extractStickerLapsFromRaw, type StickerLap } from '@/lib/run-sticker'
+import {
+  extractRoutePointsFromRaw,
+  extractStickerLapsFromRaw,
+  extractStickerMetricsFromRaw,
+  type StickerLap,
+} from '@/lib/run-sticker'
 import type { Member } from '@/lib/types'
 
 /**
@@ -42,6 +47,14 @@ export type VdotDetailRun = {
   avgHr: number | null
   maxHr: number | null
   deviceName: string | null
+  /** averageRunCadenceInStepsPerMinute / runCadence → spm (없으면 null) */
+  cadenceSpm: number | null
+  /** activeKilocalories → kcal (없으면 null) */
+  caloriesKcal: number | null
+  /** totalElevationGainInMeters → m (없으면 null) */
+  elevationGainM: number | null
+  /** totalElevationLossInMeters → m (없으면 null) */
+  elevationLossM: number | null
 }
 
 export type VdotChecklistData = {
@@ -274,6 +287,7 @@ export async function loadVdotDetailData(member: Member): Promise<VdotDetailData
         : Math.round(durationSec / distanceKm)
 
     const labels = kstLabels(startEpoch)
+    const metrics = extractStickerMetricsFromRaw(raw)
     parsed.push({
       id: r.id,
       dateKey: kstDateKeyFromEpoch(startEpoch),
@@ -289,6 +303,10 @@ export async function loadVdotDetailData(member: Member): Promise<VdotDetailData
       avgHr,
       maxHr,
       deviceName: r.device_name ?? (typeof raw.deviceName === 'string' ? raw.deviceName : null),
+      cadenceSpm: metrics.cadenceSpm,
+      caloriesKcal: metrics.caloriesKcal,
+      elevationGainM: metrics.elevationGainM,
+      elevationLossM: metrics.elevationLossM,
     })
 
     trainingLogs.push({

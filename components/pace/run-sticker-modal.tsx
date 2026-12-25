@@ -26,9 +26,9 @@ import {
 const N_TEMPLATES = STICKER_TEMPLATES.length;
 
 /**
- * 무한 순환 캐러셀 슬라이드 — [마지막 클론, 1..8번 실제, 1번 클론].
- *  · 1번에서 왼쪽으로 밀면 왼쪽 클론(8번)이 자연스럽게 따라오고, 스냅이 끝나면 실제 8번으로 순간 이동한다.
- *  · 8번에서 오른쪽으로 밀면 오른쪽 클론(1번) → 실제 1번으로 순간 이동한다.
+ * 무한 순환 캐러셀 슬라이드 — [마지막 클론, 1..9번 실제, 1번 클론].
+ *  · 1번에서 왼쪽으로 밀면 왼쪽 클론(9번)이 자연스럽게 따라오고, 스냅이 끝나면 실제 9번으로 순간 이동한다.
+ *  · 9번에서 오른쪽으로 밀면 오른쪽 클론(1번) → 실제 1번으로 순간 이동한다.
  */
 const CAROUSEL_SLIDES: readonly { pos: number; templateIndex: number; isClone: boolean }[] = [
   { pos: 0, templateIndex: N_TEMPLATES - 1, isClone: true },
@@ -64,7 +64,8 @@ function triggerDownload(blob: Blob, fileName: string): void {
  * 원스텝 투명 PNG 오버레이 스티커 공유 모달 (순수 클라이언트 Canvas · 추가 비용 0)
  *
  *  · 인스타 스토리 9:16(1080×1920) — 실제 저장·복사 PNG 는 완전 투명 배경(α=0).
- *  · 원스텝 다크+라임(#0A0F14 + #A3E635) 톤 · 체크보드 미리보기 + 무한 순환(wrap-around) 좌우 스와이프 캐러셀 + 점 인디케이터 템플릿 8종.
+ *  · 원스텝 다크+라임(#0A0F14 + #A3E635) 톤 · 체크보드 미리보기 + 무한 순환(wrap-around) 좌우 스와이프 캐러셀 + 점 인디케이터 템플릿 9종.
+ *  · 9번 지도 + 기록 포스터는 OpenStreetMap 타일을 비동기로 불러오므로 내보내기 전에 renderRunSticker Promise 를 기다린다.
  *  · 텍스트 테마(화이트/블랙) · 포인트 컬러(라임/블루/오렌지 · 기본 라임).
  *  · 다운로드 · 이미지 클립보드 복사 · Web Share 시트(미지원 시 다운로드 폴백).
  *  · createPortal(document.body) → 스크롤 위치와 무관하게 화면 정중앙 고정.
@@ -81,7 +82,7 @@ export function RunStickerModal({
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(0);
-  const [sliderPos, setSliderPos] = useState(1); // 0=마지막 클론, 1..8=실제, 9=첫 클론
+  const [sliderPos, setSliderPos] = useState(1); // 0=마지막 클론, 1..9=실제, 10=첫 클론
   const [theme, setTheme] = useState<StickerTextThemeId>("white");
   const [accent, setAccent] = useState<StickerAccentId>(STICKER_DEFAULT_ACCENT);
   const [busy, setBusy] = useState<null | "download" | "copy" | "share">(null);
@@ -127,7 +128,7 @@ export function RunStickerModal({
     [record, hrMax],
   );
 
-  // 현재 위치 ±1 슬라이드만 그린다 (클론 2장 포함 10장 전체 렌더 부담 최소화)
+  // 현재 위치 ±1 슬라이드만 그린다 (클론 2장 포함 11장 전체 렌더 부담 최소화)
   //  · 클론에 닿으면 순간 치환될 실제 슬라이드도 미리 그려 빈 프레임이 없게 한다
   useEffect(() => {
     if (!open || !record) return;
@@ -141,7 +142,7 @@ export function RunStickerModal({
       const slide = CAROUSEL_SLIDES[p];
       const canvas = canvasRefs.current[p];
       if (!slide || !canvas) continue;
-      renderRunSticker(canvas, {
+      void renderRunSticker(canvas, {
         template: STICKER_TEMPLATES[slide.templateIndex].id,
         theme,
         accent,
@@ -172,7 +173,7 @@ export function RunStickerModal({
   const goTo = useCallback((next: number) => {
     const logical = ((next % N_TEMPLATES) + N_TEMPLATES) % N_TEMPLATES;
     const current = indexRef.current;
-    // 1번에서 왼쪽으로 한 칸 = 왼쪽 클론(8번), 8번에서 오른쪽으로 한 칸 = 오른쪽 클론(1번)
+    // 1번에서 왼쪽으로 한 칸 = 왼쪽 클론(마지막), 마지막에서 오른쪽으로 한 칸 = 오른쪽 클론(1번)
     let pos = logical + 1;
     if (current === 0 && logical === N_TEMPLATES - 1) pos = 0;
     else if (current === N_TEMPLATES - 1 && logical === 0) pos = N_TEMPLATES + 1;
@@ -210,7 +211,8 @@ export function RunStickerModal({
     const canvas = canvasRefs.current[index + 1];
     if (!canvas) return null;
     // 화면에 덜 그려진 슬라이드여도 내보내기 직전에 현재 옵션으로 한 번 더 그린다
-    renderRunSticker(canvas, {
+    //  · 9번 지도 포스터는 타일 로드가 끝날 때까지 기다린 뒤 PNG 로 내보낸다
+    await renderRunSticker(canvas, {
       template: STICKER_TEMPLATES[index].id,
       theme,
       accent,
@@ -322,7 +324,7 @@ export function RunStickerModal({
               📸 스티커 공유
             </h2>
             <p className="mt-0.5 text-[11px] leading-snug font-semibold text-white/55">
-              사진 위에 얹는 투명 PNG · 좌우로 넘겨 템플릿 8종을 골라요
+              사진 위에 얹는 투명 PNG · 좌우로 넘겨 템플릿 9종을 골라요
             </p>
           </div>
           <button

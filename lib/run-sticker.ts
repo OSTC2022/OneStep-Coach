@@ -2,7 +2,8 @@
  * 원스텝 트레이닝 랩(/pace) 투명 PNG 오버레이 스티커 — 순수 데이터·템플릿 매핑 (서버·클라이언트·단위 테스트 공용)
  *
  *  · 브라우저 Canvas 렌더러(components/pace/run-sticker-canvas.ts)가 이 모듈의 뷰모델만 보고 1080×1920 PNG 를 그린다.
- *  · 배경은 완전 투명(α=0) — 사진·인스타 스토리 위에 얹는 오버레이 전용이다.
+ *  · PNG 안에 그려지는 텍스트는 전부 영문(ALL-ENGLISH) — 모달 UI·하단 안내 배너만 한글을 쓴다.
+ *  · 배경은 완전 투명(α=0) — 사진·인스타 스토리 위에 얹는 오버레이 전용이다(9번 지도 포스터만 지도 배경 포함).
  *  · 실제 가민 스플릿/랩 데이터(raw_payload.laps)가 없는 기록에는 가짜 숫자를 만들지 않는다 (빈 배열 → 안내 상태).
  *  · `@/` 별칭 import 없이 단독으로 동작하게 둔다 (node --test 타입 스트리핑 단위 테스트용).
  */
@@ -26,7 +27,15 @@ export const STICKER_NO_ROUTE_TITLE = "이 기록엔 GPS 코스 데이터가 없
 /** GPS 코스 데이터가 없는 기록의 안내 — 보조 문구 (기술 용어 금지) */
 export const STICKER_NO_ROUTE_SUB = "야외 러닝을 가민으로 뛰면 코스 선이 자동으로 그려져요";
 
-/* ── 템플릿 8종 ─────────────────────────────────────────────── */
+/* ── PNG 내부 전용 영문 문구 (모달 안내 배너는 위 한글 상수를 그대로 쓴다) ── */
+export const STICKER_PNG_NO_SPLIT_TITLE = "NO SPLIT DATA";
+export const STICKER_PNG_NO_SPLIT_SUB = "New Garmin runs fill in automatically";
+export const STICKER_PNG_NO_HR_TITLE = "NO HR DATA";
+export const STICKER_PNG_NO_ROUTE_TITLE = "NO GPS DATA";
+export const STICKER_PNG_NO_ROUTE_SUB = "Log an outdoor run on Garmin to draw your map";
+export const STICKER_MAP_ATTRIBUTION = "© OpenStreetMap contributors";
+
+/* ── 템플릿 9종 ─────────────────────────────────────────────── */
 
 export type StickerTemplateId =
   | "vertical"
@@ -36,7 +45,8 @@ export type StickerTemplateId =
   | "recordCard"
   | "kmSplits"
   | "lapSplits"
-  | "route";
+  | "route"
+  | "map";
 
 export type StickerTemplateDef = {
   id: StickerTemplateId;
@@ -45,7 +55,7 @@ export type StickerTemplateDef = {
   sub: string;
 };
 
-/** 스와이프 순서 그대로 — 점 인디케이터(●○○○○○○○) 8개 */
+/** 스와이프 순서 그대로 — 점 인디케이터(●○○○○○○○○) 9개 */
 export const STICKER_TEMPLATES: readonly StickerTemplateDef[] = [
   { id: "vertical", name: "기본 세로형", sub: "거리 · 페이스 · 시간 + 날짜 + ONESTEP" },
   { id: "minimalBar", name: "미니멀 하단 바", sub: "셀카·풍경 사진 아래 얇은 가로 1줄" },
@@ -55,6 +65,7 @@ export const STICKER_TEMPLATES: readonly StickerTemplateDef[] = [
   { id: "kmSplits", name: "KM Splits 구간 막대", sub: "실제 1km별 페이스 가로 막대 그래프" },
   { id: "lapSplits", name: "랩타임 스플릿", sub: "실제 워치 랩별 페이스 가로 막대 그래프" },
   { id: "route", name: "GPS 코스 라인", sub: "지도 없이 뛴 코스 선만 투명하게" },
+  { id: "map", name: "지도 + 기록 포스터", sub: "지도 위 코스 라인 + 하단 스탯 바 + 전체 기록" },
 ];
 
 export function stickerTemplateById(id: StickerTemplateId): StickerTemplateDef {
@@ -143,7 +154,7 @@ export type StickerLap = {
 
 export type StickerSplit = {
   index: number;
-  /** KM Splits: "1" · 랩 스플릿: "1랩" */
+  /** KM Splits: "1" · 랩 스플릿: "LAP 1" */
   label: string;
   distanceKm: number;
   paceSecPerKm: number;
@@ -202,7 +213,7 @@ export function extractLapSplits(laps: StickerLap[] | null | undefined): Sticker
   return applyBars(
     picked.map((l, i) => ({
       index: i + 1,
-      label: `${i + 1}랩`,
+      label: `LAP ${i + 1}`,
       distanceKm: round2(l.distanceKm),
       paceSecPerKm: l.paceSecPerKm,
       paceLabel: formatStickerPace(l.paceSecPerKm),
@@ -331,7 +342,7 @@ export function extractStickerLapsFromRaw(raw: unknown): StickerLap[] {
   return [];
 }
 
-/* ── 심박 훈련 존 배지 (HRmax 비율 기준, /pace 심박 7구간과 같은 경계) ── */
+/* ── 심박 훈련 존 배지 (HRmax 비율 기준 · 스티커 영문 표기 5구간) ── */
 
 export type StickerZoneDef = {
   key: string;
@@ -342,18 +353,16 @@ export type StickerZoneDef = {
 };
 
 export const STICKER_HR_ZONES: readonly StickerZoneDef[] = [
-  { key: "z1", label: "Z1 · 회복 조깅", lo: 0, hi: 65, color: "#94a3b8" },
-  { key: "z2", label: "Z2 · 유산소 베이스", lo: 65, hi: 75, color: "#3b82f6" },
-  { key: "z3", label: "Z3 · 지속주", lo: 75, hi: 82, color: "#22c55e" },
-  { key: "subThreshold", label: "Sub-Threshold · 역치 이하", lo: 82, hi: 88, color: "#a3b018" },
-  { key: "threshold", label: "Threshold · 젖산역치", lo: 88, hi: 92, color: "#f59e0b" },
-  { key: "race10k", label: "10km 레이스 강도", lo: 92, hi: 95, color: "#f97316" },
-  { key: "vo2max", label: "VO₂max · 고강도", lo: 95, hi: 101, color: "#ef4444" },
+  { key: "z1", label: "Z1 · RECOVERY", lo: 0, hi: 65, color: "#94a3b8" },
+  { key: "z2", label: "Z2 · AEROBIC", lo: 65, hi: 75, color: "#3b82f6" },
+  { key: "z3", label: "Z3 · TEMPO", lo: 75, hi: 85, color: "#22c55e" },
+  { key: "z4", label: "Z4 · THRESHOLD", lo: 85, hi: 94, color: "#f59e0b" },
+  { key: "z5", label: "Z5 · VO2 MAX", lo: 94, hi: 101, color: "#ef4444" },
 ];
 
 export type StickerZone = {
   key: string;
-  /** "Z3 · 지속주" */
+  /** "Z3 · TEMPO" */
   label: string;
   /** 73 */
   percent: number;
@@ -375,9 +384,9 @@ export function computeStickerZone(
   return { key: def.key, label: def.label, percent };
 }
 
-/* ── 포맷 ──────────────────────────────────────────────────── */
+/* ── 포맷 (PNG 내부 표기 — 전부 영문) ───────────────────────── */
 
-const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
+const WEEKDAYS_EN = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
 
 export type DateParts = { y: number; m: number; d: number; wd: string };
 
@@ -388,11 +397,11 @@ export function parseStickerDateKey(dateKey: string | null | undefined): DatePar
   const mo = Number(m[2]);
   const d = Number(m[3]);
   if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-  const wd = WEEKDAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()];
+  const wd = WEEKDAYS_EN[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()];
   return { y, m: mo, d, wd };
 }
 
-/** "2026.12.22 (화)" */
+/** "2026.12.22 (TUE)" */
 export function formatStickerDateDot(dateKey: string | null | undefined): string {
   const p = parseStickerDateKey(dateKey);
   if (!p) return "-";
@@ -406,17 +415,17 @@ export function formatStickerMonthDay(dateKey: string | null | undefined): strin
   return `${String(p.m).padStart(2, "0")}.${String(p.d).padStart(2, "0")}`;
 }
 
-/** "12/22 (화)" */
+/** "12/22 (TUE)" */
 export function formatStickerShortDate(dateKey: string | null | undefined): string {
   const p = parseStickerDateKey(dateKey);
   if (!p) return "-";
   return `${String(p.m).padStart(2, "0")}/${String(p.d).padStart(2, "0")} (${p.wd})`;
 }
 
-/** "화요일" */
-export function formatStickerWeekdayKo(dateKey: string | null | undefined): string {
+/** "TUE" */
+export function formatStickerWeekday(dateKey: string | null | undefined): string {
   const p = parseStickerDateKey(dateKey);
-  return p ? `${p.wd}요일` : "-";
+  return p ? p.wd : "-";
 }
 
 /** 초/km → 4'32" */
@@ -447,7 +456,7 @@ export function formatStickerKm(km: number | null | undefined): string {
   return (Math.round(n * 100) / 100).toString();
 }
 
-/** 활동 코드 → 표시 이름 (러닝/트레드밀 등) */
+/** 활동 코드 → 표시 이름 (앱 UI용 한글) */
 export function stickerActivityLabel(code: string | null | undefined): string {
   const t = String(code ?? "").toUpperCase();
   if (/TREADMILL|INDOOR/.test(t)) return "트레드밀 러닝";
@@ -455,6 +464,17 @@ export function stickerActivityLabel(code: string | null | undefined): string {
   if (/TRACK/.test(t)) return "트랙 러닝";
   if (/OUTDOOR|RUN/.test(t)) return "야외 러닝";
   return "러닝";
+}
+
+/** 활동 표시 이름(한글) 또는 원시 코드 → PNG 내부 영문 표기 (TREADMILL RUN / OUTDOOR RUN / TRAIL RUN / TRACK RUN / RUN) */
+export function stickerActivityLabelEn(labelOrCode: string | null | undefined): string {
+  const t = String(labelOrCode ?? "").trim().toUpperCase();
+  if (/TREADMILL|INDOOR|트레드밀/.test(t)) return "TREADMILL RUN";
+  if (/TRAIL|트레일/.test(t)) return "TRAIL RUN";
+  if (/TRACK|트랙/.test(t)) return "TRACK RUN";
+  if (/OUTDOOR|야외|RUNNING|^RUN$/.test(t)) return "OUTDOOR RUN";
+  if (/러닝|RUN/.test(t)) return "RUN";
+  return "RUN";
 }
 
 /** 다운로드 파일명 — onestep-run-2026-12-22.png */
@@ -476,12 +496,20 @@ export type StickerRunRecord = {
   paceSecPerKm: number | null;
   avgHr: number | null;
   maxHr: number | null;
-  /** "트레드밀 러닝" · "야외 러닝" 등 */
+  /** "트레드밀 러닝" · "야외 러닝" 등 (앱 UI용 한글) */
   activityLabel: string;
   source: "garmin" | "manual" | "suunto" | "coros";
   laps: StickerLap[];
   /** 가민 activityDetails samples[] 에서 압축한 [위도, 경도] 코스 — 없으면 빈 배열 */
   routePoints: [number, number][];
+  /** 평균 케이던스 (averageRunCadenceInStepsPerMinute / runCadence) — spm */
+  cadenceSpm: number | null;
+  /** 활동 칼로리 (activeKilocalories) — kcal */
+  caloriesKcal: number | null;
+  /** 누적 오르막 (totalElevationGainInMeters) — m */
+  elevationGainM: number | null;
+  /** 누적 내리막 (totalElevationLossInMeters) — m */
+  elevationLossM: number | null;
 };
 
 export type StickerRecordInput = {
@@ -497,7 +525,101 @@ export type StickerRecordInput = {
   source?: string | null;
   laps?: StickerLap[] | null;
   routePoints?: [number, number][] | null;
+  cadenceSpm?: number | null;
+  caloriesKcal?: number | null;
+  elevationGainM?: number | null;
+  elevationLossM?: number | null;
 };
+
+/* ── 심박 외 추가 메트릭 (케이던스 · 칼로리 · 오르막/내리막) ──── */
+
+export type StickerExtraMetrics = {
+  cadenceSpm: number | null;
+  caloriesKcal: number | null;
+  elevationGainM: number | null;
+  elevationLossM: number | null;
+};
+
+const EMPTY_EXTRA_METRICS: StickerExtraMetrics = {
+  cadenceSpm: null,
+  caloriesKcal: null,
+  elevationGainM: null,
+  elevationLossM: null,
+};
+
+function validCadence(v: number | null | undefined): number | null {
+  const n = Number(v);
+  return v != null && Number.isFinite(n) && n >= 40 && n <= 260 ? Math.round(n) : null;
+}
+
+function validCalories(v: number | null | undefined): number | null {
+  const n = Number(v);
+  return v != null && Number.isFinite(n) && n > 0 && n < 20000 ? Math.round(n) : null;
+}
+
+/** 오르막·내리막 고도 — 0 m 는 표시하지 않는다 */
+function validElevation(v: number | null | undefined): number | null {
+  const n = Number(v);
+  return v != null && Number.isFinite(n) && n > 0 && n < 10000 ? Math.round(n) : null;
+}
+
+function rawMetricNum(obj: Record<string, unknown>, keys: string[]): number | null {
+  for (const k of keys) {
+    const v = obj[k];
+    if (v == null) continue;
+    const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+/**
+ * garmin_activities.raw_payload 에서 케이던스·칼로리·오르막/내리막을 꺼낸다 (값 있을 때만).
+ *  · averageRunCadenceInStepsPerMinute / runCadence → spm
+ *  · activeKilocalories → kcal
+ *  · totalElevationGainInMeters / totalElevationLossInMeters → m
+ */
+export function extractStickerMetricsFromRaw(raw: unknown): StickerExtraMetrics {
+  if (!raw || typeof raw !== "object") return { ...EMPTY_EXTRA_METRICS };
+  const obj = raw as Record<string, unknown>;
+  const found: StickerExtraMetrics = {
+    cadenceSpm: validCadence(
+      rawMetricNum(obj, ["averageRunCadenceInStepsPerMinute", "runCadence", "averageRunCadence", "avgRunCadenceInStepsPerMinute"]),
+    ),
+    caloriesKcal: validCalories(
+      rawMetricNum(obj, ["activeKilocalories", "calories", "totalKilocalories", "activeCalories"]),
+    ),
+    elevationGainM: validElevation(
+      rawMetricNum(obj, ["totalElevationGainInMeters", "elevationGainInMeters", "elevationGain", "totalElevationGain"]),
+    ),
+    elevationLossM: validElevation(
+      rawMetricNum(obj, ["totalElevationLossInMeters", "elevationLossInMeters", "elevationLoss", "totalElevationLoss"]),
+    ),
+  };
+  if (
+    found.cadenceSpm != null ||
+    found.caloriesKcal != null ||
+    found.elevationGainM != null ||
+    found.elevationLossM != null
+  ) {
+    return found;
+  }
+  for (const nestedKey of ["activity", "summary", "detail", "activityDetail"]) {
+    const nested = obj[nestedKey];
+    if (nested && typeof nested === "object") {
+      const deeper = extractStickerMetricsFromRaw(nested);
+      if (
+        deeper.cadenceSpm != null ||
+        deeper.caloriesKcal != null ||
+        deeper.elevationGainM != null ||
+        deeper.elevationLossM != null
+      ) {
+        return deeper;
+      }
+    }
+  }
+  return { ...EMPTY_EXTRA_METRICS };
+}
 
 /* ── GPS 코스 ──────────────────────────────────────────────── */
 
@@ -573,17 +695,28 @@ export function buildStickerRecord(input: StickerRecordInput): StickerRunRecord 
     source,
     laps: Array.isArray(input.laps) ? input.laps : [],
     routePoints: sanitizeStickerRoutePoints(input.routePoints),
+    cadenceSpm: validCadence(input.cadenceSpm),
+    caloriesKcal: validCalories(input.caloriesKcal),
+    elevationGainM: validElevation(input.elevationGainM),
+    elevationLossM: validElevation(input.elevationLossM),
   };
 }
 
 /* ── 뷰모델 ────────────────────────────────────────────────── */
 
 export type StickerViewModel = {
+  /** "2026.12.22 (TUE)" */
   dateDot: string;
+  /** "12/22 (TUE)" */
   dateShort: string;
+  /** "12.22" */
   monthDay: string;
-  weekdayKo: string;
+  /** "TUE" */
+  weekday: string;
+  /** 앱 UI용 활동 이름 (한글) — "트레드밀 러닝" */
   activityLabel: string;
+  /** PNG 내부 영문 활동 이름 — "TREADMILL RUN" */
+  activityLabelEn: string;
   /** "13.22" */
   distance: string;
   /** "13.22 km" */
@@ -598,9 +731,26 @@ export type StickerViewModel = {
   maxHr: number | null;
   /** "128 bpm" */
   avgHrText: string | null;
-  /** "최대 149 bpm" */
+  /** "149 bpm" */
   maxHrText: string | null;
+  /** "AVG HR 128 bpm · MAX HR 149 bpm" */
+  hrLine: string | null;
   zone: StickerZone | null;
+  cadenceSpm: number | null;
+  caloriesKcal: number | null;
+  elevationGainM: number | null;
+  elevationLossM: number | null;
+  /** "185 spm" */
+  cadenceText: string | null;
+  /** "897 kcal" */
+  caloriesText: string | null;
+  /** "↑ 95 m" */
+  elevationGainText: string | null;
+  /** "↓ 78 m" */
+  elevationLossText: string | null;
+  hasCadence: boolean;
+  hasCalories: boolean;
+  hasElevation: boolean;
   kmSplits: StickerSplit[];
   lapSplits: StickerSplit[];
   hasKmSplits: boolean;
@@ -621,12 +771,24 @@ export function buildStickerViewModel(
   const lapSplits = extractLapSplits(record.laps);
   const zone = computeStickerZone(record.avgHr, opts?.hrMax ?? 175);
   const routePoints = sanitizeStickerRoutePoints(record.routePoints);
+  const avgHrText = record.avgHr != null ? `${record.avgHr} bpm` : null;
+  const maxHrText = record.maxHr != null ? `${record.maxHr} bpm` : null;
+  const hrLine = avgHrText
+    ? maxHrText
+      ? `AVG HR ${avgHrText} · MAX HR ${maxHrText}`
+      : `AVG HR ${avgHrText}`
+    : null;
+  const cadenceText = record.cadenceSpm != null ? `${record.cadenceSpm} spm` : null;
+  const caloriesText = record.caloriesKcal != null ? `${record.caloriesKcal} kcal` : null;
+  const elevationGainText = record.elevationGainM != null ? `↑ ${record.elevationGainM} m` : null;
+  const elevationLossText = record.elevationLossM != null ? `↓ ${record.elevationLossM} m` : null;
   return {
     dateDot: formatStickerDateDot(record.dateKey),
     dateShort: formatStickerShortDate(record.dateKey),
     monthDay: formatStickerMonthDay(record.dateKey),
-    weekdayKo: formatStickerWeekdayKo(record.dateKey),
+    weekday: formatStickerWeekday(record.dateKey),
     activityLabel: record.activityLabel,
+    activityLabelEn: stickerActivityLabelEn(record.activityLabel),
     distance,
     distanceText: `${distance} km`,
     pace,
@@ -634,9 +796,21 @@ export function buildStickerViewModel(
     clock,
     avgHr: record.avgHr,
     maxHr: record.maxHr,
-    avgHrText: record.avgHr != null ? `${record.avgHr} bpm` : null,
-    maxHrText: record.maxHr != null ? `최대 ${record.maxHr} bpm` : null,
+    avgHrText,
+    maxHrText,
+    hrLine,
     zone,
+    cadenceSpm: record.cadenceSpm,
+    caloriesKcal: record.caloriesKcal,
+    elevationGainM: record.elevationGainM,
+    elevationLossM: record.elevationLossM,
+    cadenceText,
+    caloriesText,
+    elevationGainText,
+    elevationLossText,
+    hasCadence: cadenceText != null,
+    hasCalories: caloriesText != null,
+    hasElevation: elevationGainText != null || elevationLossText != null,
     kmSplits,
     lapSplits,
     hasKmSplits: kmSplits.length > 0,
@@ -645,6 +819,43 @@ export function buildStickerViewModel(
     routePoints,
     hasRoutePoints: routePoints.length >= 2,
   };
+}
+
+/* ── 추가 메트릭 한 줄 표기 (4번 심박·강도 / 9번 지도 포스터) ──── */
+
+export type StickerMetricPart = { key: string; label: string; value: string };
+
+type MetricSource = Pick<
+  StickerViewModel,
+  "avgHrText" | "cadenceText" | "caloriesText" | "elevationGainText" | "elevationLossText"
+>;
+
+/** 4번 템플릿용 — CADENCE / CAL / ELEV / LOSS (값이 있는 것만) */
+export function stickerExtraMetricParts(vm: MetricSource): StickerMetricPart[] {
+  const parts: StickerMetricPart[] = [];
+  if (vm.cadenceText) parts.push({ key: "cad", label: "CADENCE", value: vm.cadenceText });
+  if (vm.caloriesText) parts.push({ key: "cal", label: "CAL", value: vm.caloriesText });
+  if (vm.elevationGainText) parts.push({ key: "elevGain", label: "ELEV", value: vm.elevationGainText });
+  if (vm.elevationLossText) parts.push({ key: "elevLoss", label: "LOSS", value: vm.elevationLossText });
+  return parts;
+}
+
+/** "CADENCE 185 spm · CAL 897 kcal · ELEV ↑ 95 m · LOSS ↓ 78 m" (없으면 빈 문자열) */
+export function stickerExtraMetricsLine(vm: MetricSource): string {
+  return stickerExtraMetricParts(vm)
+    .map((p) => `${p.label} ${p.value}`)
+    .join(" · ");
+}
+
+/** 9번 지도 포스터 하단 스탯 바 보조 줄 — AVG HR · CAD · CAL · ELEV · LOSS */
+export function stickerMapStatParts(vm: MetricSource): StickerMetricPart[] {
+  const parts: StickerMetricPart[] = [];
+  if (vm.avgHrText) parts.push({ key: "avgHr", label: "AVG HR", value: vm.avgHrText });
+  if (vm.cadenceText) parts.push({ key: "cad", label: "CAD", value: vm.cadenceText });
+  if (vm.caloriesText) parts.push({ key: "cal", label: "CAL", value: vm.caloriesText });
+  if (vm.elevationGainText) parts.push({ key: "elevGain", label: "ELEV", value: vm.elevationGainText });
+  if (vm.elevationLossText) parts.push({ key: "elevLoss", label: "LOSS", value: vm.elevationLossText });
+  return parts;
 }
 
 /* ── GPS 코스 투영 (위도·경도 비율 보정) ──────────────────────── */
@@ -686,6 +897,121 @@ export function projectStickerRoute(
     x: cx + (x - midX) * scale,
     y: cy - (ys[i] - midY) * scale,
   }));
+}
+
+/* ── 9번 지도 포스터 — OpenStreetMap 무료 표준 타일 합성용 뷰 계산 (API 키·비용 0원 · CORS 허용) ── */
+
+/** 지도 위에 코스를 앉히는 영역 (9번 포스터) */
+export const STICKER_MAP_ROUTE_BOX: StickerRouteBox = { x: 100, y: 370, width: 880, height: 950 };
+/** OpenStreetMap 표준 타일 한 장(256px)이 캔버스에서 차지하는 크기 — 1:1 원본 픽셀 */
+export const STICKER_MAP_TILE_PX = 256;
+export const STICKER_MAP_MIN_ZOOM = 4;
+export const STICKER_MAP_MAX_ZOOM = 17;
+/** 화이트 글자(다크 지도)용 타일 필터 — OSM 라이트 타일을 잉크 인버전으로 다크 맵처럼 */
+export const STICKER_MAP_DARK_FILTER =
+  "invert(1) hue-rotate(180deg) brightness(0.86) contrast(1.08) saturate(0.5)";
+
+export type StickerMapTile = {
+  z: number;
+  x: number;
+  y: number;
+  /** 캔버스 픽셀 좌상단 */
+  left: number;
+  top: number;
+  /** 캔버스에 그리는 크기 (= STICKER_MAP_TILE_PX) */
+  size: number;
+};
+
+export type StickerMapView = {
+  zoom: number;
+  /** 캔버스에 보이는 타일 범위 */
+  tiles: StickerMapTile[];
+  /** 코스를 캔버스 픽셀로 투영한 좌표 (웹 메르카토르) */
+  points: StickerRoutePixel[];
+};
+
+/** 위도·경도 → 웹 메르카토르 월드 픽셀 (tilePx=512 이면 @2x 타일 그리드 기준) */
+export function lngLatToWorldPixel(
+  lat: number,
+  lng: number,
+  zoom: number,
+  tilePx: number = STICKER_MAP_TILE_PX,
+): { x: number; y: number } {
+  const world = tilePx * Math.pow(2, zoom);
+  const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
+  const rad = (clampedLat * Math.PI) / 180;
+  const x = ((lng + 180) / 360) * world;
+  const y = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * world;
+  return { x, y };
+}
+
+/**
+ * 9번 지도 포스터 — 코스 bounding box 가 영역 안에 꽉 차게 들어오는 가장 확대된 zoom 을 고르고,
+ * 코스 중심을 영역 중심에 앉힌 뒤, 캔버스 전체를 덮는 타일 목록과 코스 캔버스 좌표를 돌려준다.
+ *  · 좌표가 2개 미만이면 null (가짜 지도 생성 금지).
+ */
+export function computeStickerMapView(
+  points: [number, number][] | null | undefined,
+  canvas: { width: number; height: number },
+  box: StickerRouteBox = STICKER_MAP_ROUTE_BOX,
+  opts?: { tilePx?: number; minZoom?: number; maxZoom?: number },
+): StickerMapView | null {
+  const pts = sanitizeStickerRoutePoints(points);
+  if (pts.length < 2) return null;
+  const tilePx = opts?.tilePx ?? STICKER_MAP_TILE_PX;
+  const minZoom = opts?.minZoom ?? STICKER_MAP_MIN_ZOOM;
+  const maxZoom = opts?.maxZoom ?? STICKER_MAP_MAX_ZOOM;
+
+  let zoom = minZoom;
+  let worldPts = pts.map((p) => lngLatToWorldPixel(p[0], p[1], zoom, tilePx));
+  for (let z = maxZoom; z >= minZoom; z -= 1) {
+    const wp = pts.map((p) => lngLatToWorldPixel(p[0], p[1], z, tilePx));
+    const xs = wp.map((p) => p.x);
+    const ys = wp.map((p) => p.y);
+    const spanX = Math.max(...xs) - Math.min(...xs);
+    const spanY = Math.max(...ys) - Math.min(...ys);
+    zoom = z;
+    worldPts = wp;
+    if (spanX <= box.width && spanY <= box.height) break;
+  }
+  const xs = worldPts.map((p) => p.x);
+  const ys = worldPts.map((p) => p.y);
+  const centerWorldX = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const centerWorldY = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const originX = centerWorldX - (box.x + box.width / 2);
+  const originY = centerWorldY - (box.y + box.height / 2);
+
+  const tileCount = Math.pow(2, zoom);
+  const txMin = Math.floor(originX / tilePx);
+  const txMax = Math.floor((originX + canvas.width - 1) / tilePx);
+  const tyMin = Math.floor(originY / tilePx);
+  const tyMax = Math.floor((originY + canvas.height - 1) / tilePx);
+  const tiles: StickerMapTile[] = [];
+  for (let ty = tyMin; ty <= tyMax; ty += 1) {
+    if (ty < 0 || ty >= tileCount) continue;
+    for (let tx = txMin; tx <= txMax; tx += 1) {
+      tiles.push({
+        z: zoom,
+        x: ((tx % tileCount) + tileCount) % tileCount,
+        y: ty,
+        left: tx * tilePx - originX,
+        top: ty * tilePx - originY,
+        size: tilePx,
+      });
+    }
+  }
+  return {
+    zoom,
+    tiles,
+    points: worldPts.map((p) => ({ x: p.x - originX, y: p.y - originY })),
+  };
+}
+
+/** OpenStreetMap 표준 무료 타일 URL — API 키 불필요 · CORS 허용 (다크/라이트는 드로잉 필터로 구분) */
+export function stickerMapTileUrl(z: number, x: number, y: number): string {
+  const n = Math.pow(2, z);
+  const wrappedX = ((x % n) + n) % n;
+  return `https://tile.openstreetmap.org/${z}/${wrappedX}/${y}.png`;
 }
 
 /* ── KM Splits · 랩타임 스플릿 행 레이아웃 ──────────────────── */
@@ -756,6 +1082,6 @@ export function stickerTemplateNotice(
   if (templateId === "kmSplits" && vm.kmSplits.length === 0) return STICKER_NO_SPLIT_TITLE;
   if (templateId === "lapSplits" && vm.lapSplits.length === 0) return STICKER_NO_SPLIT_TITLE;
   if (templateId === "withHr" && !vm.hasHr) return STICKER_NO_HR_MESSAGE;
-  if (templateId === "route" && !vm.hasRoutePoints) return STICKER_NO_ROUTE_TITLE;
+  if ((templateId === "route" || templateId === "map") && !vm.hasRoutePoints) return STICKER_NO_ROUTE_TITLE;
   return null;
 }

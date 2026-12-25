@@ -521,6 +521,10 @@ export function TrainingLabView({
         source: "garmin",
         laps: garminRun.laps ?? [],
         routePoints: garminRun.routePoints ?? [],
+        cadenceSpm: garminRun.cadenceSpm ?? null,
+        caloriesKcal: garminRun.caloriesKcal ?? null,
+        elevationGainM: garminRun.elevationGainM ?? null,
+        elevationLossM: garminRun.elevationLossM ?? null,
       });
     }
     return null;
