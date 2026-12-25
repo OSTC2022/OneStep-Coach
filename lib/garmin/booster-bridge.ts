@@ -7,6 +7,7 @@ import {
   garminActivityStartUtcIso,
 } from '@/lib/garmin/activity-parse'
 import type { GarminWebhookActivity } from '@/lib/garmin/types'
+import type { CrewGarminLinkState } from '@/lib/garmin/protection'
 import {
   computeCrewSeasonCredit,
   type CrewActivityCategory,
@@ -353,7 +354,7 @@ export async function updateCrewGarminConnectionTokens(
   }
 }
 
-async function getCrewGarminConnectionByGarminUserId(
+export async function getCrewGarminConnectionByGarminUserId(
   garminUserId: string,
 ): Promise<CrewGarminConnectionRow | null> {
   try {
@@ -372,6 +373,37 @@ async function getCrewGarminConnectionByGarminUserId(
   } catch (error) {
     console.error('[garmin] getCrewGarminConnectionByGarminUserId failed', error)
     return null
+  }
+}
+
+/**
+ * 원스텝 가민 연동 해제 시 "같은 가민 계정으로 크루원 연결이 살아 있는지" 판단 (읽기 전용).
+ *  · 'exists'  : crew_garmin_connections 에 같은 garmin_user_id 행이 있음 → 가민 전역 해제 금지
+ *  · 'none'    : 없음(crew 테이블 미설치 포함) → 원스텝 단독 사용자
+ *  · 'unknown' : garminUserId 없음·조회 실패 → 크루원 연결을 잃지 않도록 fail-safe 로 해제 금지
+ */
+export async function getCrewGarminLinkState(
+  garminUserId: string,
+): Promise<CrewGarminLinkState> {
+  const id = String(garminUserId ?? '').trim()
+  if (!id) return 'unknown'
+  try {
+    const db = createServiceRoleClient()
+    const { data, error } = await db
+      .from('crew_garmin_connections')
+      .select('id')
+      .eq('garmin_user_id', id)
+      .limit(1)
+      .maybeSingle()
+    if (error) {
+      if (isMissingCrewTable(error)) return 'none'
+      console.error('[garmin] getCrewGarminLinkState', error)
+      return 'unknown'
+    }
+    return data ? 'exists' : 'none'
+  } catch (error) {
+    console.error('[garmin] getCrewGarminLinkState failed', error)
+    return 'unknown'
   }
 }
 

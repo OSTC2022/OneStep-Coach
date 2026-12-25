@@ -24,8 +24,13 @@ import { createServiceRoleClient } from '@/lib/supabase/admin'
 import {
   applyGarminActivityToCrewBattle,
   deleteCrewGarminConnectionByGarminUserId,
+  getCrewGarminConnectionByGarminUserId,
   updateCrewGarminPermissions,
 } from '@/lib/garmin/booster-bridge'
+import {
+  applyGarminPermissionChange,
+  classifyGarminPermissionChange,
+} from '@/lib/garmin/protection'
 
 async function upsertGarminActivity(input: {
   memberId: string
@@ -164,14 +169,6 @@ async function processActivity(activity: GarminWebhookActivity): Promise<void> {
   }
 }
 
-function normalizePermissions(raw: unknown): string[] {
-  if (Array.isArray(raw)) return raw.map(String)
-  if (typeof raw === 'string') {
-    return raw.split(/[,\s]+/).filter(Boolean)
-  }
-  return []
-}
-
 export async function processGarminWebhookBody(body: GarminWebhookBody): Promise<void> {
   try {
     await storeGarminWellnessFromWebhook(body as Record<string, unknown>)
@@ -188,35 +185,51 @@ export async function processGarminWebhookBody(body: GarminWebhookBody): Promise
     }
   }
 
+  // ── 가민 커넥트에서 권한을 완전히 끊었을 때만 오는 deregistration — 이때만 양쪽 연결을 정리한다.
   const deregistrations = Array.isArray(body.deregistrations) ? body.deregistrations : []
   for (const item of deregistrations) {
     const userId = String(item?.userId ?? '').trim()
     if (!userId) continue
     try {
+      const onestepConnection = await getGarminConnectionByGarminUserId(userId)
+      const crewConnection = await getCrewGarminConnectionByGarminUserId(userId)
+
       await deleteGarminConnectionByGarminUserId(userId)
-      // 크루허브(CrewHub) 쪽 연결도 같이 정리 (가민 등록 해제는 양쪽 공통)
+      if (onestepConnection) {
+        console.info('[garmin] deregistered onestep=%s garminUserId=%s', onestepConnection.member_id, userId)
+      }
+
       await deleteCrewGarminConnectionByGarminUserId(userId)
-      console.info('[garmin] deregistered', userId)
+      if (crewConnection) {
+        console.info('[garmin] deregistered crew=%s garminUserId=%s', crewConnection.member_id, userId)
+      }
+
+      console.info(
+        '[garmin] deregistered onestep=%s crew=%s garminUserId=%s',
+        onestepConnection?.member_id ?? '-',
+        crewConnection?.member_id ?? '-',
+        userId,
+      )
     } catch (error) {
       console.error('[garmin] deregistration', error)
     }
   }
 
+  // ── userPermissionsChange — 권한 목록 갱신만 한다. 연결 행은 절대 삭제하지 않는다.
+  //    (빈 배열·알 수 없는 페이로드로 양쪽 연결이 지워지던 구조를 원스텝 보호 로직으로 분리)
   const permissionChanges = Array.isArray(body.userPermissionsChange)
     ? body.userPermissionsChange
     : []
   for (const item of permissionChanges) {
-    const userId = String(item?.userId ?? '').trim()
-    if (!userId) continue
-    const permissions = normalizePermissions(item?.permissions)
     try {
-      if (permissions.length === 0) {
-        await deleteGarminConnectionByGarminUserId(userId)
-        await deleteCrewGarminConnectionByGarminUserId(userId)
-      } else {
-        await updateGarminPermissions(userId, permissions)
-        await updateCrewGarminPermissions(userId, permissions)
-      }
+      const decision = classifyGarminPermissionChange(item)
+      await applyGarminPermissionChange(decision, {
+        updateOnestepPermissions: (userId, permissions) =>
+          updateGarminPermissions(userId, permissions),
+        updateCrewPermissions: (userId, permissions) =>
+          updateCrewGarminPermissions(userId, permissions),
+        warn: (message, detail) => console.warn(message, detail ?? ''),
+      })
     } catch (error) {
       console.error('[garmin] permissions change', error)
     }
