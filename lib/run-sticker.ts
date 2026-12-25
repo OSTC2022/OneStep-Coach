@@ -57,15 +57,15 @@ export type StickerTemplateDef = {
 
 /** 스와이프 순서 그대로 — 점 인디케이터(●○○○○○○○○) 9개 */
 export const STICKER_TEMPLATES: readonly StickerTemplateDef[] = [
-  { id: "vertical", name: "기본 세로형", sub: "거리 · 페이스 · 시간 + 날짜 + ONESTEP" },
+  { id: "vertical", name: "기본 세로형", sub: "한쪽에 붙는 거리 · 페이스 · 시간 세로 스택" },
   { id: "minimalBar", name: "미니멀 하단 바", sub: "셀카·풍경 사진 아래 얇은 가로 1줄" },
-  { id: "heroNumber", name: "큰 숫자 히어로", sub: "초대형 km 숫자 포스터형" },
-  { id: "withHr", name: "심박 · 강도 포함", sub: "거리 · 페이스 · 시간 + 평균 심박 + 훈련 존 배지" },
-  { id: "recordCard", name: "날짜 · 타입 기록 카드", sub: "날짜 · 활동 유형(러닝/트레드밀) · 핵심 수치" },
+  { id: "heroNumber", name: "큰 숫자 히어로", sub: "거리 숫자 하나 + 그 아래 조용한 한 줄" },
+  { id: "withHr", name: "심박 · 강도 포함", sub: "거리 · 페이스 · 시간 + 심박 존 · 메트릭 한 줄" },
+  { id: "recordCard", name: "날짜 · 타입 기록 카드", sub: "날짜 · 활동 유형 · 핵심 수치 (얇은 구분선)" },
   { id: "kmSplits", name: "KM Splits 구간 막대", sub: "실제 1km별 페이스 가로 막대 그래프" },
   { id: "lapSplits", name: "랩타임 스플릿", sub: "실제 워치 랩별 페이스 가로 막대 그래프" },
   { id: "route", name: "GPS 코스 라인", sub: "지도 없이 뛴 코스 선만 투명하게" },
-  { id: "map", name: "지도 + 기록 포스터", sub: "지도 위 코스 라인 + 하단 스탯 바 + 전체 기록" },
+  { id: "map", name: "지도 + 기록 포스터", sub: "OSM 지도 위 얇은 코스 선 + 조용한 기록" },
 ];
 
 export function stickerTemplateById(id: StickerTemplateId): StickerTemplateDef {
