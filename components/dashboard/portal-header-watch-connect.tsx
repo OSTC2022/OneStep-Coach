@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useId, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { GarminConnectCard } from '@/components/dashboard/garmin-connect-button'
+import { WatchPartnerCards } from '@/components/dashboard/watch-partner-cards'
 import {
   Dialog,
   DialogContent,
@@ -89,15 +90,16 @@ export function PortalHeaderWatchConnect({ className }: { className?: string }) 
           <DialogHeader className="border-b border-lime-500/15 px-5 pb-3 pt-5 text-left">
             <DialogTitle className="text-lg text-lime-100">시계 연동</DialogTitle>
             <DialogDescription className="text-zinc-400">
-              가민을 연결하면 러닝 기록이 마일리지 챌린지·랭킹에 자동 반영됩니다.
+              가민을 연결하면 러닝 기록이 마일리지 챌린지·랭킹에 자동 반영됩니다. 코로스·순토는 파트너 승인 후 같은 방식으로 연동됩니다.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 px-4 py-4">
+          <div className="space-y-2.5 px-4 py-4" data-testid="watch-connect-dialog-body">
             {open ? (
               <Suspense fallback={<p className="text-sm text-zinc-400">연동 상태를 확인하는 중입니다.</p>}>
                 <GarminConnectCard compact />
               </Suspense>
             ) : null}
+            {open ? <WatchPartnerCards /> : null}
           </div>
         </DialogContent>
       </Dialog>

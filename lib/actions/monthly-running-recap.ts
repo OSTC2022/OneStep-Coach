@@ -28,7 +28,7 @@ import {
   type RunningBadgeCode,
 } from '@/lib/running-badges/catalog'
 import { isMissingShoeSchema, shoeLabel } from '@/lib/member-shoes/mileage'
-import { formatRecapMonthLabel, isMonthKey } from '@/lib/running-recap/format'
+import { formatRecapMonthLabel, isMonthKey, parseRecapDurationSeconds } from '@/lib/running-recap/format'
 import type { MonthlyRunningRecap } from '@/lib/running-recap/types'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import type { RunningLeagueMileageLog } from '@/lib/types'
@@ -94,6 +94,8 @@ function emptyRecap(memberId: string, memberName: string, monthKey: string): Mon
     deltaKm: 0,
     runCount: 0,
     longestKm: 0,
+    totalSeconds: 0,
+    avgPaceSecPerKm: null,
     rank: null,
     rankedCount: 0,
     topPercent: null,
@@ -127,7 +129,7 @@ export async function getMonthlyRunningRecap(input: {
 
   const memberLogsRes = await db
     .from('running_league_mileage_logs')
-    .select('id, participant_id, league_id, member_id, distance_km, logged_at, notes, shoe_id')
+    .select('id, participant_id, league_id, member_id, distance_km, logged_at, notes, shoe_id, duration')
     .eq('member_id', memberId)
     .gte('logged_at', queryStart)
     .lte('logged_at', queryEnd)
@@ -136,7 +138,7 @@ export async function getMonthlyRunningRecap(input: {
   if (memberLogsRes.error && isMissingShoeSchema(memberLogsRes.error)) {
     const fallback = await db
       .from('running_league_mileage_logs')
-      .select('id, participant_id, league_id, member_id, distance_km, logged_at, notes')
+      .select('id, participant_id, league_id, member_id, distance_km, logged_at, notes, duration')
       .eq('member_id', memberId)
       .gte('logged_at', queryStart)
       .lte('logged_at', queryEnd)
@@ -174,6 +176,17 @@ export async function getMonthlyRunningRecap(input: {
   recap.longestKm = roundMileageKm(
     monthLogs.reduce((max, log) => Math.max(max, Number(log.distance_km ?? 0)), 0),
   )
+  // 누적 시간 · 평균 페이스 — duration 이 있는 기록만 합산한다(없으면 TIME/AVG PACE 는 '—')
+  let timedSeconds = 0
+  let timedKm = 0
+  for (const log of monthLogs) {
+    const seconds = parseRecapDurationSeconds(log.duration)
+    if (seconds <= 0) continue
+    timedSeconds += seconds
+    timedKm += Number(log.distance_km ?? 0)
+  }
+  recap.totalSeconds = Math.round(timedSeconds)
+  recap.avgPaceSecPerKm = timedSeconds > 0 && timedKm > 0 ? Math.round(timedSeconds / timedKm) : null
 
   const shoeCounts = new Map<string, { count: number; km: number }>()
   for (const log of monthLogs) {
