@@ -469,10 +469,10 @@ function LoginPageInner() {
                 <p className="text-[10px] font-semibold tracking-[0.18em] text-[#A3E635]">
                   CREWONE
                 </p>
-                <p className="mt-1.5 text-sm font-bold leading-snug text-[#F5F5F0]">
+                <p className="mt-1.5 text-sm font-bold leading-snug text-[#F5F5F0] break-keep">
                   원스텝 트레이닝 센터 회원 전용이에요
                 </p>
-                <p className="mt-1 text-xs leading-relaxed text-white/55">
+                <p className="mt-1 text-xs leading-relaxed text-white/55 break-keep">
                   센터 회원이 아니신가요? 일반 러너라면 무료 러닝 커뮤니티
                   크루원에서 바로 시작하세요.
                 </p>
