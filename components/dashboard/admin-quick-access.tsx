@@ -1023,7 +1023,14 @@ function PendingSignupRow({
             </span>
             <span className="tabular-nums">
               생년월일 {formatBirthDateDisplay(account.birth_date)}
-              {account.age != null ? ` (${account.age}세)` : ''}
+              {account.birth_date
+                ? ` · ${formatMemberAge({
+                    age: account.age,
+                    birth_date: account.birth_date,
+                  })}`
+                : account.age != null
+                  ? ` · ${account.age}세`
+                  : ''}
             </span>
             <span>종목 {account.sport || '-'}</span>
             <span className="tabular-nums">
@@ -1665,8 +1672,8 @@ function MemberDetailPanel({
                     pkg.price != null
                       ? `${pkg.price.toLocaleString('ko-KR')}원`
                       : null,
-                    pkg.paid_at ? `결제 ${pkg.paid_at}` : null,
-                    pkg.expires_at ? `만료 ${pkg.expires_at}` : null,
+                    pkg.paid_at ? `결제 ${pkg.paid_at.slice(0, 10)}` : null,
+                    pkg.expires_at ? `만료 ${pkg.expires_at.slice(0, 10)}` : null,
                   ]
                     .filter(Boolean)
                     .join(' · ') || '-'}
