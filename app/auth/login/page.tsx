@@ -45,7 +45,8 @@ function LoginPageInner() {
   const searchParams = useSearchParams()
   const nextPath = getSafeNextPath(searchParams.get('next'), '')
   const fromEventShare = isEventShareNextPath(nextPath)
-  const [tab, setTab] = useState('login')
+  const initialTab = searchParams.get('tab') === 'signup' ? 'signup' : 'login'
+  const [tab, setTab] = useState(initialTab)
   const [showForgotPassword, setShowForgotPassword] = useState(false)
   const [signUpBirthDate, setSignUpBirthDate] = useState('')
   const [signUpMemberType, setSignUpMemberType] =
@@ -460,7 +461,43 @@ function LoginPageInner() {
               )}
             </TabsContent>
 
-            <TabsContent value="signup">
+            <TabsContent value="signup" className="space-y-5">
+              <section
+                aria-label="일반 러너 안내"
+                className="rounded-2xl border border-[#A3E635]/30 bg-[#0A0F14] p-4 text-left"
+              >
+                <p className="text-[10px] font-semibold tracking-[0.18em] text-[#A3E635]">
+                  CREWONE
+                </p>
+                <p className="mt-1.5 text-sm font-bold leading-snug text-[#F5F5F0]">
+                  원스텝 트레이닝 센터 회원 전용이에요
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-white/55">
+                  센터 회원이 아니신가요? 일반 러너라면 무료 러닝 커뮤니티
+                  크루원에서 바로 시작하세요.
+                </p>
+                <div className="mt-3.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <a
+                    href="https://crewone.co.kr/?from=onestep-signup"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-10 items-center justify-center rounded-xl bg-[#A3E635] px-3 text-xs font-bold text-black transition-colors hover:bg-[#A3E635]/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0F14]"
+                  >
+                    크루원으로 무료 이동 →
+                  </a>
+                  <Link
+                    href="/apply"
+                    className="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 bg-white/[0.03] px-3 text-xs font-semibold text-[#F5F5F0] transition-colors hover:border-[#A3E635]/40 hover:text-[#A3E635] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635]/40"
+                  >
+                    체험·상담 신청
+                  </Link>
+                </div>
+              </section>
+              <div className="flex items-center gap-3 text-[11px] font-medium text-white/40">
+                <span className="h-px flex-1 bg-white/10" />
+                센터 회원 가입
+                <span className="h-px flex-1 bg-white/10" />
+              </div>
               <form onSubmit={handleSignUpSubmit} className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="full_name">
