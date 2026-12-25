@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { canvasToStickerPngBlob, renderRunSticker } from "@/components/pace/run-sticker-canvas";
+import {
+  canvasToStickerPngBlob,
+  preloadRunStickerEmblem,
+  renderRunSticker,
+} from "@/components/pace/run-sticker-canvas";
 import {
   STICKER_ACCENTS,
   STICKER_DEFAULT_ACCENT,
@@ -26,9 +30,9 @@ import {
 const N_TEMPLATES = STICKER_TEMPLATES.length;
 
 /**
- * 무한 순환 캐러셀 슬라이드 — [마지막 클론, 1..9번 실제, 1번 클론].
- *  · 1번에서 왼쪽으로 밀면 왼쪽 클론(9번)이 자연스럽게 따라오고, 스냅이 끝나면 실제 9번으로 순간 이동한다.
- *  · 9번에서 오른쪽으로 밀면 오른쪽 클론(1번) → 실제 1번으로 순간 이동한다.
+ * 무한 순환 캐러셀 슬라이드 — [마지막 클론, 1..11번 실제, 1번 클론].
+ *  · 1번에서 왼쪽으로 밀면 왼쪽 클론(11번)이 자연스럽게 따라오고, 스냅이 끝나면 실제 11번으로 순간 이동한다.
+ *  · 11번에서 오른쪽으로 밀면 오른쪽 클론(1번) → 실제 1번으로 순간 이동한다.
  */
 const CAROUSEL_SLIDES: readonly { pos: number; templateIndex: number; isClone: boolean }[] = [
   { pos: 0, templateIndex: N_TEMPLATES - 1, isClone: true },
@@ -40,14 +44,21 @@ function slideLogicalIndex(pos: number): number {
   return (((pos - 1) % N_TEMPLATES) + N_TEMPLATES) % N_TEMPLATES;
 }
 
-/** 다크 UI용 체크보드 — 투명 여백을 보여 주는 미리보기 판 */
-const CHECKER_STYLE: React.CSSProperties = {
-  backgroundColor: "#0f1720",
-  backgroundImage:
-    "linear-gradient(45deg,#1b2936 25%,transparent 25%),linear-gradient(-45deg,#1b2936 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#1b2936 75%),linear-gradient(-45deg,transparent 75%,#1b2936 75%)",
-  backgroundSize: "18px 18px",
-  backgroundPosition: "0 0,0 9px,9px -9px,-9px 0",
-};
+/**
+ * 미리보기 체크보드 — CSS 배경일 뿐 실제 저장 PNG(canvas → toBlob)는 항상 완전 투명(α=0)이다.
+ *  · 텍스트: 블랙 → 밝은 체크보드(#f1f5f9 / #cbd5e1)
+ *  · 텍스트: 화이트 → 다크 슬레이트 체크보드(#2f333a / #3b4048) — 흰 글자가 밝은 배경에 묻혀 빈 화면처럼 보이지 않게
+ */
+function checkerStyle(dark: boolean): React.CSSProperties {
+  const base = dark ? "#2f333a" : "#f1f5f9";
+  const tile = dark ? "#3b4048" : "#cbd5e1";
+  return {
+    backgroundColor: base,
+    backgroundImage: `linear-gradient(45deg,${tile} 25%,transparent 25%),linear-gradient(-45deg,${tile} 25%,transparent 25%),linear-gradient(45deg,transparent 75%,${tile} 75%),linear-gradient(-45deg,transparent 75%,${tile} 75%)`,
+    backgroundSize: "18px 18px",
+    backgroundPosition: "0 0,0 9px,9px -9px,-9px 0",
+  };
+}
 
 function triggerDownload(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
@@ -64,8 +75,8 @@ function triggerDownload(blob: Blob, fileName: string): void {
  * 원스텝 투명 PNG 오버레이 스티커 공유 모달 (순수 클라이언트 Canvas · 추가 비용 0)
  *
  *  · 인스타 스토리 9:16(1080×1920) — 실제 저장·복사 PNG 는 완전 투명 배경(α=0).
- *  · 원스텝 다크+라임(#0A0F14 + #A3E635) 톤 · 체크보드 미리보기 + 무한 순환(wrap-around) 좌우 스와이프 캐러셀 + 점 인디케이터 템플릿 9종.
- *  · 9번 지도 + 기록 포스터는 OpenStreetMap 타일을 비동기로 불러오므로 내보내기 전에 renderRunSticker Promise 를 기다린다.
+ *  · 원스텝 다크+라임(#0A0F14 + #A3E635) 톤 · 체크보드 미리보기(화이트=다크 슬레이트 · 블랙=밝은 체크) + 무한 순환(wrap-around) 좌우 스와이프 캐러셀 + 점 인디케이터 템플릿 11종.
+ *  · 11번 지도 + 기록 포스터는 OpenStreetMap 타일을 비동기로 불러오므로 내보내기 전에 renderRunSticker Promise 를 기다린다.
  *  · 텍스트 테마(화이트/블랙) · 포인트 컬러(라임/블루/오렌지 · 기본 라임).
  *  · 다운로드 · 이미지 클립보드 복사 · Web Share 시트(미지원 시 다운로드 폴백).
  *  · createPortal(document.body) → 스크롤 위치와 무관하게 화면 정중앙 고정.
@@ -82,11 +93,14 @@ export function RunStickerModal({
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(0);
-  const [sliderPos, setSliderPos] = useState(1); // 0=마지막 클론, 1..9=실제, 10=첫 클론
+  const [sliderPos, setSliderPos] = useState(1); // 0=마지막 클론, 1..11=실제, 12=첫 클론
   const [theme, setTheme] = useState<StickerTextThemeId>("white");
   const [accent, setAccent] = useState<StickerAccentId>(STICKER_DEFAULT_ACCENT);
   const [busy, setBusy] = useState<null | "download" | "copy" | "share">(null);
   const [message, setMessage] = useState<string | null>(null);
+  // 원스텝 엠블럼 이미지가 로드되면 다시 그려 미리보기에도 엠블럼이 들어간다
+  const [emblemVersion, setEmblemVersion] = useState(0);
+  const emblemReadyRef = useRef(false);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const canvasRefs = useRef<Array<HTMLCanvasElement | null>>([]);
   const indexRef = useRef(0);
@@ -128,7 +142,7 @@ export function RunStickerModal({
     [record, hrMax],
   );
 
-  // 현재 위치 ±1 슬라이드만 그린다 (클론 2장 포함 11장 전체 렌더 부담 최소화)
+  // 현재 위치 ±1 슬라이드만 그린다 (클론 2장 포함 13장 전체 렌더 부담 최소화)
   //  · 클론에 닿으면 순간 치환될 실제 슬라이드도 미리 그려 빈 프레임이 없게 한다
   useEffect(() => {
     if (!open || !record) return;
@@ -138,6 +152,7 @@ export function RunStickerModal({
     }
     if (sliderPos === 0) positions.add(N_TEMPLATES);
     if (sliderPos === N_TEMPLATES + 1) positions.add(1);
+    let cancelled = false;
     for (const p of positions) {
       const slide = CAROUSEL_SLIDES[p];
       const canvas = canvasRefs.current[p];
@@ -150,7 +165,16 @@ export function RunStickerModal({
         hrMax: hrMax ?? 175,
       });
     }
-  }, [open, record, sliderPos, theme, accent, hrMax]);
+    if (!emblemReadyRef.current) {
+      void preloadRunStickerEmblem().then(() => {
+        emblemReadyRef.current = true;
+        if (!cancelled) setEmblemVersion((v) => v + 1);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [open, record, sliderPos, theme, accent, hrMax, emblemVersion]);
 
   const settleWrapAround = useCallback(() => {
     const el = scrollerRef.current;
@@ -211,7 +235,10 @@ export function RunStickerModal({
     const canvas = canvasRefs.current[index + 1];
     if (!canvas) return null;
     // 화면에 덜 그려진 슬라이드여도 내보내기 직전에 현재 옵션으로 한 번 더 그린다
-    //  · 9번 지도 포스터는 타일 로드가 끝날 때까지 기다린 뒤 PNG 로 내보낸다
+    //  · 엠블럼 이미지가 아직 안 왔으면 로드를 기다린 뒤 그려서 다운로드 PNG 에 엠블럼이 빠지지 않게 한다
+    //  · 11번 지도 포스터는 타일 로드가 끝날 때까지 기다린 뒤 PNG 로 내보낸다
+    await preloadRunStickerEmblem();
+    emblemReadyRef.current = true;
     await renderRunSticker(canvas, {
       template: STICKER_TEMPLATES[index].id,
       theme,
@@ -324,7 +351,7 @@ export function RunStickerModal({
               📸 스티커 공유
             </h2>
             <p className="mt-0.5 text-[11px] leading-snug font-semibold text-white/55">
-              사진 위에 얹는 투명 PNG · 좌우로 넘겨 템플릿 9종을 골라요
+              사진 위에 얹는 투명 PNG · 좌우로 넘겨 템플릿 {N_TEMPLATES}종을 골라요
             </p>
           </div>
           <button
@@ -357,7 +384,8 @@ export function RunStickerModal({
                 >
                   <div
                     className="relative mx-auto aspect-[9/16] w-full max-w-[282px] overflow-hidden rounded-2xl ring-1 ring-white/12"
-                    style={CHECKER_STYLE}
+                    style={checkerStyle(theme === "white")}
+                    data-preview-bg={theme === "white" ? "dark" : "light"}
                     data-testid={slide.isClone ? `sticker-preview-clone-${t.id}` : `sticker-preview-${t.id}`}
                   >
                     <canvas
@@ -395,7 +423,7 @@ export function RunStickerModal({
           </button>
         </div>
 
-        {/* 하단 점 인디케이터 ●○○○○○○ */}
+        {/* 하단 점 인디케이터 ●○○○○○○○○○○ */}
         <div className="mt-2 flex items-center justify-center gap-1.5" data-testid="sticker-dots">
           {STICKER_TEMPLATES.map((t, i) => (
             <button
