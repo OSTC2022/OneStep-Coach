@@ -14,6 +14,11 @@ import {
   type CrewRuleSource,
 } from '@/lib/garmin/crew-rules'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
+import {
+  mergeActivityDetailsIntoRaw,
+  type GarminActivityDetailsRawFragment,
+} from '@/lib/garmin/activity-details'
+import { getStoredActivityDetailsFragment } from '@/lib/garmin/activity-details-store'
 
 /**
  * 크루허브(CrewHub, crewhub-kr.vercel.app · 기존 osa-booster.vercel.app) 가민 브릿지 — 원스텝 가민 연동과 완전히 분리된
@@ -585,16 +590,40 @@ export async function applyGarminActivityToCrewBattle(input: {
   const activityStartIso = garminActivityStartUtcIso(activity)
   const activityAt = activityStartIso ? new Date(activityStartIso) : null
 
+  // activityDetails(구간/랩)가 Summary 보다 먼저 보관돼 있으면 새 행·기존 행 raw_payload 에 함께 붙인다
+  const activityIdStr = activity.activityId != null ? String(activity.activityId) : ''
+  const storedDetails = await getStoredActivityDetailsFragment({
+    garminUserId: input.garminUserId,
+    candidateSummaryIds: [input.summaryId, activityIdStr].filter(Boolean),
+    activityId: activityIdStr || null,
+  })
+  const detailsFragment: GarminActivityDetailsRawFragment | null =
+    storedDetails && storedDetails.laps.length > 0 ? storedDetails : null
+
   // 중복 웹훅 방지 (idempotency): 같은 garmin summaryId 는 한 번만
   const { data: existing, error: existingError } = await db
     .from('crew_mileage_logs')
-    .select('id')
+    .select('id, raw_payload')
     .eq('garmin_summary_id', input.summaryId)
     .maybeSingle()
   if (existingError && !isMissingCrewTable(existingError)) {
     console.error('[garmin] crewhub duplicate check', existingError)
   }
-  if (existing) return { known: true, applied: false, skipped: 'duplicate' }
+  if (existing) {
+    // 요약만 저장된 기존 행에 뒤늦게 보관된 랩을 병합 (이미 같은 랩이 있으면 건드리지 않는다)
+    if (detailsFragment) {
+      const existingRow = existing as { id: string; raw_payload?: unknown }
+      const merged = mergeActivityDetailsIntoRaw(existingRow.raw_payload, detailsFragment)
+      if (JSON.stringify(existingRow.raw_payload ?? {}) !== JSON.stringify(merged)) {
+        const { error: mergeError } = await db
+          .from('crew_mileage_logs')
+          .update({ raw_payload: merged })
+          .eq('id', existingRow.id)
+        if (mergeError) console.error('[garmin] crewhub detail merge on duplicate', mergeError)
+      }
+    }
+    return { known: true, applied: false, skipped: 'duplicate' }
+  }
 
   // 대항전 시즌 매칭(시즌 점수용) — 지금 진행 중(active)이고 활동 시각·날짜가 시즌 기간 안일 때만 season_id 를 붙인다.
   // 시즌이 종료됐거나 시작 전이어도 활동 로그 적재(개인 월간 마일리지)는 절대 막지 않는다.
@@ -651,7 +680,9 @@ export async function applyGarminActivityToCrewBattle(input: {
     garmin_summary_id: input.summaryId,
     verification_status: 'garmin_verified',
     rule_note: null,
-    raw_payload: activity as unknown as Record<string, unknown>,
+    raw_payload: detailsFragment
+      ? mergeActivityDetailsIntoRaw(activity as unknown as Record<string, unknown>, detailsFragment)
+      : (activity as unknown as Record<string, unknown>),
     mileage_counted: true,
   }
 

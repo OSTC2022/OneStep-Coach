@@ -204,13 +204,17 @@ function flattenWebhookActivity(item: Record<string, unknown>): GarminWebhookAct
   }
 }
 
+/**
+ * 요약(activities · manuallyUpdatedActivities)만 돌려준다.
+ * `activityDetails`(구간/랩 상세)는 summaryId 가 "...-detail" 인 별도 항목이라 요약 적재·마일리지 경로에 태우면
+ * 중복 행·중복 마일리지가 생긴다 — `lib/garmin/activity-details.ts#collectWebhookActivityDetails` 로 따로 병합한다.
+ */
 export function collectWebhookActivities(
   body: Record<string, unknown>,
 ): GarminWebhookActivity[] {
   const buckets = [
     body.activities,
     body.manuallyUpdatedActivities,
-    body.activityDetails,
   ]
   const list: GarminWebhookActivity[] = []
   for (const bucket of buckets) {

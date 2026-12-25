@@ -31,6 +31,20 @@ import {
   applyGarminPermissionChange,
   classifyGarminPermissionChange,
 } from '@/lib/garmin/protection'
+import {
+  buildActivityDetailsFragment,
+  collectWebhookActivityDetails,
+  getGarminActivityDetailUserId,
+  mergeActivityDetailsIntoRaw,
+  mergeSummaryRawPayload,
+  type GarminActivityDetailItem,
+} from '@/lib/garmin/activity-details'
+import {
+  getStoredActivityDetailsFragment,
+  mergeActivityDetailsIntoCrewMileageLogs,
+  mergeActivityDetailsIntoOnestepActivities,
+  saveGarminActivityDetails,
+} from '@/lib/garmin/activity-details-store'
 
 async function upsertGarminActivity(input: {
   memberId: string
@@ -49,11 +63,37 @@ async function upsertGarminActivity(input: {
   const avgCadence = garminActivityAverageCadence(input.activity)
   const vo2max = garminActivityVo2Max(input.activity)
 
+  const { data: existing } = await db
+    .from('garmin_activities')
+    .select('id, raw_payload')
+    .eq('summary_id', input.summaryId)
+    .maybeSingle()
+
+  const activityIdStr = input.activity.activityId != null ? String(input.activity.activityId) : null
+  const summaryRaw = {
+    ...(input.activity as unknown as Record<string, unknown>),
+    maxHeartRateInBeatsPerMinute: maxHr,
+    averageSpeedInMetersPerSecond: avgSpeed,
+    averageRunCadenceInStepsPerMinute: avgCadence,
+    vO2Max: vo2max,
+  }
+  // 이미 병합된 activityDetails 랩(laps·activityDetails)은 요약 upsert 가 지우지 않게 보존한다
+  let rawPayload = mergeSummaryRawPayload(existing?.raw_payload, summaryRaw)
+  // activityDetails(랩)가 Summary 보다 먼저 도착해 보관돼 있으면 지금 바로 붙인다
+  const storedDetails = await getStoredActivityDetailsFragment({
+    garminUserId: input.garminUserId,
+    candidateSummaryIds: [input.summaryId, activityIdStr].filter((v): v is string => Boolean(v)),
+    activityId: activityIdStr,
+  })
+  if (storedDetails && storedDetails.laps.length > 0) {
+    rawPayload = mergeActivityDetailsIntoRaw(rawPayload, storedDetails)
+  }
+
   const row = {
     member_id: input.memberId,
     garmin_user_id: input.garminUserId,
     summary_id: input.summaryId,
-    activity_id: input.activity.activityId != null ? String(input.activity.activityId) : null,
+    activity_id: activityIdStr,
     activity_type: input.activity.activityType != null ? String(input.activity.activityType) : null,
     activity_name: input.activity.activityName != null ? String(input.activity.activityName) : null,
     start_time_utc: garminActivityStartUtcIso(input.activity),
@@ -62,13 +102,7 @@ async function upsertGarminActivity(input: {
     avg_pace_min_per_km: Number.isFinite(pace) ? pace : null,
     avg_hr: Number.isFinite(hr) && hr > 0 ? Math.round(hr) : null,
     calories: Number.isFinite(calories) && calories > 0 ? Math.round(calories) : null,
-    raw_payload: {
-      ...(input.activity as unknown as Record<string, unknown>),
-      maxHeartRateInBeatsPerMinute: maxHr,
-      averageSpeedInMetersPerSecond: avgSpeed,
-      averageRunCadenceInStepsPerMinute: avgCadence,
-      vO2Max: vo2max,
-    },
+    raw_payload: rawPayload,
     device_name: input.activity.deviceName != null ? String(input.activity.deviceName) : null,
   }
   const extendedRow = {
@@ -78,12 +112,6 @@ async function upsertGarminActivity(input: {
     avg_cadence: avgCadence,
     vo2max,
   }
-
-  const { data: existing } = await db
-    .from('garmin_activities')
-    .select('id')
-    .eq('summary_id', input.summaryId)
-    .maybeSingle()
 
   let { error } = await db.from('garmin_activities').upsert(extendedRow, {
     onConflict: 'summary_id',
@@ -169,6 +197,64 @@ async function processActivity(activity: GarminWebhookActivity): Promise<void> {
   }
 }
 
+/**
+ * Garmin activityDetails Push — 구간/랩 상세(activityDetails 배열 항목).
+ * 요약(activities)과 별개 Push 로 오며 순서는 보장되지 않는다.
+ *  ① 보관 원장(garmin_activity_details)에 저장 → Summary 가 나중에 와도 유실 없음
+ *  ② 이미 있는 원스텝 garmin_activities 행 · 크루원 crew_mileage_logs 행에 랩만 병합 (요약 필드는 건드리지 않음)
+ */
+async function processActivityDetails(item: GarminActivityDetailItem): Promise<void> {
+  const userId = getGarminActivityDetailUserId(item)
+  if (!userId) return
+
+  const { key, fragment } = buildActivityDetailsFragment(item, new Date().toISOString())
+  const summaryId = key.baseSummaryId ?? key.activityId ?? key.rawSummaryId
+  if (!summaryId) return
+
+  // 알려진 가민 사용자(원스텝 연결 또는 크루원 연결)일 때만 저장 — 모르는 userId 프로브는 DB 무흔적
+  const onestepConnection = await getGarminConnectionByGarminUserId(userId)
+  const crewConnection = await getCrewGarminConnectionByGarminUserId(userId)
+  if (!onestepConnection && !crewConnection) {
+    console.warn('[garmin] webhook activityDetails for unknown user', userId)
+    return
+  }
+
+  await saveGarminActivityDetails({
+    garminUserId: userId,
+    summaryId,
+    activityId: key.activityId,
+    rawSummaryId: key.rawSummaryId,
+    fragment,
+  })
+
+  if (onestepConnection) {
+    const updated = await mergeActivityDetailsIntoOnestepActivities({
+      memberId: onestepConnection.member_id,
+      candidateSummaryIds: key.candidateSummaryIds,
+      activityId: key.activityId,
+      fragment,
+    })
+    console.info('[garmin] activityDetails merged into garmin_activities', {
+      summaryId,
+      laps: fragment.laps.length,
+      updated,
+    })
+  }
+
+  if (crewConnection) {
+    const updated = await mergeActivityDetailsIntoCrewMileageLogs({
+      memberId: crewConnection.member_id,
+      candidateSummaryIds: key.candidateSummaryIds,
+      fragment,
+    })
+    console.info('[garmin] activityDetails merged into crew_mileage_logs', {
+      summaryId,
+      laps: fragment.laps.length,
+      updated,
+    })
+  }
+}
+
 export async function processGarminWebhookBody(body: GarminWebhookBody): Promise<void> {
   try {
     await storeGarminWellnessFromWebhook(body as Record<string, unknown>)
@@ -182,6 +268,16 @@ export async function processGarminWebhookBody(body: GarminWebhookBody): Promise
       await processActivity(activity)
     } catch (error) {
       console.error('[garmin] processActivity', error)
+    }
+  }
+
+  // ── activityDetails (구간/랩 상세) — 요약과 별개 배열/별개 Push. 순서가 어느 쪽이든 안전하게 병합한다.
+  const activityDetails = collectWebhookActivityDetails(body as Record<string, unknown>)
+  for (const detail of activityDetails) {
+    try {
+      await processActivityDetails(detail)
+    } catch (error) {
+      console.error('[garmin] processActivityDetails', error)
     }
   }
 
