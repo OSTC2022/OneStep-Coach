@@ -6,6 +6,7 @@ import { getKstDateKey } from '@/lib/date'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { computeVdotTrainingSummary, type GarminTrainingLog } from '@/lib/training-vdot'
 import { formatRaceTime } from '@/lib/vdot'
+import { extractStickerLapsFromRaw, type StickerLap } from '@/lib/run-sticker'
 import type { Member } from '@/lib/types'
 
 /**
@@ -20,6 +21,10 @@ import type { Member } from '@/lib/types'
 
 export type VdotDetailRun = {
   id: string
+  /** 활동 날짜 키 (YYYY-MM-DD, KST) — 스티커 파일명·날짜 표시용 */
+  dateKey: string
+  /** garmin raw_payload 에 저장된 실제 랩 배열 (없으면 빈 배열 — 가짜 스플릿을 만들지 않는다) */
+  laps: StickerLap[]
   /** 시작 시각 epoch (초, UTC) — 정렬용 */
   startEpoch: number
   /** "12월 24일 (수) 20:41" */
@@ -269,6 +274,8 @@ export async function loadVdotDetailData(member: Member): Promise<VdotDetailData
     const labels = kstLabels(startEpoch)
     parsed.push({
       id: r.id,
+      dateKey: kstDateKeyFromEpoch(startEpoch),
+      laps: extractStickerLapsFromRaw(raw),
       startEpoch,
       dateLabel: labels.dateLabel,
       shortDateLabel: labels.shortDateLabel,

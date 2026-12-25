@@ -9,6 +9,13 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @custom-variant dark (&:is(.dark *));
 
 /* OneStep Coach - Dark Sports-Tech Theme */

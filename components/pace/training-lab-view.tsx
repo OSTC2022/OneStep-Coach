@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { VdotChecklistData, VdotDetailRun } from "@/lib/vdot-detail-data";
+import { RunStickerModal } from "@/components/pace/run-sticker-modal";
+import { getKstDateKey } from "@/lib/date";
+import { buildStickerRecord } from "@/lib/run-sticker";
 import {
   DEFAULT_HR_MAX,
   DEFAULT_SESSION_TAB,
@@ -471,6 +474,14 @@ export function TrainingLabView({
     persistHrSettings({ hrMax, hrRestStr, useKarvonen: !useKarvonen });
   };
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  // 투명 PNG 스티커 공유 모달 — 열 때의 날짜(직접 입력·게스트는 오늘 KST 날짜를 쓴다)
+  const [stickerOpen, setStickerOpen] = useState(false);
+  const [stickerTodayKey, setStickerTodayKey] = useState<string>("");
+  const closeSticker = useCallback(() => setStickerOpen(false), []);
+  const openSticker = useCallback(() => {
+    setStickerTodayKey(getKstDateKey());
+    setStickerOpen(true);
+  }, []);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const garminMaxHrSuggest = normalizeGarminMaxHr(garminMaxHr);
   // 카카오톡 인앱 브라우저로 열린 비로그인 게스트 — UA 는 하이드레이션 후에만 확인한다
@@ -494,6 +505,26 @@ export function TrainingLabView({
 
   const garminRun = mode === "garmin" ? (runs.find((r) => r.id === runId) ?? null) : null;
 
+  // 스티커 기록 — 가민 기록은 실제 raw_payload.laps 포함, 직접 입력(게스트 포함)은 입력 수치만
+  const stickerRecord = useMemo(() => {
+    if (mode === "garmin") {
+      if (!garminRun) return null;
+      return buildStickerRecord({
+        id: garminRun.id,
+        dateKey: garminRun.dateKey,
+        distanceKm: garminRun.distanceKm,
+        durationSec: garminRun.durationSec,
+        paceSecPerKm: garminRun.paceSecPerKm,
+        avgHr: garminRun.avgHr,
+        maxHr: garminRun.maxHr,
+        activityLabel: garminRun.activityLabel,
+        source: "garmin",
+        laps: garminRun.laps ?? [],
+      });
+    }
+    return null;
+  }, [mode, garminRun]);
+
   const manualDistNum = Number(manualDist);
   const manualDistValid =
     manualDist.trim() !== "" && Number.isFinite(manualDistNum) && manualDistNum >= 0.1 && manualDistNum <= 300;
@@ -506,6 +537,24 @@ export function TrainingLabView({
   const manualDurationValid = manualDurationSec > 0;
   const manualHrNum = manualHr.trim() === "" ? null : Number(manualHr);
   const manualHrValid = manualHrNum != null && Number.isFinite(manualHrNum) && manualHrNum >= 40 && manualHrNum <= 250;
+
+  // 직접 입력 스티커 — 비로그인 게스트도 DB 조회 없이 기본 5종 체험 (랩 템플릿은 안내 상태)
+  const manualStickerRecord = useMemo(() => {
+    if (mode !== "manual" || !manualDistValid || !manualDurationValid) return null;
+    const dateKey = stickerTodayKey || getKstDateKey();
+    return buildStickerRecord({
+      id: `manual-${dateKey}-${Math.round(manualDistNum * 100)}-${manualDurationSec}`,
+      dateKey,
+      distanceKm: manualDistNum,
+      durationSec: manualDurationSec,
+      paceSecPerKm: manualDurationSec / manualDistNum,
+      avgHr: manualHrValid && manualHrNum != null ? Math.round(manualHrNum) : null,
+      activityLabel: "러닝",
+      source: "manual",
+      laps: [],
+    });
+  }, [mode, stickerTodayKey, manualDistValid, manualDurationValid, manualDistNum, manualDurationSec, manualHrValid, manualHrNum]);
+  const activeStickerRecord = mode === "garmin" ? stickerRecord : manualStickerRecord;
 
   const activeRun: {
     label: string;
@@ -849,9 +898,23 @@ export function TrainingLabView({
                 ))}
               </select>
               {garminRun ? (
-                <div className="mt-1.5 text-[11px] font-semibold text-white/45" data-testid="vdot-run-meta">
-                  {garminRun.dateLabel}
-                  {garminRun.deviceName ? ` · ${garminRun.deviceName}` : ""}
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 text-[11px] font-semibold text-white/45" data-testid="vdot-run-meta">
+                    {garminRun.dateLabel}
+                    {garminRun.deviceName ? ` · ${garminRun.deviceName}` : ""}
+                  </div>
+                  {stickerRecord ? (
+                    <button
+                      type="button"
+                      data-testid="vdot-sticker-button"
+                      onClick={openSticker}
+                      aria-label="이 러닝을 투명 PNG 스티커로 공유"
+                      title="투명 PNG 스티커로 공유"
+                      className="shrink-0 rounded-lg border border-[#A3E635]/35 bg-[#A3E635]/10 px-2 py-1 text-[11px] leading-none font-extrabold text-[#A3E635] shadow-sm transition-colors hover:border-[#A3E635]/60 hover:bg-[#A3E635]/20"
+                    >
+                      📸 스티커 공유
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -919,6 +982,26 @@ export function TrainingLabView({
               </label>
             </div>
           )}
+
+          {mode === "manual" ? (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 text-[11px] font-semibold text-white/45">
+                입력 수치로 투명 PNG 스티커를 만들 수 있어요
+              </span>
+              {manualStickerRecord ? (
+                <button
+                  type="button"
+                  data-testid="vdot-sticker-button"
+                  onClick={openSticker}
+                  aria-label="이 러닝을 투명 PNG 스티커로 공유"
+                  title="투명 PNG 스티커로 공유"
+                  className="shrink-0 rounded-lg border border-[#A3E635]/35 bg-[#A3E635]/10 px-2 py-1 text-[11px] leading-none font-extrabold text-[#A3E635] shadow-sm transition-colors hover:border-[#A3E635]/60 hover:bg-[#A3E635]/20"
+                >
+                  📸 스티커 공유
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3.5 border-t border-white/10 pt-4">
             <Stat label="평균 페이스" value={paceText} testId="vdot-stat-pace" />
@@ -1540,6 +1623,15 @@ export function TrainingLabView({
           기록·VDOT는 로그인한 본인의 가민 러닝 기록만으로 계산합니다.
         </p>
       </footer>
+
+      {/* 투명 PNG 오버레이 스티커 공유 모달 (선택한 가민 기록 · 직접 입력은 입력 수치 기준) */}
+      <RunStickerModal
+        key={stickerOpen ? (activeStickerRecord?.id ?? "open") : "closed"}
+        open={stickerOpen}
+        record={activeStickerRecord}
+        hrMax={hrMax}
+        onClose={closeSticker}
+      />
     </div>
   );
 }
