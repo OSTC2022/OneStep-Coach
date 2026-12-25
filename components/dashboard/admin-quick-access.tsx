@@ -1281,7 +1281,7 @@ function MemberDetailPanel({
   return (
     <div className="space-y-3">
       {/* 회원 헤더 */}
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-center gap-1.5">
           <Button
             type="button"
@@ -1326,18 +1326,22 @@ function MemberDetailPanel({
             <p className="text-xs text-muted-foreground">
               {[
                 member.sport || '종목 없음',
-                formatMemberAge({
-                  age: member.age,
-                  birth_date: member.birth_date,
-                }),
+                member.birth_date || member.age != null
+                  ? formatMemberAge({
+                      age: member.age,
+                      birth_date: member.birth_date,
+                    })
+                  : null,
                 member.primary_instructor?.name
                   ? `담당 ${member.primary_instructor.name}`
                   : '담당 미지정',
-              ].join(' · ')}
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center justify-end gap-1 pl-9 sm:pl-0">
           {!editing ? (
             <Button
               type="button"
@@ -1498,6 +1502,7 @@ function MemberDetailPanel({
             />
             <InstructorSelectField
               id="aq-instructor"
+              label="담당 코치"
               value={form.primary_instructor_id}
               onChange={(primary_instructor_id) =>
                 onChangeForm({ primary_instructor_id })
