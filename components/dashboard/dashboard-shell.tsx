@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import { DashboardSidebar } from '@/components/dashboard/sidebar'
+import { AdminQuickAccessProvider } from '@/components/dashboard/admin-quick-access'
 import { DashboardHeader } from '@/components/dashboard/header'
 import { MemberPortalHeader } from '@/components/dashboard/member-portal-header'
 import { MemberPortalBottomNav } from '@/components/dashboard/member-portal-bottom-nav'
@@ -61,13 +62,15 @@ export function DashboardShell({
   return (
     <SidebarProvider className="flex min-h-svh w-full min-w-0 overflow-x-clip">
       <VisualViewportOffsetHandler />
-      <DashboardSidebar user={user} />
-      <SidebarInset className="flex h-svh max-h-svh min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
-        <DashboardHeader user={user} />
-        <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-y-auto bg-background p-4 [-webkit-overflow-scrolling:touch] md:p-6">
-          {children}
-        </div>
-      </SidebarInset>
+      <AdminQuickAccessProvider enabled={user.role === 'admin'}>
+        <DashboardSidebar user={user} />
+        <SidebarInset className="flex h-svh max-h-svh min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
+          <DashboardHeader user={user} />
+          <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-y-auto bg-background p-4 [-webkit-overflow-scrolling:touch] md:p-6">
+            {children}
+          </div>
+        </SidebarInset>
+      </AdminQuickAccessProvider>
     </SidebarProvider>
   )
 }

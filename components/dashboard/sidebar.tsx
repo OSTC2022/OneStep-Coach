@@ -81,6 +81,7 @@ import {
 } from '@/components/ui/collapsible'
 import { Button } from '@/components/ui/button'
 import { UserAvatar } from '@/components/dashboard/user-avatar'
+import { AdminQuickAccess } from '@/components/dashboard/admin-quick-access'
 import { BrandPulseAppIcon } from '@/components/brand/brand-pulse-mark'
 import { cn } from '@/lib/utils'
 
@@ -453,6 +454,7 @@ export function DashboardSidebar({ user }: DashboardSidebarProps) {
             <p className="text-xs text-muted-foreground">트레이닝 관리</p>
           </div>
         </Link>
+        {userRole === 'admin' ? <AdminQuickAccess /> : null}
       </SidebarHeader>
 
       <SidebarContent>
