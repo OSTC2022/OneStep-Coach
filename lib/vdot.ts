@@ -288,3 +288,90 @@ export function splitHms(totalSeconds: number): { hours: number; minutes: number
     seconds: rounded % 60,
   }
 }
+
+/** 이미 산출된 VDOT 수치로 예상 기록·훈련 페이스 구간(E/M/T/I/R)을 구성 */
+export function buildVdotResultFromVdot(
+  vdot: number,
+  coachNote: string | null = null,
+): VdotResult {
+  const safeVdot = Math.max(20, Math.min(90, vdot));
+  const level = runnerLevel(safeVdot);
+  const predictions = (Object.keys(RACE_DISTANCES) as RaceDistanceKey[]).map((key) => {
+    const predicted = raceSecondsForVdot(RACE_DISTANCES[key].meters, safeVdot);
+    return {
+      key,
+      label: RACE_DISTANCES[key].label,
+      seconds: predicted,
+      paceSecPerKm: predicted / (RACE_DISTANCES[key].meters / 1000),
+    };
+  });
+
+  const easySlow = paceSecPerKmAtVdotPercent(safeVdot, 0.59);
+  const easyFast = paceSecPerKmAtVdotPercent(safeVdot, 0.74);
+  const marathonSlow = paceSecPerKmAtVdotPercent(safeVdot, 0.75);
+  const marathonFast = paceSecPerKmAtVdotPercent(safeVdot, 0.84);
+  const thresholdSlow = paceSecPerKmAtVdotPercent(safeVdot, 0.83);
+  const thresholdFast = paceSecPerKmAtVdotPercent(safeVdot, 0.88);
+  const intervalSlow = paceSecPerKmAtVdotPercent(safeVdot, 0.95);
+  const intervalFast = paceSecPerKmAtVdotPercent(safeVdot, 1);
+  const repSlow = paceSecPerKmAtVdotPercent(safeVdot, 1.05);
+  const repFast = paceSecPerKmAtVdotPercent(safeVdot, 1.2);
+
+  const zones: PaceZone[] = [
+    {
+      key: 'E',
+      name: 'Easy',
+      purpose: '회복/유산소',
+      detail: '주간 거리의 70% 이상, 대화 가능 강도',
+      slowSecPerKm: easySlow,
+      fastSecPerKm: easyFast,
+      laps: zoneLaps(easySlow, easyFast, [400, 1000]),
+    },
+    {
+      key: 'M',
+      name: 'Marathon',
+      purpose: '마라톤',
+      detail: '예상 풀코스 페이스 중심',
+      slowSecPerKm: marathonSlow,
+      fastSecPerKm: marathonFast,
+      laps: zoneLaps(marathonSlow, marathonFast, [400, 1000]),
+    },
+    {
+      key: 'T',
+      name: 'Threshold',
+      purpose: '젖산역치/템포런',
+      detail: '약 60분 전력 페이스, 20~40분 지속주 또는 크루즈 인터벌',
+      slowSecPerKm: thresholdSlow,
+      fastSecPerKm: thresholdFast,
+      laps: zoneLaps(thresholdSlow, thresholdFast, [400, 1000]),
+    },
+    {
+      key: 'I',
+      name: 'Interval',
+      purpose: 'VO2max',
+      detail: '3~5분 고강도 반복',
+      slowSecPerKm: intervalSlow,
+      fastSecPerKm: intervalFast,
+      laps: zoneLaps(intervalSlow, intervalFast, [400, 800, 1000]),
+    },
+    {
+      key: 'R',
+      name: 'Repetition',
+      purpose: '스피드/러닝이코노미',
+      detail: 'I 페이스 기준 400m당 약 6~10초 빠르게',
+      slowSecPerKm: repSlow,
+      fastSecPerKm: repFast,
+      laps: zoneLaps(repSlow, repFast, [200, 400]),
+    },
+  ];
+
+  return {
+    vdot: safeVdot,
+    vdotLabel: safeVdot.toFixed(1),
+    level: level.level,
+    levelHint: level.hint,
+    predictions,
+    zones,
+    coachNote,
+  };
+}

@@ -179,7 +179,7 @@ export function GearPageView() {
               href="/pace"
               className="rounded-full border border-white/12 px-2.5 py-1.5 no-underline transition-colors hover:border-[color:var(--bs-lime)] hover:text-[color:var(--bs-lime)]"
             >
-              페이스 계산
+              트레이닝 랩
             </Link>
             <Link
               href="/apply"
@@ -289,7 +289,7 @@ export function GearPageView() {
                 href="/pace"
                 className="bs-btn gear-banner-btn-outline w-full justify-between sm:w-auto sm:justify-center"
               >
-                내 훈련 페이스 측정
+                트레이닝 랩
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </div>
@@ -356,7 +356,7 @@ export function GearPageView() {
               체험 수업 신청
             </Link>
             <Link href="/pace" className="no-underline hover:text-[color:var(--bs-lime)]">
-              러닝 페이스 계산기
+              트레이닝 랩
             </Link>
             <a
               href={BRAND.instagram}

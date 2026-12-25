@@ -17,7 +17,7 @@ export const BRAND = {
 } as const
 
 export const FUNNEL_LINKS = [
-  { href: '/pace', label: '내 훈련 페이스 측정' },
+  { href: '/pace', label: '트레이닝 랩' },
   { href: '/#contact', label: '체험 수업 신청' },
   { href: '/shop', label: '원스텝 굿즈샵' },
 ] as const

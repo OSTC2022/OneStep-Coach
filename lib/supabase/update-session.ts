@@ -62,7 +62,7 @@ function isPublicCoachDayPath(pathname: string) {
   return pathname === '/coach-day' || pathname.startsWith('/coach-day/')
 }
 
-/** 공개 러닝 페이스 계산기 — 로그인 없이 이용 */
+/** 공개 트레이닝 랩(/pace) — 로그인 없이도 체험(개인 기록은 로그인한 본인만) */
 function isPublicPacePath(pathname: string) {
   return pathname === '/pace' || pathname.startsWith('/pace/')
 }
