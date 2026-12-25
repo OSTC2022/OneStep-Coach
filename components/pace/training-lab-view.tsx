@@ -672,15 +672,12 @@ export function TrainingLabView({
     <div className="mx-auto w-full max-w-[560px] space-y-6 pb-4" data-testid="vdot-detail">
       {/* ── 헤더 — OneStep · 트레이닝 랩 브랜딩 (핵심 강조가 VDOT보다 먼저) ── */}
       <header className="space-y-2" data-testid="vdot-header">
-        <div className="flex flex-wrap items-center gap-2">
+        <div>
           <span
             className="inline-flex items-center rounded-full bg-[#A3E635]/10 px-2.5 py-1 text-[11px] font-extrabold text-[#A3E635] ring-1 ring-[#A3E635]/25"
             data-testid="vdot-lab-badge"
           >
             OneStep · 트레이닝 랩
-          </span>
-          <span className="text-[10.5px] font-semibold tracking-[0.18em] text-white/40">
-            ONE STEP TRAINING CENTER
           </span>
         </div>
         <div className="space-y-0.5">
