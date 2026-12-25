@@ -727,7 +727,7 @@ export function TrainingLabView({
           </p>
           <a
             href="/auth/login?next=/pace"
-            className="mt-2.5 inline-flex w-full items-center justify-center rounded-xl bg-[#A3E635] px-3.5 py-2.5 text-[13px] font-extrabold text-[#0A0F14] no-underline"
+            className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#A3E635] px-3.5 py-2.5 text-[13px] font-extrabold text-[#0A0F14] no-underline"
             data-testid="vdot-guest-login"
           >
             로그인하고 내 기록 보기
