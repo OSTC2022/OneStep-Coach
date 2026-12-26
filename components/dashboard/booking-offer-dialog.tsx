@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, Link2, Loader2, Lock, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -32,6 +32,12 @@ import {
   type CalendarDayRosterItem,
 } from '@/lib/actions/booking-offers'
 import { getInstructors } from '@/lib/actions/instructors'
+import {
+  bookingMonthOf,
+  isSameBookingMonth,
+  resolveBookingDateNavigation,
+} from '@/lib/booking-offer-date-nav'
+import { isEditableTarget } from '@/lib/calendar-shortcuts'
 import { getLessonCalendarDisplayLine } from '@/lib/calendar-utils'
 import {
   resolveLessonDisplayColor,
@@ -58,6 +64,14 @@ function formatKoreanDate(value: string): string {
   const d = new Date(`${value}T00:00:00`)
   if (Number.isNaN(d.getTime())) return value
   return `${d.getMonth() + 1}/${d.getDate()}(${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]})`
+}
+
+/** 방향키 날짜 이동을 가로채면 안 되는 포커스 대상 (입력칸·셀렉트 등) */
+function isProtectedDateNavTarget(target: EventTarget | null): boolean {
+  if (isEditableTarget(target)) return true
+  if (!(target instanceof Element)) return false
+  // Radix Select(담당 강사) 트리거·열린 목록 — 방향키는 셀렉트 조작에 양보
+  return Boolean(target.closest('[data-slot="select-trigger"], [data-slot="select-content"]'))
 }
 
 function buildMonthDays(year: number, monthIndex: number): Array<string | null> {
@@ -122,6 +136,8 @@ export function BookingOfferToolbarButton({
   const [offers, setOffers] = useState<BookingOfferListItem[]>([])
   const [remoteRoster, setRemoteRoster] = useState<CalendarDayRosterItem[]>([])
   const [rosterLoading, setRosterLoading] = useState(false)
+  /** 마지막으로 고른 날짜 — '선택 완료'로 달력이 펼쳐진 뒤에도 그 날짜에서 이어서 방향키 이동 */
+  const lastCursorDateRef = useRef<string | null>(null)
   const useLiveLessons = Array.isArray(lessons)
   const today = useMemo(() => toDateValue(new Date()), [])
   const [viewMonth, setViewMonth] = useState(() => {
@@ -232,13 +248,14 @@ export function BookingOfferToolbarButton({
     setRosterLoading(false)
   }
 
-  function handleDateClick(value: string) {
-    if (value < today) return
+  /** 날짜 선택 — 날짜 버튼 클릭과 방향키 이동이 함께 쓰는 단일 상태 갱신 함수 */
+  function applyDateSelection(value: string, options?: { toggleSame?: boolean }): boolean {
+    if (value < today) return false
 
     // 같은 날짜 다시 클릭 → 선택 해제 + 캘린더 펼침
-    if (draftDate === value) {
+    if (options?.toggleSame !== false && draftDate === value) {
       clearDraft()
-      return
+      return true
     }
 
     const locked = lockedDays.find((day) => day.date === value)
@@ -246,7 +263,48 @@ export function BookingOfferToolbarButton({
       setSelectedTimes([...locked.times])
     }
     setDraftDate(value)
+    lastCursorDateRef.current = value
+    // 이동한 날짜가 다른 달이면 표시 월도 함께 전환 (접힌 주간 · 펼친 월간 모두)
+    const nextMonth = bookingMonthOf(value)
+    setViewMonth((prev) => (isSameBookingMonth(prev, nextMonth) ? prev : nextMonth))
+    return true
   }
+
+  function handleDateClick(value: string) {
+    applyDateSelection(value)
+  }
+
+  /** 모달이 열려 있을 때 방향키(←→ ±1일, ↑↓ ±7일)로 선택 날짜 이동 — 최신 상태를 ref 로 읽는다 */
+  const handleDateNavKeyDownRef = useRef<(e: KeyboardEvent) => void>(() => {})
+  handleDateNavKeyDownRef.current = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing) return
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (isProtectedDateNavTarget(e.target)) return
+
+    const nav = resolveBookingDateNavigation(e.key, {
+      draftDate,
+      lastDate: lastCursorDateRef.current,
+      today,
+      viewMonth,
+    })
+    if (!nav) return
+    e.preventDefault()
+    if (!nav.changed) return
+
+    if (!isSameBookingMonth(viewMonth, nav.viewMonth)) {
+      setViewMonth(nav.viewMonth)
+    }
+    applyDateSelection(nav.date, { toggleSame: false })
+  }
+
+  useEffect(() => {
+    if (!open) return
+    function onKeyDown(e: KeyboardEvent) {
+      handleDateNavKeyDownRef.current(e)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [open])
 
   function toggleTime(value: string) {
     setSelectedTimes((prev) =>
