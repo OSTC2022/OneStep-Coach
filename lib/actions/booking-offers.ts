@@ -10,6 +10,12 @@ import {
 } from '@/lib/actions/instructors'
 import { getLessonsForRange } from '@/lib/actions/lessons'
 import { buildBookingOfferUrl } from '@/lib/booking-offer-url'
+import {
+  formatBookingWhenList,
+  reservePublicBookingSlots,
+  resolveBookingSlotIds,
+  sortBookingSlotsByTime,
+} from '@/lib/public-booking-multi'
 import { getLessonCalendarDisplayLine } from '@/lib/calendar-utils'
 import {
   enrichLessonWithInstructorCatalog,
@@ -439,32 +445,43 @@ export async function getPublicBookingOffer(
   }
 }
 
+export type PublicBookingBookedSlot = {
+  date: string
+  time: string
+  bookedAt: string
+  bookedAtShort: string
+}
+
 export async function submitPublicBooking(input: {
   token: string
-  slotId: string
+  /** 기존 1건 예약 — 하위 호환용 */
+  slotId?: string
+  /** 여러 날짜·시간 한 번에 예약 (2건 이상) */
+  slotIds?: string[]
   name: string
   phone: string
   age?: string
 }): Promise<{
   ok?: true
   error?: string
-  booked?: {
-    date: string
-    time: string
-    bookedAt: string
-    bookedAtShort: string
-  }
+  /** 첫 번째 예약 시간 — 기존 1건 응답과 호환 */
+  booked?: PublicBookingBookedSlot
+  /** 선택한 모든 예약 시간 — 날짜·시간 순 */
+  bookedSlots?: PublicBookingBookedSlot[]
   reservationId?: string
+  reservationIds?: string[]
 }> {
   const token = input.token?.trim()
-  const slotId = input.slotId?.trim()
   const name = input.name?.trim() ?? ''
   const phoneRaw = input.phone?.trim() ?? ''
   const phone = normalizePhone(phoneRaw)
   const ageRaw = input.age?.trim() ?? ''
   const age = ageRaw ? Number(ageRaw.replace(/[^\d]/g, '')) : null
 
-  if (!token || !slotId) return { error: '잘못된 예약 링크입니다.' }
+  if (!token) return { error: '잘못된 예약 링크입니다.' }
+  const resolvedSlotIds = resolveBookingSlotIds(input.slotId, input.slotIds)
+  if ('error' in resolvedSlotIds) return { error: resolvedSlotIds.error }
+  const slotIds = resolvedSlotIds.ids
   if (!name || name.length > 40) return { error: '이름을 올바르게 입력해 주세요.' }
   if (phone.length < 10 || phone.length > 11) {
     return { error: '연락처를 올바르게 입력해 주세요.' }
@@ -492,25 +509,37 @@ export async function submitPublicBooking(input: {
     return { error: '만료된 예약 링크입니다.' }
   }
 
-  const { data: slot, error: slotError } = await admin
+  // 선택한 슬롯 전부를 이 링크(offer) 소속으로 한 번에 읽는다 — 다른 링크의 슬롯 id 가 섞여도 걸러진다
+  const { data: slotRows, error: slotsError } = await admin
     .from('booking_offer_slots')
     .select('id, offer_id, slot_date, start_time, capacity, booked_count, status')
-    .eq('id', slotId)
     .eq('offer_id', offer.id)
-    .maybeSingle()
+    .in('id', slotIds)
 
-  if (slotError || !slot) {
+  if (slotsError) {
+    console.error('submitPublicBooking slots:', slotsError)
+    return { error: '예약 처리 중 오류가 발생했습니다.' }
+  }
+
+  const slotById = new Map((slotRows ?? []).map((row) => [row.id, row]))
+  if (slotIds.some((id) => !slotById.has(id))) {
     return { error: '선택한 시간을 찾을 수 없습니다.' }
   }
 
-  const capacity = slot.capacity ?? DEFAULT_CAPACITY
-  const bookedCount = slot.booked_count ?? 0
-  if (slot.status === 'full' || bookedCount >= capacity) {
-    return { error: '정원이 마감된 시간입니다. 다른 시간을 선택해 주세요.' }
-  }
+  const slotPlans = sortBookingSlotsByTime(
+    slotIds.map((id) => {
+      const row = slotById.get(id)!
+      return {
+        id: row.id,
+        date: row.slot_date,
+        time: String(row.start_time).slice(0, 5),
+        capacity: row.capacity ?? DEFAULT_CAPACITY,
+        bookedCount: row.booked_count ?? 0,
+        status: String(row.status ?? 'open'),
+      }
+    }),
+  )
 
-  const startTime = String(slot.start_time).slice(0, 5)
-  const endTime = addOneHour(startTime)
   const bookedNow = new Date()
   const bookedAtLabel = bookedNow.toLocaleTimeString('ko-KR', {
     timeZone: 'Asia/Seoul',
@@ -536,63 +565,82 @@ export async function submitPublicBooking(input: {
     .concat(age != null ? [`나이(만): ${age}`] : [])
     .join('\n')
 
-  const { data: claimed, error: claimError } = await admin
-    .from('booking_offer_slots')
-    .update({
-      booked_count: bookedCount + 1,
-      status: bookedCount + 1 >= capacity ? 'full' : 'open',
-    })
-    .eq('id', slot.id)
-    .eq('booked_count', bookedCount)
-    .lt('booked_count', capacity)
-    .select('id')
-    .maybeSingle()
+  // 정원 선점 → 캘린더(레슨) 등록. 하나라도 실패하면 이번 요청으로 만든 것 모두 롤백한다.
+  const reserved = await reservePublicBookingSlots(slotPlans, {
+    claimSlot: async (slot) => {
+      const { data: claimed, error } = await admin
+        .from('booking_offer_slots')
+        .update({
+          booked_count: slot.bookedCount + 1,
+          status: slot.bookedCount + 1 >= slot.capacity ? 'full' : 'open',
+        })
+        .eq('id', slot.id)
+        .eq('booked_count', slot.bookedCount)
+        .lt('booked_count', slot.capacity)
+        .select('id')
+        .maybeSingle()
+      if (error) console.error('submitPublicBooking claim:', error)
+      return Boolean(claimed)
+    },
+    releaseSlot: async (claim) => {
+      const { error } = await admin
+        .from('booking_offer_slots')
+        .update({ booked_count: claim.prevBookedCount, status: 'open' })
+        .eq('id', claim.id)
+        .eq('booked_count', claim.prevBookedCount + 1)
+      if (error) console.error('submitPublicBooking release:', error)
+    },
+    createLesson: async (slot) => {
+      const { data: lesson, error } = await admin
+        .from('lessons')
+        .insert({
+          member_id: null,
+          instructor_id: offer.instructor_id,
+          lesson_date: slot.date,
+          start_time: slot.time,
+          end_time: addOneHour(slot.time),
+          lesson_type: 'individual',
+          title: calendarTitle,
+          content,
+          attendance_status: 'present',
+          session_deducted: false,
+          created_by: offer.created_by,
+        })
+        .select('id')
+        .single()
+      if (error || !lesson) {
+        console.error('submitPublicBooking lesson:', error)
+        return null
+      }
+      return lesson.id
+    },
+    deleteLesson: async (lessonId) => {
+      const { error } = await admin.from('lessons').delete().eq('id', lessonId)
+      if (error) console.error('submitPublicBooking rollback lesson:', error)
+    },
+  })
 
-  if (claimError || !claimed) {
-    return { error: '정원이 마감되었거나 다른 분이 먼저 예약했습니다.' }
-  }
+  if (!reserved.ok) return { error: reserved.error }
 
-  const { data: lesson, error: lessonError } = await admin
-    .from('lessons')
-    .insert({
-      member_id: null,
-      instructor_id: offer.instructor_id,
-      lesson_date: slot.slot_date,
-      start_time: startTime,
-      end_time: endTime,
-      lesson_type: 'individual',
-      title: calendarTitle,
-      content,
-      attendance_status: 'present',
-      session_deducted: false,
-      created_by: offer.created_by,
-    })
-    .select('id')
-    .single()
+  const bookedSlots: PublicBookingBookedSlot[] = reserved.lessons.map((lesson) => ({
+    date: lesson.date,
+    time: lesson.time,
+    bookedAt: bookedAtLabel,
+    bookedAtShort,
+  }))
 
-  if (lessonError || !lesson) {
-    await admin
-      .from('booking_offer_slots')
-      .update({
-        booked_count: bookedCount,
-        status: 'open',
-      })
-      .eq('id', slot.id)
-    console.error('submitPublicBooking lesson:', lessonError)
-    return { error: '캘린더 등록에 실패했습니다. 잠시 후 다시 시도해 주세요.' }
-  }
-
-  const { data: reservation, error: reservationError } = await admin
+  const { data: reservations, error: reservationError } = await admin
     .from('booking_offer_reservations')
-    .insert({
-      slot_id: slot.id,
-      booked_name: name,
-      booked_phone: phoneRaw,
-      booked_age: age,
-      lesson_id: lesson.id,
-    })
+    .insert(
+      reserved.lessons.map((lesson) => ({
+        slot_id: lesson.slotId,
+        booked_name: name,
+        booked_phone: phoneRaw,
+        booked_age: age,
+        lesson_id: lesson.lessonId,
+      })),
+    )
     .select('id')
-    .maybeSingle()
 
   if (reservationError) {
     console.error('submitPublicBooking reservation:', reservationError)
@@ -600,11 +648,11 @@ export async function submitPublicBooking(input: {
   }
 
   // 카톡 알림 (실패해도 예약은 유지). void 로 두면 응답 후 함수가 멈춰 발송이 끊기므로 after 로 보낸다.
+  // 여러 건이어도 알림은 한 번만 — 일시에 선택한 시간 전체를 나열한다.
   after(async () => {
     try {
       await notifyStaffPublicBooking({
-        date: slot.slot_date,
-        time: startTime,
+        slots: bookedSlots.map((slot) => ({ date: slot.date, time: slot.time })),
         name,
         phone: phoneRaw,
         age,
@@ -616,34 +664,24 @@ export async function submitPublicBooking(input: {
   })
 
   revalidatePath('/dashboard/calendar')
+  const reservationIds = (reservations ?? []).map((row) => row.id)
   return {
     ok: true,
-    booked: {
-      date: slot.slot_date,
-      time: startTime,
-      bookedAt: bookedAtLabel,
-      bookedAtShort,
-    },
-    reservationId: reservation?.id,
+    booked: bookedSlots[0],
+    bookedSlots,
+    reservationId: reservationIds[0],
+    reservationIds,
   }
 }
 
-function formatStaffNotifyDate(date: string): string {
-  const d = new Date(`${date}T00:00:00`)
-  if (Number.isNaN(d.getTime())) return date
-  const week = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()]
-  return `${d.getMonth() + 1}/${d.getDate()}(${week})`
-}
-
 async function notifyStaffPublicBooking(input: {
-  date: string
-  time: string
+  slots: Array<{ date: string; time: string }>
   name: string
   phone: string
   age: number | null
   instructorId: string | null
 }) {
-  const when = `${formatStaffNotifyDate(input.date)} ${input.time}`
+  const when = formatBookingWhenList(input.slots)
   const ageLabel = input.age != null ? `만${input.age}세` : '-'
   const payload = {
     when,

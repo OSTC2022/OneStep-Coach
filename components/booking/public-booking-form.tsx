@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Check, Loader2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,6 +10,10 @@ import {
   submitPublicBooking,
   type PublicBookingOffer,
 } from '@/lib/actions/booking-offers'
+import {
+  sortBookingSlotsByTime,
+  type BookingSlotKey,
+} from '@/lib/public-booking-multi'
 import { cn } from '@/lib/utils'
 
 function formatKoreanDate(value: string): string {
@@ -39,16 +43,15 @@ export function PublicBookingForm({
 }: {
   offer: PublicBookingOffer
 }) {
-  const [slotId, setSlotId] = useState('')
+  /** 여러 날짜·시간을 골라 한 번에 예약 — 슬롯 id 를 토글로 쌓는다 */
+  const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([])
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [age, setAge] = useState('')
   const [pending, setPending] = useState(false)
   const [done, setDone] = useState<{
-    date: string
-    time: string
+    slots: BookingSlotKey[]
     name: string
-    bookedAt?: string
     bookedAtShort?: string
   } | null>(null)
 
@@ -74,10 +77,28 @@ export function PublicBookingForm({
     [offer.slots],
   )
 
-  const selectedSlot = useMemo(
-    () => offer.slots.find((s) => s.id === slotId) ?? null,
-    [offer.slots, slotId],
-  )
+  /** 선택한 슬롯 전체 — 날짜·시간 순 정렬 */
+  const selectedSlots = useMemo(() => {
+    const idSet = new Set(selectedSlotIds)
+    return sortBookingSlotsByTime(offer.slots.filter((slot) => idSet.has(slot.id)))
+  }, [offer.slots, selectedSlotIds])
+
+  /** 날짜별 선택 개수 — 날짜 버튼에 표시 */
+  const selectedCountByDate = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const slot of selectedSlots) {
+      counts.set(slot.date, (counts.get(slot.date) ?? 0) + 1)
+    }
+    return counts
+  }, [selectedSlots])
+
+  const selectedSlotIdSet = useMemo(() => new Set(selectedSlotIds), [selectedSlotIds])
+
+  function toggleSlot(slotId: string) {
+    setSelectedSlotIds((prev) =>
+      prev.includes(slotId) ? prev.filter((id) => id !== slotId) : [...prev, slotId],
+    )
+  }
 
   if (offer.status !== 'open' || offer.expired) {
     return (
@@ -120,7 +141,7 @@ export function PublicBookingForm({
     return (
       <div className="rounded-xl border bg-white p-6 shadow-sm">
         <h1 className="text-xl font-bold">
-          예약이 완료되었습니다
+          예약 완료 ({done.slots.length}건)
           {done.bookedAtShort ? (
             <span className="ml-1 text-[12px] font-normal tabular-nums text-zinc-600">
               ({done.bookedAtShort})
@@ -129,10 +150,20 @@ export function PublicBookingForm({
         </h1>
 
         <div className="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3">
-          <p className="text-xs font-medium text-zinc-500">신청한 예약 시간</p>
-          <p className="mt-1 text-lg font-bold tracking-tight text-zinc-900">
-            {formatKoreanDate(done.date)} {done.time} {done.name}
+          <p className="text-xs font-medium text-zinc-500">
+            신청한 예약 시간 {done.slots.length}건
           </p>
+          <ul className="mt-1.5 space-y-1">
+            {done.slots.map((slot) => (
+              <li
+                key={`${slot.date}-${slot.time}`}
+                className="text-base font-bold tracking-tight text-zinc-900"
+              >
+                {formatKoreanDate(slot.date)} {slot.time}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-sm font-semibold text-zinc-700">{done.name}</p>
         </div>
 
         <p className="mt-3 text-[12px] leading-relaxed text-zinc-600">
@@ -146,7 +177,7 @@ export function PublicBookingForm({
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!slotId || !selectedSlot || selectedSlot.remaining <= 0) {
+    if (selectedSlots.length === 0) {
       toast.error('날짜와 시간을 선택해 주세요.')
       return
     }
@@ -158,7 +189,7 @@ export function PublicBookingForm({
     try {
       const result = await submitPublicBooking({
         token: offer.token,
-        slotId,
+        slotIds: selectedSlots.map((slot) => slot.id),
         name,
         phone,
         age,
@@ -167,9 +198,13 @@ export function PublicBookingForm({
         toast.error(result.error ?? '예약에 실패했습니다.')
         return
       }
+      const bookedSlots =
+        result.bookedSlots && result.bookedSlots.length > 0
+          ? result.bookedSlots
+          : [result.booked]
       const now = new Date()
       setDone({
-        ...result.booked,
+        slots: bookedSlots.map((slot) => ({ date: slot.date, time: slot.time })),
         name: name.trim(),
         bookedAtShort:
           result.booked.bookedAtShort || formatPressedAtShort(now),
@@ -205,14 +240,12 @@ export function PublicBookingForm({
               (sum, slot) => sum + slot.bookedCount,
               0,
             )
+            const selectedCount = selectedCountByDate.get(date) ?? 0
             return (
               <button
                 key={date}
                 type="button"
-                onClick={() => {
-                  setActiveDate(date)
-                  if (selectedSlot?.date !== date) setSlotId('')
-                }}
+                onClick={() => setActiveDate(date)}
                 className={cn(
                   'min-w-[5.5rem] rounded-lg border px-3 py-2.5 text-center transition-colors',
                   active
@@ -233,6 +266,16 @@ export function PublicBookingForm({
                     신청완료({appliedCount})
                   </span>
                 ) : null}
+                {selectedCount > 0 ? (
+                  <span
+                    className={cn(
+                      'mt-0.5 block text-[11px] font-semibold',
+                      active ? 'text-[#AAFF00]' : 'text-zinc-900',
+                    )}
+                  >
+                    선택 {selectedCount}개
+                  </span>
+                ) : null}
               </button>
             )
           })}
@@ -250,7 +293,7 @@ export function PublicBookingForm({
         </p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {activeSlots.map((slot) => {
-            const selected = slotId === slot.id
+            const selected = selectedSlotIdSet.has(slot.id)
             const full = slot.remaining <= 0
             const applied = slot.bookedCount > 0
             return (
@@ -258,7 +301,8 @@ export function PublicBookingForm({
                 key={slot.id}
                 type="button"
                 disabled={full}
-                onClick={() => setSlotId(slot.id)}
+                aria-pressed={selected}
+                onClick={() => toggleSlot(slot.id)}
                 className={cn(
                   'rounded-lg border px-3 py-3 text-center transition-colors',
                   full && 'cursor-not-allowed opacity-70',
@@ -268,7 +312,8 @@ export function PublicBookingForm({
                   full && !selected && 'hover:border-zinc-200',
                 )}
               >
-                <span className="block text-base font-semibold tabular-nums">
+                <span className="flex items-center justify-center gap-1 text-base font-semibold tabular-nums">
+                  {selected ? <Check className="h-4 w-4" aria-hidden /> : null}
                   {slot.time}
                 </span>
                 {applied ? (
@@ -287,13 +332,28 @@ export function PublicBookingForm({
         </div>
       </div>
 
-      {selectedSlot ? (
-        <p className="mt-4 rounded-md bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
-          선택:{' '}
-          <span className="font-semibold">
-            {formatShortDate(selectedSlot.date)} {selectedSlot.time}
-          </span>
-        </p>
+      {selectedSlots.length > 0 ? (
+        <div className="mt-4 rounded-md bg-zinc-50 px-3 py-2">
+          <p className="text-sm text-zinc-700">
+            선택:{' '}
+            <span className="font-semibold">{selectedSlots.length}건</span>
+          </p>
+          <ul className="mt-1.5 flex flex-wrap gap-1.5">
+            {selectedSlots.map((slot) => (
+              <li key={slot.id}>
+                <button
+                  type="button"
+                  onClick={() => toggleSlot(slot.id)}
+                  aria-label={`${formatShortDate(slot.date)} ${slot.time} 선택 해제`}
+                  className="inline-flex items-center gap-1 rounded-full border border-zinc-900 bg-zinc-900 px-2.5 py-1 text-xs font-semibold tabular-nums text-white transition-colors hover:bg-zinc-700"
+                >
+                  {formatShortDate(slot.date)} {slot.time}
+                  <X className="h-3 w-3" aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       <div className="mt-6 grid gap-3">
@@ -341,14 +401,22 @@ export function PublicBookingForm({
         </div>
       </div>
 
-      <Button type="submit" className="mt-6 h-11 w-full" disabled={pending}>
+      <Button
+        type="submit"
+        className="mt-6 h-11 w-full"
+        disabled={pending || selectedSlots.length === 0}
+      >
         {pending ? (
           <>
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             예약 중…
           </>
-        ) : (
+        ) : selectedSlots.length === 0 ? (
+          '시간을 선택해 주세요'
+        ) : selectedSlots.length === 1 ? (
           '이 시간으로 예약하기'
+        ) : (
+          `선택한 ${selectedSlots.length}건 예약하기`
         )}
       </Button>
     </form>
