@@ -15,11 +15,21 @@ import { isAdultGeneralSport, isAdultRunningSport } from '@/lib/adult-member-pro
 import { isYouthAthleticsClassSport } from '@/lib/youth-athletics-class'
 import { isMemberPortalRole } from '@/lib/member-portal-routes'
 import { MemberMyPage } from '@/app/dashboard/my/member-my-page'
+import { parseRunningPortalTab } from '@/lib/running-portal-tabs'
+import { loadVdotDetailData } from '@/lib/vdot-detail-data'
 
 export const dynamic = 'force-dynamic'
 
-export default async function StaffRunningPortalPage() {
+type RunningPortalPageProps = {
+  searchParams?: Promise<{ tab?: string | string[] }>
+}
+
+export default async function StaffRunningPortalPage({ searchParams }: RunningPortalPageProps) {
   const profile = await requireDashboardProfile()
+  const params = searchParams ? await searchParams : {}
+  const tabParam = Array.isArray(params.tab) ? params.tab[0] : params.tab
+  // 「트레이닝 랩」 탭(옛 VDOT 포함)을 열 때만 가민 기록·VDOT 데이터를 불러온다
+  const wantsTrainingLab = parseRunningPortalTab(tabParam) === 'training-lab'
 
   if (isMemberPortalRole(profile.role)) {
     const linked = await getMemberForCurrentUser()
@@ -36,7 +46,7 @@ export default async function StaffRunningPortalPage() {
     const portalData = await getMemberPortalData()
     if (!portalData) redirect('/dashboard/my')
 
-    const [runningLeagueHome, centerTrainingSchedule, marathonSchedule, portalDisplay] =
+    const [runningLeagueHome, centerTrainingSchedule, marathonSchedule, portalDisplay, trainingLab] =
       await Promise.all([
         getMemberRunningLeagueHome(),
         getCenterRunningTrainingScheduleForMember('adult_running').catch((error) => {
@@ -51,6 +61,12 @@ export default async function StaffRunningPortalPage() {
           console.error('MemberRunningPortalPage.display', error)
           return null
         }),
+        wantsTrainingLab
+          ? loadVdotDetailData(portalData.member).catch((error) => {
+              console.error('MemberRunningPortalPage.trainingLab', error)
+              return null
+            })
+          : Promise.resolve(null),
       ])
 
     return (
@@ -63,6 +79,7 @@ export default async function StaffRunningPortalPage() {
           marathonSchedule={marathonSchedule}
           portalDisplay={portalDisplay}
           runningLeagueHref="/dashboard/my/running-league"
+          trainingLab={trainingLab}
           surface="portal"
         />
       </div>
@@ -88,7 +105,7 @@ export default async function StaffRunningPortalPage() {
     )
   }
 
-  const [data, runningLeagueHome, centerTrainingSchedule, marathonSchedule, portalDisplay] =
+  const [data, runningLeagueHome, centerTrainingSchedule, marathonSchedule, portalDisplay, trainingLab] =
     await Promise.all([
       loadMemberPortalData(member).catch((error) => {
         console.error('StaffRunningPortalPage.portalData', error)
@@ -107,6 +124,12 @@ export default async function StaffRunningPortalPage() {
         console.error('StaffRunningPortalPage.display', error)
         return null
       }),
+      wantsTrainingLab
+        ? loadVdotDetailData(member).catch((error) => {
+            console.error('StaffRunningPortalPage.trainingLab', error)
+            return null
+          })
+        : Promise.resolve(null),
     ])
 
   if (!data) {
@@ -135,6 +158,7 @@ export default async function StaffRunningPortalPage() {
       showMarathonManageLink={profile.role === 'admin'}
       canPinMarathonEvents={profile.role === 'admin' || profile.role === 'instructor'}
       canManageTeamBattle={profile.role === 'admin'}
+      trainingLab={trainingLab}
       surface="portal"
     />
   )

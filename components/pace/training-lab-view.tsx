@@ -59,6 +59,8 @@ export type TrainingLabViewProps = {
   defaultHrRest?: number | null;
   /** 로그인 회원 본인의 가민 연동(garmin_connections) 여부 — 비로그인은 항상 false */
   isGarminConnected?: boolean;
+  /** 스태프가 다른 회원의 러닝포털을 미리보는 중 — 본인 가민 연동 버튼을 숨긴다 */
+  isPreview?: boolean;
 };
 
 /** localStorage 는 외부 저장소 — 구독 이벤트 없이 하이드레이션 후 스냅샷만 읽는다 */
@@ -404,6 +406,7 @@ export function TrainingLabView({
   defaultHrRest = null,
   garminMaxHr = null,
   isGarminConnected = false,
+  isPreview = false,
 }: TrainingLabViewProps) {
   const initialRun = runs.find((r) => r.id === defaultRunId) ?? runs.find((r) => r.avgHr != null) ?? runs[0] ?? null;
   // 가민 기록이 없는 회원은 「직접 입력」 탭을 기본으로 열고 예시값(10.01km · 46:13 · 121bpm)으로 시작한다
@@ -862,6 +865,15 @@ export function TrainingLabView({
                 </span>
                 <p className="min-w-0 text-[12px] leading-snug font-extrabold text-[#A3E635]">
                   가민 연동 완료 · 연동 이후 새로 뛴 러닝부터 자동으로 올라와요.
+                </p>
+              </div>
+            ) : isPreview ? (
+              <div
+                className="mt-2.5 rounded-xl border border-white/10 bg-[#A3E635]/8 px-3 py-2.5"
+                data-testid="vdot-garmin-preview-note"
+              >
+                <p className="min-w-0 text-[11.5px] leading-snug font-semibold text-white/70">
+                  가민 연동 전 · 이 회원의 가민 러닝 기록이 아직 없어. (관리자 미리보기)
                 </p>
               </div>
             ) : (

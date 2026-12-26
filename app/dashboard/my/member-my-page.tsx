@@ -11,7 +11,6 @@ import {
 } from 'react'
 import Link from 'next/link'
 import { format, parseISO } from 'date-fns'
-import { useSearchParams } from 'next/navigation'
 import {
   Activity,
   CalendarDays,
@@ -48,7 +47,8 @@ import {
   RunningPortalSegmentTabs,
   useRunningPortalTab,
 } from '@/components/dashboard/running-portal-segment-tabs'
-import { PaceCalculator } from '@/components/pace/pace-calculator'
+import { TrainingLabView } from '@/components/pace/training-lab-view'
+import type { VdotDetailData } from '@/lib/vdot-detail-data'
 import type { MemberRunningLeagueHome } from '@/lib/actions/running-league'
 import type { AdultRunningPortalDisplaySettings } from '@/lib/actions/adult-running-portal-settings'
 import type { CenterRunningTrainingScheduleBundle } from '@/lib/actions/center-running-training-schedule'
@@ -88,6 +88,8 @@ interface MemberMyPageProps {
   canManageTeamBattle?: boolean
   /** home: 회원 홈. portal: 러닝 포털 탭 */
   surface?: 'home' | 'portal'
+  /** 트레이닝 랩 탭 데이터 — 「트레이닝 랩」 탭을 열 때만 서버에서 불러온다 (그 외에는 null) */
+  trainingLab?: VdotDetailData | null
 }
 
 function formatSportProfile(member: Member): string | null {
@@ -190,6 +192,7 @@ export function MemberMyPage({
   canExtendMonthlyPlan = false,
   canManageTeamBattle = false,
   surface = 'portal',
+  trainingLab = null,
 }: MemberMyPageProps) {
   const { member, summary, sessionStatus } = data
   const isAdultMember =
@@ -343,6 +346,7 @@ export function MemberMyPage({
               portalDisplay={portalDisplay}
               canManageTeamBattle={canManageTeamBattle}
               canStaffManageAttendance={canStaffManageAttendance}
+              trainingLab={trainingLab}
               part="panels"
             />
           </Suspense>
@@ -660,6 +664,56 @@ export function MemberMyPage({
   )
 }
 
+function TrainingLabTabPanel({
+  memberId,
+  adminPreview,
+  trainingLab,
+}: {
+  memberId: string
+  adminPreview: boolean
+  trainingLab: VdotDetailData | null
+}) {
+  return (
+    <div
+      className="overflow-hidden rounded-2xl border border-lime-400/25 bg-[#0A0F14] px-3 py-4 sm:px-5 sm:py-6"
+      data-testid="portal-training-lab"
+    >
+      {trainingLab ? (
+        <TrainingLabView
+          viewerId={memberId}
+          runs={trainingLab.runs}
+          vdot={trainingLab.vdot}
+          vdotHint={trainingLab.vdotHint}
+          checklist={trainingLab.checklist}
+          defaultRunId={trainingLab.defaultRunId}
+          defaultHrMax={trainingLab.defaultHrMax}
+          defaultHrRest={trainingLab.garminRestingHr}
+          garminMaxHr={trainingLab.garminMaxHr}
+          isGarminConnected={trainingLab.isGarminConnected}
+          isPreview={adminPreview}
+        />
+      ) : (
+        <div
+          className="space-y-3 py-1"
+          data-testid="portal-training-lab-loading"
+          role="status"
+          aria-live="polite"
+        >
+          <p className="text-[11px] font-extrabold tracking-[0.14em] text-[#A3E635]">
+            ONESTEP · TRAINING LAB
+          </p>
+          <div className="h-7 w-40 max-w-full animate-pulse rounded-lg bg-white/10" />
+          <div className="h-4 w-56 max-w-full animate-pulse rounded bg-white/10" />
+          <div className="h-32 w-full animate-pulse rounded-2xl bg-white/[0.06]" />
+          <p className="text-center text-[12px] font-semibold text-white/50">
+            트레이닝 랩을 불러오는 중…
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function AdultRunningPortalTabs({
   memberId,
   adminPreview,
@@ -668,6 +722,7 @@ function AdultRunningPortalTabs({
   portalDisplay,
   canManageTeamBattle,
   canStaffManageAttendance,
+  trainingLab = null,
   part = 'both',
 }: {
   memberId: string
@@ -677,22 +732,20 @@ function AdultRunningPortalTabs({
   portalDisplay?: AdultRunningPortalDisplaySettings | null
   canManageTeamBattle: boolean
   canStaffManageAttendance: boolean
+  trainingLab?: VdotDetailData | null
   part?: 'both' | 'tabs' | 'panels'
 }) {
   const { tab, setTab } = useRunningPortalTab()
-  const searchParams = useSearchParams()
 
   return (
     <>
       {part !== 'panels' ? <RunningPortalSegmentTabs tab={tab} onTabChange={setTab} /> : null}
-      {part === 'tabs' ? null : tab === 'vdot' ? (
-        <div className="overflow-hidden rounded-2xl border border-lime-400/25 bg-[#0A0F14] px-3 py-3 sm:px-4 sm:py-4">
-          <PaceCalculator
-            variant="portal"
-            initialDist={searchParams.get('dist') ?? undefined}
-            initialSec={searchParams.get('sec') ?? undefined}
-          />
-        </div>
+      {part === 'tabs' ? null : tab === 'training-lab' ? (
+        <TrainingLabTabPanel
+          memberId={memberId}
+          adminPreview={adminPreview}
+          trainingLab={trainingLab}
+        />
       ) : null}
       {part !== 'tabs' && tab === 'ranking' ? (
         <div className="flex flex-col gap-2.5 sm:gap-4">
