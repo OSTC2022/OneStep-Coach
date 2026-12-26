@@ -164,6 +164,13 @@ export function BookingOfferToolbarButton({
     [lockedDays],
   )
 
+  /** 모달을 열었을 때 포커스를 줄 날짜 버튼 — 보이는 주/월에서 첫 번째 선택 가능한 날 */
+  const firstEnabledCell = useMemo(
+    () => visibleCells.find((cell): cell is string => cell !== null && cell >= today) ?? null,
+    [visibleCells, today],
+  )
+  const firstDateButtonRef = useRef<HTMLButtonElement | null>(null)
+
   const lockedSlotCount = useMemo(
     () => lockedDays.reduce((sum, day) => sum + day.times.length, 0),
     [lockedDays],
@@ -440,6 +447,13 @@ export function BookingOfferToolbarButton({
       </DialogTrigger>
       <DialogContent
         mobileSheet
+        onOpenAutoFocus={(event) => {
+          // 열자마자 방향키로 날짜를 옮길 수 있게 첫 선택 가능 날짜에 포커스 (기본 첫 포커스는 담당 강사 셀렉트)
+          const target = firstDateButtonRef.current
+          if (!target) return
+          event.preventDefault()
+          target.focus()
+        }}
         className="flex max-h-[min(90dvh,880px)] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
       >
         <DialogHeader className="shrink-0 border-b px-5 py-4 text-left">
@@ -535,6 +549,7 @@ export function BookingOfferToolbarButton({
                   <button
                     key={value}
                     type="button"
+                    ref={value === firstEnabledCell ? firstDateButtonRef : undefined}
                     disabled={isPast}
                     onClick={() => handleDateClick(value)}
                     className={cn(
