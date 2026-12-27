@@ -71,6 +71,7 @@ export const ADMIN_PATHS = [
   '/dashboard/settings',
   '/dashboard/applications',
   '/dashboard/shop-admin',
+  '/dashboard/training-planner',
 ]
 
 export function isAdminPath(pathname: string): boolean {

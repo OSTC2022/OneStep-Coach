@@ -19,6 +19,7 @@ import {
 import {
   Activity,
   BookOpenCheck,
+  CalendarClock,
   ClipboardCheck,
   LayoutDashboard,
   Users,
@@ -104,6 +105,7 @@ const MENU_ICONS: Record<string, LucideIcon> = {
   '/dashboard/instructors': UserCog,
   '/dashboard/reports': BarChart3,
   '/dashboard/adaptive-coaching': Activity,
+  '/dashboard/training-planner': CalendarClock,
   '/dashboard/lesson-reviews': ClipboardCheck,
   '/dashboard/my/lessons': BookOpenCheck,
   '/dashboard/settings/center-contact': MessageCircle,

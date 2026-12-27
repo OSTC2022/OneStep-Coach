@@ -101,6 +101,12 @@ export const SIDEBAR_MENU_ITEMS: SidebarMenuItemDef[] = [
     roles: ['admin'],
   },
   {
+    id: '/dashboard/training-planner',
+    title: '맞춤 훈련 생성기',
+    url: '/dashboard/training-planner',
+    roles: ['admin'],
+  },
+  {
     id: '/dashboard/lesson-reviews',
     title: '레슨 리포트',
     url: '/dashboard/lesson-reviews',

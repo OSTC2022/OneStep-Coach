@@ -36,6 +36,7 @@ export const STAFF_SIDEBAR_MENU_GROUPS: SidebarMenuGroupDef[] = [
       '/dashboard/settings/adult-running-portal',
       '/dashboard/youth-athletics-portal',
       '/dashboard/adaptive-coaching',
+      '/dashboard/training-planner',
       '/dashboard/settings/marathon-schedule',
       '/dashboard/settings/running-schedule',
       '/dashboard/settings/youth-athletics-schedule',
@@ -58,6 +59,7 @@ export function resolveSidebarMenuGroupId(itemId: string): SidebarMenuGroupId {
     itemId.includes('marathon') ||
     itemId.includes('youth-athletics') ||
     itemId.includes('adaptive-coaching') ||
+    itemId.includes('training-planner') ||
     itemId.includes('speed-league')
   ) {
     return 'running'
