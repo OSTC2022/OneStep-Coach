@@ -31,6 +31,7 @@ registerHooks({
 const planner = await import('../lib/training-planner.ts')
 const patterns = await import('../lib/training-planner-patterns.ts')
 const exporter = await import('../lib/training-planner-export.ts')
+const xlsxExporter = await import('../lib/training-planner-xlsx.ts')
 const vdot = await import('../lib/vdot.ts')
 const roles = await import('../lib/roles.ts')
 const menu = await import('../lib/dashboard-menu-order.ts')
@@ -445,6 +446,255 @@ check('시작일 기본값: 오늘 이후 가장 가까운 월요일', () => {
   assert.equal(planner.nextMondayFrom('2026-12-27'), '2026-12-28') // 일 → 다음 날 월
   assert.equal(planner.nextMondayFrom('2026-12-28'), '2026-12-28') // 월 → 당일
   assert.equal(planner.nextMondayFrom('2026-12-30'), '2027-01-04') // 수 → 다음 주 월
+})
+
+/* ---------------------------------------------------------------- */
+console.log('\n[8] 스타일 엑셀(.xlsx) 내보내기')
+/* ---------------------------------------------------------------- */
+
+const cellText = (v: any): string => {
+  if (v == null) return ''
+  if (typeof v === 'object') {
+    if (Array.isArray(v.richText)) return v.richText.map((r: any) => r.text).join('')
+    if ('result' in v) return String(v.result ?? '')
+    if ('text' in v) return String(v.text ?? '')
+    return ''
+  }
+  return String(v)
+}
+const sheetText = (ws: any): string => {
+  const parts: string[] = []
+  ws.eachRow({ includeEmpty: false }, (row: any) => {
+    row.eachCell({ includeEmpty: false }, (cell: any) => parts.push(cellText(cell.value)))
+  })
+  return parts.join('\n')
+}
+const fillOf = (cell: any): string => String(cell.fill?.fgColor?.argb ?? cell.fill?.bgColor?.argb ?? '').toUpperCase()
+const argbEnds = (cell: any, hex: string): boolean => fillOf(cell).endsWith(hex.toUpperCase())
+
+const xlsxPlan = planner.buildTrainingPlan({
+  ...baseInput,
+  currentDistance: 'half',
+  currentSeconds: 1 * 3600 + 45 * 60,
+})
+const xlsxBuf = await xlsxExporter.buildPlanXlsxArrayBuffer(xlsxPlan, { generatedAt: '2026-12-27' })
+const ExcelJSMod: any = await import('exceljs')
+const ExcelJSLib = ExcelJSMod.default ?? ExcelJSMod
+const xlsxWb = new ExcelJSLib.Workbook()
+await xlsxWb.xlsx.load(Buffer.from(xlsxBuf))
+const xlsxSummary = xlsxWb.worksheets[0]
+const xlsxWeekly = xlsxWb.worksheets[1]
+const xlsxDetail = xlsxWb.worksheets[2]
+
+const shortPlan = planner.buildTrainingPlan({ ...baseInput, duration: '1m', currentDistance: null, currentSeconds: null })
+const shortBuf = await xlsxExporter.buildPlanXlsxArrayBuffer(shortPlan, { generatedAt: '2026-12-27' })
+const shortWb = new ExcelJSLib.Workbook()
+await shortWb.xlsx.load(Buffer.from(shortBuf))
+
+check('.xlsx 파일명 · 3개 시트(요약 / 주간 스케줄 표 / 일간 상세) · 바이너리 생성', () => {
+  const name = xlsxExporter.buildPlanXlsxFileName(xlsxPlan)
+  assert.ok(name.endsWith('.xlsx'))
+  assert.ok(name.includes('원스텝_맞춤훈련_테스트회원'))
+  assert.deepEqual(
+    xlsxWb.worksheets.map((w: any) => w.name),
+    ['요약', '주간 스케줄 표', '일간 상세'],
+  )
+  assert.ok(xlsxBuf.byteLength > 20000)
+  assert.equal(xlsxExporter.PLAN_XLSX_MIME, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+})
+
+check('요약 시트: 파란 타이틀 배너 · 회원 정보 · 감량 분석 · 페이스 표 · 심박 7구간 · LT1/LT2 · 월간 요약', () => {
+  assert.equal(cellText(xlsxSummary.getCell('A1').value), '원스텝 맞춤 훈련 스케줄')
+  assert.ok(argbEnds(xlsxSummary.getCell('A1'), '1D4ED8'))
+  assert.equal(xlsxSummary.getCell('A1').font.bold, true)
+  assert.ok(String(xlsxSummary.getCell('A1').font.color?.argb ?? '').toUpperCase().endsWith('FFFFFF'))
+  assert.ok(argbEnds(xlsxSummary.getCell('A2'), '0284C7'))
+  const txt = sheetText(xlsxSummary)
+  for (const needle of [
+    '■ 회원 정보 · 목표',
+    '테스트회원',
+    '풀 마라톤',
+    '3:30:00',
+    '■ 추천 감량 · 컨디션 분석',
+    'BMI',
+    '러너 적정 체중',
+    '권장 감량',
+    '주당 감량',
+    '월별 체중',
+    '■ 트레이닝 랩 페이스 (E · M · T · I · R)',
+    'E · Easy',
+    'M · Marathon',
+    'T · Threshold',
+    'I · Interval',
+    'R · Repetition',
+    '■ 심박 구간',
+    'LT1 · 유산소 역치',
+    'LT2 · 젖산 역치',
+    '■ 월간 요약',
+    '코칭 포인트',
+  ]) {
+    assert.ok(txt.includes(needle), `요약 시트에 '${needle}' 누락`)
+  }
+  // 월간 요약은 6개월 파스텔 행
+  assert.ok(txt.includes('1개월차') && txt.includes('6개월차'))
+  // 인쇄 설정: A4 세로 · 1페이지 너비 맞춤
+  assert.equal(xlsxSummary.pageSetup.orientation, 'portrait')
+  assert.equal(Number(xlsxSummary.pageSetup.paperSize), 9)
+  assert.equal(xlsxSummary.pageSetup.fitToPage, true)
+  assert.equal(Number(xlsxSummary.pageSetup.fitToWidth), 1)
+})
+
+check('주간 스케줄 표: 월~일 달력형 헤더 · 틀 고정 · 색상 범례 · 훈련 유형별 파스텔 배경', () => {
+  // 배너 + 범례
+  assert.equal(cellText(xlsxWeekly.getCell('A1').value), '원스텝 맞춤 훈련 · 주간 스케줄 표')
+  assert.ok(argbEnds(xlsxWeekly.getCell('A1'), '1D4ED8'))
+  assert.ok(cellText(xlsxWeekly.getCell('A3').value).includes('색상 범례'))
+  // 범례 7종 색상
+  const legend: Array<[string, string]> = [
+    ['C3', 'F1F5F9'],
+    ['D3', 'E0F2FE'],
+    ['E3', 'FEF3C7'],
+    ['F3', 'DCFCE7'],
+    ['G3', 'EDE9FE'],
+    ['H3', 'CCFBF1'],
+    ['I3', '1D4ED8'],
+  ]
+  for (const [addr, hex] of legend) {
+    assert.ok(argbEnds(xlsxWeekly.getCell(addr), hex), `범례 ${addr} 색상 ${hex} 불일치`)
+  }
+  assert.ok(cellText(xlsxWeekly.getCell('E3').value).includes('포인트'))
+  assert.ok(cellText(xlsxWeekly.getCell('G3').value).includes('근력 · 보강'))
+  assert.ok(cellText(xlsxWeekly.getCell('H3').value).includes('디로딩'))
+  assert.ok(cellText(xlsxWeekly.getCell('I3').value).includes('RACE DAY'))
+  // 헤더 행: 주차/주간/월~일
+  assert.ok(cellText(xlsxWeekly.getCell('A4').value).includes('주차'))
+  assert.ok(cellText(xlsxWeekly.getCell('B4').value).includes('주간 거리'))
+  const days = ['월', '화', '수', '목', '금', '토', '일']
+  days.forEach((d, i) => {
+    assert.equal(cellText(xlsxWeekly.getCell(4, 3 + i).value), d)
+  })
+  // 틀 고정 + 인쇄: A4 가로 · 1페이지 너비 · 상단 4행 반복
+  const view: any = xlsxWeekly.views[0]
+  assert.equal(view.state, 'frozen')
+  assert.equal(Number(view.ySplit), 4)
+  assert.equal(Number(view.xSplit), 2)
+  assert.equal(xlsxWeekly.pageSetup.orientation, 'landscape')
+  assert.equal(Number(xlsxWeekly.pageSetup.paperSize), 9)
+  assert.equal(xlsxWeekly.pageSetup.fitToPage, true)
+  assert.equal(Number(xlsxWeekly.pageSetup.fitToWidth), 1)
+  assert.equal(xlsxWeekly.pageSetup.printTitlesRow, '1:4')
+  assert.ok(Number(xlsxWeekly.getColumn(3).width) >= 18, '월 열 너비 부족')
+
+  // 주차별 행: 182개 날짜 셀의 배경색 검증
+  const kindFill: Record<string, string> = {
+    rest: 'F1F5F9',
+    recovery: 'F1F5F9',
+    easy: 'E0F2FE',
+    hills: 'FEF3C7',
+    tempo: 'FEF3C7',
+    threshold: 'FEF3C7',
+    interval: 'FEF3C7',
+    speed: 'FEF3C7',
+    long: 'DCFCE7',
+    race: '1D4ED8',
+  }
+  let dayCellCount = 0
+  let deloadRow = -1
+  let raceCell = ''
+  xlsxPlan.weeks.forEach((week: any, wi: number) => {
+    const row = 5 + wi
+    assert.ok(cellText(xlsxWeekly.getCell(row, 1).value).includes(`${week.index}주차`), `${week.index}주차 라벨`)
+    assert.ok(Number(xlsxWeekly.getRow(row).height) >= 30, `${week.index}주차 행 높이`)
+    assert.ok(Number(xlsxWeekly.getRow(row).height) <= 409, `${week.index}주차 행 높이 상한`)
+    if (week.isDeload) {
+      deloadRow = row
+      assert.ok(argbEnds(xlsxWeekly.getCell(row, 1), 'CCFBF1'), '디로딩 주차 라벨 색')
+    }
+    for (const d of week.days) {
+      const col = 3 + days.indexOf(d.weekday)
+      const cell = xlsxWeekly.getCell(row, col)
+      const text = cellText(cell.value)
+      assert.ok(text.includes(`${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8, 10))}`), `${d.date} 날짜 라벨`)
+      assert.ok(text.includes(d.title), `${d.date} 훈련명`)
+      assert.ok(argbEnds(cell, kindFill[d.kind]), `${d.date} ${d.kind} 배경색`)
+      assert.equal(cell.alignment?.wrapText, true, `${d.date} 줄바꿈`)
+      if (d.isRace) raceCell = `${row}:${col}`
+      dayCellCount += 1
+    }
+  })
+  assert.equal(dayCellCount, xlsxPlan.weeks.length * 7)
+  assert.ok(deloadRow > 0, '디로딩 주차 존재')
+  assert.ok(raceCell !== '')
+  const [raceRow, raceCol] = raceCell.split(':').map(Number)
+  const raceDayCell = xlsxWeekly.getCell(raceRow, raceCol)
+  assert.ok(argbEnds(raceDayCell, '1D4ED8'), 'RACE DAY 진한 블루')
+  assert.ok(cellText(raceDayCell.value).includes('RACE DAY'))
+  // 모든 행 높이가 엑셀 상한(409pt) 이하
+  xlsxWeekly.eachRow((row: any) => {
+    assert.ok((row.height ?? 15) <= 409, `행 ${row.number} 높이 상한 초과`)
+  })
+})
+
+check('일간 상세: 헤더 · 틀 고정 · 자동 필터 · 줄무늬 배경 · 구분 열 유형별 색', () => {
+  const header = [
+    '개월차', '주차', '날짜', '요일', '단계', '주제', '구분', '훈련',
+    '거리(km)', '시간(분)', '페이스', '심박', '메인 내용', '보강', '코칭 메모',
+  ]
+  header.forEach((h, i) => {
+    assert.equal(cellText(xlsxDetail.getCell(3, i + 1).value), h)
+    assert.ok(argbEnds(xlsxDetail.getCell(3, i + 1), '1D4ED8'))
+  })
+  assert.equal(xlsxDetail.rowCount, 3 + xlsxPlan.weeks.length * 7)
+  const view: any = xlsxDetail.views[0]
+  assert.equal(view.state, 'frozen')
+  assert.equal(Number(view.ySplit), 3)
+  assert.equal(Number(view.xSplit), 4)
+  assert.ok(xlsxDetail.autoFilter, '자동 필터 없음')
+  const af: any = xlsxDetail.autoFilter
+  assert.equal(Number(af.from?.row ?? 3), 3)
+  // 줄무늬: 1주차(홀수) 흰색 → 2주차(짝수) slate50
+  assert.ok(argbEnds(xlsxDetail.getCell(4, 5), 'FFFFFF'), '1주차 줄무늬')
+  assert.ok(argbEnds(xlsxDetail.getCell(11, 5), 'F8FAFC'), '2주차 줄무늬')
+  // 구분 열(7) 유형별 파스텔: 1일차 easy
+  assert.ok(argbEnds(xlsxDetail.getCell(4, 7), 'E0F2FE'))
+  assert.equal(cellText(xlsxDetail.getCell(4, 7).value), '이지런')
+  // 레이스 행
+  let raceRow = -1
+  for (let r = 4; r <= xlsxDetail.rowCount; r += 1) {
+    if (cellText(xlsxDetail.getCell(r, 7).value) === '레이스') raceRow = r
+  }
+  assert.ok(raceRow > 0, '일간 상세 레이스 행')
+  assert.ok(argbEnds(xlsxDetail.getCell(raceRow, 7), '1D4ED8'))
+  assert.equal(xlsxDetail.pageSetup.orientation, 'landscape')
+  assert.equal(xlsxDetail.pageSetup.fitToPage, true)
+  assert.equal(Number(xlsxDetail.pageSetup.fitToWidth), 1)
+  assert.equal(xlsxDetail.pageSetup.printTitlesRow, '1:3')
+})
+
+check('1개월 · 현재 기록 미입력 스케줄도 오류 없이 생성(시작 페이스 열 없음)', () => {
+  assert.ok(shortBuf.byteLength > 15000)
+  const txt = sheetText(shortWb.worksheets[0])
+  assert.ok(txt.includes('1개월차'))
+  assert.ok(!txt.includes('2개월차'))
+  assert.ok(!txt.includes('시작 페이스'), '갭 없음이면 시작 페이스 열 없음')
+  assert.equal(shortWb.worksheets[1].rowCount, 4 + shortPlan.weeksCount + 1) // 배너·범례·헤더 4행 + 4주 + 꼬리말
+})
+
+check('xlsx 모듈은 순수 클라이언트 계산 · exceljs 는 동적 import · 버튼 UI 정리', () => {
+  const mod = readFileSync(path.join(root, 'lib/training-planner-xlsx.ts'), 'utf8')
+  assert.ok(/import\(\s*['"]exceljs['"]\s*\)/.test(mod), 'exceljs 동적 import 누락')
+  const runtimeOnly = mod
+    .split('\n')
+    .filter((line) => !/^\s*import type\b/.test(line))
+    .join('\n')
+  assert.ok(!/from\s+['"]exceljs['"]/.test(runtimeOnly), 'exceljs 정적 import 금지')
+  assert.ok(!/supabase|fetch\(|\/api\//.test(mod), 'xlsx 모듈에 서버 호출 금지')
+  const app = readFileSync(path.join(root, 'components/training-planner/training-planner-app.tsx'), 'utf8')
+  assert.ok(/import\(\s*['"]@\/lib\/training-planner-xlsx['"]\s*\)/.test(app), '클라이언트 동적 import')
+  assert.ok(!/from\s+['"]@\/lib\/training-planner-xlsx['"]/.test(app), 'xlsx 모듈 정적 import 금지')
+  assert.ok(app.includes('data-testid="download-xlsx"'))
+  assert.ok(app.includes('엑셀(.xlsx) 다운로드'))
+  assert.ok(app.includes('data-testid="download-csv"'))
 })
 
 console.log(`\n✅ training-planner 검증 ${passed}개 통과`)

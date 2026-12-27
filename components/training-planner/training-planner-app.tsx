@@ -97,6 +97,8 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
   const [view, setView] = useState<PlannerView>('month')
   const [weekIndex, setWeekIndex] = useState(1)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [xlsxBusy, setXlsxBusy] = useState(false)
+  const [xlsxError, setXlsxError] = useState<string | null>(null)
   const [presets, setPresets] = useState<SavedPreset[]>([])
   const [presetName, setPresetName] = useState('')
   const [presetLoaded, setPresetLoaded] = useState(false)
@@ -211,18 +213,38 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
     window.setTimeout(() => setCopiedKey((cur) => (cur === key || cur === 'fail' ? null : cur)), 1800)
   }
 
-  function handleDownloadCsv() {
-    if (!plan) return
-    const csv = buildPlanCsv(plan)
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  function triggerDownload(blob: Blob, fileName: string) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = buildPlanFileName(plan)
+    a.download = fileName
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
+  }
+
+  async function handleDownloadXlsx() {
+    if (!plan || xlsxBusy) return
+    setXlsxBusy(true)
+    setXlsxError(null)
+    try {
+      const { buildPlanXlsxBlob, buildPlanXlsxFileName } = await import('@/lib/training-planner-xlsx')
+      const blob = await buildPlanXlsxBlob(plan)
+      triggerDownload(blob, buildPlanXlsxFileName(plan))
+    } catch (e) {
+      console.error('[training-planner] xlsx export failed', e)
+      setXlsxError('엑셀(.xlsx) 파일을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.')
+    } finally {
+      setXlsxBusy(false)
+    }
+  }
+
+  function handleDownloadCsv() {
+    if (!plan) return
+    const csv = buildPlanCsv(plan)
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    triggerDownload(blob, buildPlanFileName(plan))
   }
 
   function handlePrint() {
@@ -251,8 +273,9 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
           </h1>
           <p className="mt-1 max-w-3xl break-keep text-[12px] leading-relaxed text-slate-500">
             엑셀 62개(원스텝 썸머 · 넥스트스탭 · 넥스트 선수반 1기) 패턴과 트레이닝 랩 페이스로 1~6개월의{' '}
-            <b className="text-slate-700">월간 · 주간 · 일간</b> 훈련 스케줄을 생성합니다. 관리자 계정에만 노출되며, DB에는 아무것도 저장하지
-            않습니다(프리셋은 이 브라우저에만 저장).
+            <b className="text-slate-700">월간 · 주간 · 일간</b> 훈련 스케줄을 생성합니다. 스타일 <b className="text-slate-700">엑셀(.xlsx)</b>
+            은 「요약 · 주간 스케줄 표 · 일간 상세」 3시트로 회원에게 바로 보낼 수 있습니다. 관리자 계정에만 노출되며, DB에는
+            아무것도 저장하지 않습니다(프리셋은 이 브라우저에만 저장).
           </p>
         </header>
 
@@ -291,11 +314,21 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
                 </button>
                 <button
                   type="button"
+                  data-testid="download-xlsx"
+                  onClick={handleDownloadXlsx}
+                  disabled={xlsxBusy}
+                  className="h-9 rounded-lg bg-blue-700 px-3 text-xs font-bold text-white shadow-sm hover:bg-blue-800 disabled:cursor-wait disabled:opacity-70"
+                >
+                  {xlsxBusy ? '엑셀 생성 중…' : '엑셀(.xlsx) 다운로드'}
+                </button>
+                <button
+                  type="button"
                   data-testid="download-csv"
                   onClick={handleDownloadCsv}
-                  className="h-9 rounded-lg border border-sky-300 bg-white px-3 text-xs font-bold text-sky-700 hover:bg-sky-50"
+                  title="CSV(텍스트) 보조 다운로드"
+                  className="h-9 rounded-lg px-2 text-[11px] font-semibold text-slate-500 underline decoration-slate-300 underline-offset-2 hover:text-sky-700"
                 >
-                  엑셀(CSV) 다운로드
+                  CSV
                 </button>
                 <button
                   type="button"
@@ -309,6 +342,11 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
             </div>
             {copiedKey === 'fail' ? (
               <p className="text-[11px] font-semibold text-rose-600">클립보드 복사가 차단되었습니다. 화면의 텍스트를 길게 눌러 복사해 주세요.</p>
+            ) : null}
+            {xlsxError ? (
+              <p data-testid="xlsx-error" className="text-[11px] font-semibold text-rose-600">
+                {xlsxError}
+              </p>
             ) : null}
 
             <PlannerOverview plan={plan} />
@@ -332,7 +370,7 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
               <li>1. 목표 종목·달성 기록과 원하는 기간(6~1개월)을 고릅니다.</li>
               <li>2. 키·체중·성별·근력/근육 상태를 입력하면 추천 감량폭과 주의 배너를 계산합니다.</li>
               <li>3. 현재 기록을 넣으면 트레이닝 랩 지수(VDOT®) 갭에 맞춰 초기 페이스를 보수적으로 잡아 단계별로 끌어올립니다.</li>
-              <li>4. 생성 후 월간 요약 → 주간 플랜 → 일간 상세로 확인하고, 주간 카톡 복사 / CSV / 인쇄(PDF)로 회원에게 전달합니다.</li>
+              <li>4. 생성 후 월간 요약 → 주간 플랜 → 일간 상세로 확인하고, 주간 카톡 복사 / 엑셀(.xlsx) / 인쇄(PDF)로 회원에게 전달합니다.</li>
             </ol>
             <p className="mt-3 rounded-xl bg-sky-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">
               예시: 풀 마라톤 Sub 3:30 · 6개월 · 남 · 175cm · 80kg · 근력 중 · 현재 하프 1:45 → 권장 감량과 함께 주당 거리·체중
