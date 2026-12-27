@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Check, Loader2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -11,6 +12,7 @@ import {
   type PublicBookingOffer,
 } from '@/lib/actions/booking-offers'
 import {
+  MAX_BOOKING_SLOTS,
   sortBookingSlotsByTime,
   type BookingSlotKey,
 } from '@/lib/public-booking-multi'
@@ -43,6 +45,7 @@ export function PublicBookingForm({
 }: {
   offer: PublicBookingOffer
 }) {
+  const router = useRouter()
   /** 여러 날짜·시간을 골라 한 번에 예약 — 슬롯 id 를 토글로 쌓는다 */
   const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([])
   const [name, setName] = useState('')
@@ -65,7 +68,23 @@ export function PublicBookingForm({
     return Array.from(map.entries())
   }, [offer.slots])
 
-  const [activeDate, setActiveDate] = useState(() => slotsByDate[0]?.[0] ?? '')
+  const [activeDate, setActiveDate] = useState(
+    () =>
+      slotsByDate.find(([, slots]) => slots.some((slot) => slot.remaining > 0))?.[0] ??
+      slotsByDate[0]?.[0] ??
+      '',
+  )
+
+  // 다른 분이 먼저 예약해 마감됐거나 수정된 슬롯은 선택에서 조용히 뺀다
+  useEffect(() => {
+    setSelectedSlotIds((prev) => {
+      const next = prev.filter((id) => {
+        const slot = offer.slots.find((item) => item.id === id)
+        return Boolean(slot && slot.remaining > 0)
+      })
+      return next.length === prev.length ? prev : next
+    })
+  }, [offer.slots])
 
   const activeSlots = useMemo(() => {
     const key = activeDate || slotsByDate[0]?.[0]
@@ -93,11 +112,50 @@ export function PublicBookingForm({
   }, [selectedSlots])
 
   const selectedSlotIdSet = useMemo(() => new Set(selectedSlotIds), [selectedSlotIds])
+  const selectedDateCount = selectedCountByDate.size
+
+  const activeBookableIds = useMemo(
+    () => activeSlots.filter((slot) => slot.remaining > 0).map((slot) => slot.id),
+    [activeSlots],
+  )
+  const allActiveSelected =
+    activeBookableIds.length > 0 &&
+    activeBookableIds.every((id) => selectedSlotIdSet.has(id))
 
   function toggleSlot(slotId: string) {
-    setSelectedSlotIds((prev) =>
-      prev.includes(slotId) ? prev.filter((id) => id !== slotId) : [...prev, slotId],
-    )
+    if (selectedSlotIdSet.has(slotId)) {
+      setSelectedSlotIds(selectedSlotIds.filter((id) => id !== slotId))
+      return
+    }
+    if (selectedSlotIds.length >= MAX_BOOKING_SLOTS) {
+      toast.error(`한 번에 최대 ${MAX_BOOKING_SLOTS}개 시간까지 선택할 수 있습니다.`)
+      return
+    }
+    setSelectedSlotIds([...selectedSlotIds, slotId])
+  }
+
+  /** 지금 보고 있는 날짜의 받을 수 있는 시간을 한 번에 고르거나 빼기 */
+  function toggleActiveDateAll() {
+    if (activeBookableIds.length === 0) return
+    if (allActiveSelected) {
+      const removeSet = new Set(activeBookableIds)
+      setSelectedSlotIds(selectedSlotIds.filter((id) => !removeSet.has(id)))
+      return
+    }
+    const missing = activeBookableIds.filter((id) => !selectedSlotIdSet.has(id))
+    const room = MAX_BOOKING_SLOTS - selectedSlotIds.length
+    if (room <= 0) {
+      toast.error(`한 번에 최대 ${MAX_BOOKING_SLOTS}개 시간까지 선택할 수 있습니다.`)
+      return
+    }
+    if (missing.length > room) {
+      toast.error(`최대 ${MAX_BOOKING_SLOTS}개까지만 선택할 수 있어 ${room}개만 추가했습니다.`)
+    }
+    setSelectedSlotIds([...selectedSlotIds, ...missing.slice(0, room)])
+  }
+
+  function clearSelection() {
+    setSelectedSlotIds([])
   }
 
   if (offer.status !== 'open' || offer.expired) {
@@ -167,6 +225,11 @@ export function PublicBookingForm({
         </div>
 
         <p className="mt-3 text-[12px] leading-relaxed text-zinc-600">
+          입력하신 연락처로 예약 날짜·시간·이름이 담긴 카카오톡 안내가 발송됩니다.
+          <br />
+          카카오톡을 받지 못하신 경우 센터로 문의해 주세요.
+        </p>
+        <p className="mt-2 text-[12px] leading-relaxed text-zinc-600">
           다른 분이 먼저 예약을 마치신 경우에는
           <br />
           부득이하게 예약이 취소될 수 있는 점 양해 부탁드립니다.
@@ -196,6 +259,8 @@ export function PublicBookingForm({
       })
       if (result.error || !result.booked) {
         toast.error(result.error ?? '예약에 실패했습니다.')
+        // 방금 다른 분이 마감했을 수 있으니 남은 자리를 다시 불러온다
+        router.refresh()
         return
       }
       const bookedSlots =
@@ -225,6 +290,9 @@ export function PublicBookingForm({
       <p className="mt-1 text-sm text-zinc-600">
         ONE STEP TRAINING CENTER · 날짜를 고른 뒤 시간을 선택해 주세요.
       </p>
+      <p className="mt-1 text-[12px] leading-relaxed text-zinc-500">
+        다른 날짜의 시간도 함께 골라 한 번에 예약할 수 있어요. (최대 {MAX_BOOKING_SLOTS}건)
+      </p>
       {offer.note ? (
         <p className="mt-3 rounded-md bg-zinc-100 px-3 py-2 text-sm text-zinc-700">
           {offer.note}
@@ -241,22 +309,34 @@ export function PublicBookingForm({
               0,
             )
             const selectedCount = selectedCountByDate.get(date) ?? 0
+            const dateFull = slots.every((slot) => slot.remaining <= 0)
             return (
               <button
                 key={date}
                 type="button"
+                disabled={dateFull}
                 onClick={() => setActiveDate(date)}
                 className={cn(
                   'min-w-[5.5rem] rounded-lg border px-3 py-2.5 text-center transition-colors',
                   active
                     ? 'border-zinc-900 bg-zinc-900 text-white'
                     : 'border-zinc-200 bg-white hover:border-zinc-400',
+                  dateFull && 'cursor-not-allowed bg-zinc-100 opacity-70 hover:border-zinc-200',
                 )}
               >
                 <span className="block text-sm font-semibold">
                   {formatShortDate(date)}
                 </span>
-                {appliedCount > 0 ? (
+                {dateFull ? (
+                  <span
+                    className={cn(
+                      'mt-0.5 block text-[11px] font-semibold',
+                      active ? 'text-red-200' : 'text-red-600',
+                    )}
+                  >
+                    마감
+                  </span>
+                ) : appliedCount > 0 ? (
                   <span
                     className={cn(
                       'mt-0.5 block text-[11px] font-semibold',
@@ -283,14 +363,25 @@ export function PublicBookingForm({
       </div>
 
       <div className="mt-5">
-        <p className="mb-2 text-sm font-semibold">
-          시간
-          {(activeDate || slotsByDate[0]?.[0]) ? (
-            <span className="ml-1 font-normal text-zinc-500">
-              · {formatKoreanDate(activeDate || slotsByDate[0][0])}
-            </span>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-sm font-semibold">
+            시간
+            {(activeDate || slotsByDate[0]?.[0]) ? (
+              <span className="ml-1 font-normal text-zinc-500">
+                · {formatKoreanDate(activeDate || slotsByDate[0][0])}
+              </span>
+            ) : null}
+          </p>
+          {activeBookableIds.length > 1 ? (
+            <button
+              type="button"
+              onClick={toggleActiveDateAll}
+              className="shrink-0 rounded-md border border-zinc-300 px-2 py-1 text-[11px] font-semibold text-zinc-700 transition-colors hover:border-zinc-900 hover:text-zinc-900"
+            >
+              {allActiveSelected ? '이 날짜 선택 해제' : '이 날짜 모두 선택'}
+            </button>
           ) : null}
-        </p>
+        </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {activeSlots.map((slot) => {
             const selected = selectedSlotIdSet.has(slot.id)
@@ -334,10 +425,21 @@ export function PublicBookingForm({
 
       {selectedSlots.length > 0 ? (
         <div className="mt-4 rounded-md bg-zinc-50 px-3 py-2">
-          <p className="text-sm text-zinc-700">
-            선택:{' '}
-            <span className="font-semibold">{selectedSlots.length}건</span>
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm text-zinc-700">
+              선택:{' '}
+              <span className="font-semibold">
+                {selectedDateCount}일 · {selectedSlots.length}건
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="shrink-0 text-[11px] font-semibold text-zinc-500 underline-offset-2 hover:text-zinc-900 hover:underline"
+            >
+              모두 해제
+            </button>
+          </div>
           <ul className="mt-1.5 flex flex-wrap gap-1.5">
             {selectedSlots.map((slot) => (
               <li key={slot.id}>
@@ -416,7 +518,7 @@ export function PublicBookingForm({
         ) : selectedSlots.length === 1 ? (
           '이 시간으로 예약하기'
         ) : (
-          `선택한 ${selectedSlots.length}건 예약하기`
+          `${selectedDateCount}일 ${selectedSlots.length}건 예약하기`
         )}
       </Button>
     </form>
