@@ -12,6 +12,10 @@ import {
 } from '@/lib/calendar-recurrence/google-sync-mapper'
 import { addExdateToRecurrence } from '@/lib/calendar-recurrence/expand-lessons'
 import {
+  filterOccurrenceRowsForGoogleCancel,
+  isRowOwnedByOtherGoogleEvent,
+} from '@/lib/google-calendar/cancel-guard'
+import {
   isGoogleEventCancelled,
   normalizeGoogleEventTitle,
   parseGoogleEventDateTime,
@@ -939,7 +943,7 @@ async function loadLessonRowsForGoogleCancel(
   const { data, error } = await supabase
     .from('lessons')
     .select(
-      'id, session_deducted, attendance_status, event_status, sync_origin, event_type, lesson_sessions(checked_in_at)',
+      'id, session_deducted, attendance_status, event_status, sync_origin, event_type, google_event_id, google_calendar_id, lesson_sessions(checked_in_at)',
     )
     .in('id', unique)
   if (error) throw new Error(error.message)
@@ -1001,20 +1005,27 @@ async function deleteLessonRowsFromGoogle(
     event_status?: string | null
     sync_origin?: string | null
     event_type?: string | null
+    google_event_id?: string | null
+    google_calendar_id?: string | null
     lesson_sessions?: Array<{ checked_in_at?: string | null }> | null
   }>,
   event: GoogleCalendarEvent,
   options: { googleAccountId: string; googleCalendarId: string },
 ): Promise<number> {
   let removed = 0
-  const protectedRows = rows.filter(
+  // 다른 Google 이벤트(예: 강사 변경으로 다른 캘린더에 따로 등록된 레슨)에 연결된 행은
+  // 이 이벤트의 취소로 지우지 않는다.
+  const ownedRows = rows.filter(
+    (row) => !isRowOwnedByOtherGoogleEvent(row, event.id),
+  )
+  const protectedRows = ownedRows.filter(
     (row) => row.event_type === 'recurring_master' || lessonHasProtectedAttendance(row),
   )
   if (protectedRows.length) {
     removed += await cancelLessonRowsFromGoogle(supabase, protectedRows, event, options)
   }
 
-  for (const row of rows) {
+  for (const row of ownedRows) {
     if (row.event_type === 'recurring_master') continue
     if (lessonHasProtectedAttendance(row)) continue
     const { error } = await supabase.from('lessons').delete().eq('id', row.id)
@@ -1120,13 +1131,28 @@ async function excludeCancelledGoogleOccurrence(
   const { data: occurrenceRows } = await supabase
     .from('lessons')
     .select(
-      'id, session_deducted, attendance_status, event_status, sync_origin, lesson_sessions(checked_in_at)',
+      'id, session_deducted, attendance_status, event_status, sync_origin, google_event_id, google_calendar_id, lesson_sessions(checked_in_at)',
     )
     .eq('recurring_master_id', master.id)
     .eq('lesson_date', occurrenceDate)
 
-  const cancelledOccurrences = occurrenceRows?.length
-    ? await cancelLessonRowsFromGoogle(supabase, occurrenceRows, event, {
+  // 강사 변경 등으로 자기 Google 이벤트를 따로 가진 exception 행은 이 회차 취소로 건드리지 않는다.
+  const cancellableOccurrences = filterOccurrenceRowsForGoogleCancel(
+    occurrenceRows as Array<{
+      id: string
+      google_event_id?: string | null
+      google_calendar_id?: string | null
+      session_deducted?: boolean | null
+      attendance_status?: string | null
+      event_status?: string | null
+      sync_origin?: string | null
+      lesson_sessions?: Array<{ checked_in_at?: string | null }> | null
+    }> | null,
+    event.id,
+  )
+
+  const cancelledOccurrences = cancellableOccurrences.length
+    ? await cancelLessonRowsFromGoogle(supabase, cancellableOccurrences, event, {
         googleAccountId: '',
         googleCalendarId: calendarId,
       })
@@ -1165,8 +1191,11 @@ async function findLessonForGoogleCancellation(
       .eq('google_recurring_event_id', event.recurringEventId)
       .eq('original_start_time', originalStart)
       .limit(5)
-    const match = (data ?? []).find((row) =>
-      lessonCalendarMatches(row.google_calendar_id, calendarId),
+    // 자기 Google 이벤트가 따로 있는 행(다른 캘린더에 따로 등록된 레슨)은 이 취소의 대상이 아니다.
+    const match = (data ?? []).find(
+      (row) =>
+        lessonCalendarMatches(row.google_calendar_id, calendarId) &&
+        !isRowOwnedByOtherGoogleEvent(row, event.id),
     )
     if (match) return mapExistingLesson(match)
   }

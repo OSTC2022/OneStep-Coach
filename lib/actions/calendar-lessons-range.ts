@@ -13,6 +13,7 @@ import { enrichLessonRecurrenceFields } from '@/lib/lesson-recurrence-legacy'
 import { resolveLessonTitle, isLessonCalendarVisible, isLessonStatusPageVisible } from '@/lib/calendar-utils'
 import { isLessonIdentifiable } from '@/lib/calendar-recurrence/expand-lessons'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
+import { canPurgeCancelledException } from '@/lib/google-calendar/cancel-guard'
 import { logLessonViewFetch } from '@/lib/lesson-data-sync'
 
 function isMissingRecurrenceV2Column(error: { message?: string; code?: string } | null) {
@@ -72,15 +73,17 @@ async function purgeCancelledRecurrenceExceptions() {
   const supabase = createServiceRoleClient()
   const { data, error } = await supabase
     .from('lessons')
-    .select('id, google_recurring_event_id')
+    .select('id, google_recurring_event_id, google_event_id, event_type, session_deducted')
     .eq('event_type', 'exception')
     .or('event_status.eq.cancelled,attendance_status.eq.cancelled')
 
   if (error || !data?.length) return
 
+  // Google 이벤트와 엮인 행(다른 캘린더에 따로 등록된 강사 변경 레슨 포함)은 절대 지우지 않는다.
   const deleteIds = data
-    .filter((row) => !row.google_recurring_event_id)
+    .filter((row) => canPurgeCancelledException(row))
     .map((row) => row.id)
+  if (!deleteIds.length) return
   const chunkSize = 100
   for (let i = 0; i < deleteIds.length; i += chunkSize) {
     const chunk = deleteIds.slice(i, i + chunkSize)
