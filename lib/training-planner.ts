@@ -1848,7 +1848,10 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
       const phaseNames = Array.from(new Set(block.map((w) => w.phaseName)))
       const keySessions = block
         .filter((w) => !w.isDeload)
-        .map((w) => `${w.index}주 ${w.keySession}`)
+        .map((w) => {
+          const longDay = w.days.find((d) => d.kind === 'long') ?? w.days.find((d) => d.isRace)
+          return `${w.index}주 ${w.keySession}${longDay ? ` / ${longDay.weekday} ${longDay.title}` : ''}`
+        })
         .slice(0, 4)
       const focus =
         block.find((w) => w.isRaceWeek)?.phaseName === '테이퍼링' && endWeek === totalWeeks
