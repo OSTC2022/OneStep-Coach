@@ -104,9 +104,10 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(PRESET_KEY)
-      if (!raw) return
-      const parsed = JSON.parse(raw) as unknown
-      if (Array.isArray(parsed)) setPresets(parsed as SavedPreset[])
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown
+        if (Array.isArray(parsed)) setPresets(parsed as SavedPreset[])
+      }
     } catch {
       // ignore storage errors
     }

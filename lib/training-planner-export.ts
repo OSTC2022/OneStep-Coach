@@ -70,6 +70,7 @@ function csvEscape(value: string | number | null | undefined): string {
 /** 일간 상세 CSV (Excel에서 바로 열림 — UTF-8 BOM 포함) */
 export function buildPlanCsv(plan: TrainingPlan): string {
   const header = [
+    '회원',
     '개월차',
     '주차',
     '날짜',
@@ -92,6 +93,7 @@ export function buildPlanCsv(plan: TrainingPlan): string {
     for (const day of week.days) {
       rows.push(
         [
+          plan.input.athleteName ?? '',
           monthIdx,
           week.index,
           day.date,
