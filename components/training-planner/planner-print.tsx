@@ -1,4 +1,4 @@
-import { PLANNER_DURATIONS } from '@/lib/training-planner-patterns'
+import { MUSCLE_CONDITION_LABELS, PLANNER_DURATIONS } from '@/lib/training-planner-patterns'
 import { formatDurationLabel, formatKm, type TrainingPlan } from '@/lib/training-planner'
 
 /** 인쇄(PDF 저장) 전용 블록 — 화면에서는 숨기고 print 에서만 보인다 */
@@ -23,7 +23,7 @@ export function PlannerPrintBlock({ plan }: { plan: TrainingPlan }) {
         </p>
         <p className="text-[11px]">
           포인트 요일: {plan.input.pointDays.join('·')} · 주당 {plan.input.daysPerWeek}일 · 근력 {plan.input.strengthLevel}/5 ·{' '}
-          {plan.input.muscleCondition}
+          {MUSCLE_CONDITION_LABELS[plan.input.muscleCondition].split(' — ')[0]}
         </p>
         <p className="mt-0.5 text-[10px]">
           단계: {plan.phases.map((p) => `${p.name} ${p.startWeek}~${p.endWeek}주`).join(' → ')}
