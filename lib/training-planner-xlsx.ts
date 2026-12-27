@@ -1,8 +1,8 @@
 /**
- * 맞춤 훈련 스케줄 — 스타일 엑셀(.xlsx) 내보내기.
+ * 맞춤 훈련 스케줄 — 스타일 엑셀(.xlsx) 내보내기 (v2 · 초간결 4시트).
  *
  *  · exceljs 를 동적 import 해서 필요할 때만 내려받는다(초기 번들 부담 최소화).
- *  · 시트 3개: 「요약」 · 「주간 스케줄 표」 · 「일간 상세」.
+ *  · 시트 4개: 「요약」(A4 1페이지) · 「주간 스케줄 표」(3~4줄 초간결) · 「일간 상세」 · 「코칭 가이드」.
  *  · 브라우저에서만 동작하며 서버·DB 접근은 전혀 없다(순수 계산).
  */
 
@@ -11,9 +11,7 @@ import {
   buildPaceTable,
   formatDurationLabel,
   formatKm,
-  formatRaceTime,
   normalizePointDays,
-  weekdayFromKey,
   type PlannerDay,
   type PlannerDayKind,
   type PlannerPhaseId,
@@ -348,40 +346,69 @@ function localDateKey(d: Date): string {
   return `${y}-${m}-${day}`
 }
 
-function clipNote(text: string, maxLen: number): string {
-  const clean = String(text).replace(/\s+/g, ' ').trim()
-  if (clean.length <= maxLen) return clean
-  const slice = clean.slice(0, maxLen)
-  const boundary = Math.max(
-    slice.lastIndexOf('. '),
-    slice.lastIndexOf(' · '),
-    slice.lastIndexOf(' '),
-  )
-  if (boundary >= Math.floor(maxLen * 0.5)) {
-    return `${slice.slice(0, boundary).trim()}…`
-  }
-  return `${slice.trim()}…`
-}
-
-/** 주간 표 셀용 — 보강 문구를 짧게 줄인다. */
-function shortStrength(text: string): string {
-  const s = String(text)
-    .replace(/^근력:\s*/, '')
-    .replace(/\s*·\s*세트 휴식.*$/, '')
-    .trim()
-  return clipNote(s, 40)
-}
-
 function monthIndexForWeek(plan: TrainingPlan, weekIndex: number): number {
   const m = plan.months.find((mo) => weekIndex >= mo.startWeek && weekIndex <= mo.endWeek)
   return m?.index ?? 1
 }
 
 /* ------------------------------------------------------------------ */
-/*  시트 1 — 요약                                                        */
+/*  시트 1 — 요약 (A4 세로 1페이지)                                      */
 /* ------------------------------------------------------------------ */
 
-const SUMMARY_COLS = [12, 13, 13, 13, 13, 13, 13, 30]
+type RunSpec = { text: string; size?: number; bold?: boolean; italic?: boolean; color?: string }
+
+/** 월간 표 핵심 훈련 — 한 세션 제목을 짧은 라벨로 줄인다 */
+function shortSessionLabel(title: string, plan: TrainingPlan): string {
+  const t = String(title).trim()
+  if (/레이스 데이/.test(t)) return `★ ${plan.goal.label}`
+  const stride = /스트라이드\s*([\d.]+\s*m\s*×\s*\d+)/.exec(t)
+  if (stride) return `스트라이드 ${stride[1].replace(/\s+/g, '')}`
+  if (/^빌드업 조깅/.test(t)) {
+    const m = /([\d.]+km)/.exec(t)
+    return `빌드업${m ? ` ${m[1]}` : ''}`
+  }
+  const tempoSet = /^(\d+분\s*×\s*\d+세트)/.exec(t)
+  if (tempoSet) {
+    const pace = /·\s*([TM])\s*페이스/.exec(t)
+    return `${tempoSet[1]}${pace ? ` ${pace[1]}` : ''}`
+  }
+  const sustained = /^(\d+분 지속주)/.exec(t)
+  if (sustained) {
+    const pace = /·\s*([TM])\s*페이스/.exec(t)
+    return `${sustained[1]}${pace ? ` ${pace[1]}` : ''}`
+  }
+  if (/내려와/.test(t)) {
+    const m = /^([\d.]+m)\s*×\s*([\d~]+)/.exec(t)
+    if (m) return `언덕 ${m[1]}×${m[2]}`
+  }
+  if (/^자극 훈련/.test(t)) {
+    const m = /(\d+m\s*×\s*[\d~]+)/.exec(t)
+    return m ? `자극 ${m[1].replace(/\s+/g, '')}` : '자극 훈련'
+  }
+  const lsd = /^(?:테이퍼\s+)?(LSD|거리주)\s*([\d.]+km)/.exec(t)
+  if (lsd) return `${lsd[1]} ${lsd[2]}`
+  return stripParens(t).split(' · ')[0].trim()
+}
+
+/** 월간 표 핵심 훈련 — 그 달 마지막 주의 포인트 훈련 + 거리주를 2줄로 */
+function monthKeyLines(keySessions: string[], plan: TrainingPlan): string[] {
+  if (!keySessions.length) return ['—']
+  const last = keySessions[keySessions.length - 1]
+  const out: string[] = []
+  last.split(' / ').forEach((part, idx) => {
+    let p = part.trim()
+    if (idx === 0) p = p.replace(/^\d+주\s+/, '')
+    const m = /^(\S+)\s*(?:·\s*)?(.+)$/.exec(p)
+    if (!m) {
+      out.push(p)
+      return
+    }
+    out.push(`${m[1]} ${shortSessionLabel(m[2], plan)}`)
+  })
+  return out
+}
+
+const SUMMARY_COLS = [13, 12, 12, 12, 12, 12, 12, 19]
 
 function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string): void {
   const ws = wb.addWorksheet('요약', {
@@ -396,12 +423,13 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
   const v = plan.vdot
   const dur = PLANNER_DURATIONS[input.duration]
   const gapMode = v.currentVdot != null && Math.abs(v.endVdot - v.startVdot) > 0.05
-  const pointDays = normalizePointDays(input.pointDays)
   const raceDate = plan.weeks[plan.weeks.length - 1].endDate
-  const raceWeekday = weekdayFromKey(raceDate)
   const avgKm = Math.round((plan.weeks.reduce((a, wk) => a + wk.totalKm, 0) / plan.weeksCount) * 10) / 10
   const peakKm = Math.max(...plan.weeks.map((wk) => wk.totalKm))
   const athlete = input.athleteName?.trim() || '회원 미입력'
+  const hasCurrent =
+    input.currentDistance != null && input.currentSeconds != null && Number(input.currentSeconds) > 0
+  const verifyCount = plan.warnings.length + w.warnings.length
 
   let r = 1
   const spacer = (h = 6) => {
@@ -423,11 +451,14 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
         },
       ],
       colW,
-      { height: 23 },
+      { height: 22 },
     )
     r += 1
   }
-  const note = (text: string, opts: { size?: number; color?: string; bold?: boolean; fill?: string; italic?: boolean } = {}) => {
+  const note = (
+    text: string,
+    opts: { size?: number; color?: string; bold?: boolean; fill?: string; italic?: boolean } = {},
+  ) => {
     putRow(
       ws,
       r,
@@ -436,13 +467,18 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
           c: 1,
           span: 8,
           v: text,
-          font: { size: opts.size ?? 8.5, color: opts.color ?? COLORS.muted, bold: opts.bold ?? false, italic: opts.italic ?? false },
+          font: {
+            size: opts.size ?? 8.5,
+            color: opts.color ?? COLORS.muted,
+            bold: opts.bold ?? false,
+            italic: opts.italic ?? false,
+          },
           fill: opts.fill,
           indent: 1,
         },
       ],
       colW,
-      { minHeight: 16 },
+      { minHeight: 15 },
     )
     r += 1
   }
@@ -462,7 +498,7 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
       },
     ],
     colW,
-    { height: 34 },
+    { height: 32 },
   )
   r += 1
   putRow(
@@ -472,164 +508,78 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
       {
         c: 1,
         span: 8,
-        v: `ONE STEP TRAINING CENTER   ·   ${athlete}   ·   ${plan.goal.label} ${plan.goal.timeLabel}   ·   ${dur.label} (${plan.weeksCount}주)`,
-        font: { size: 10, bold: true, color: COLORS.white },
+        v: `ONE STEP TRAINING CENTER   ·   ${athlete}   ·   ${plan.goal.label} ${plan.goal.timeLabel}   ·   ${dur.label} (${plan.weeksCount}주)   ·   ${plan.weeks[0].startDate} ~ ${raceDate}`,
+        font: { size: 9.5, bold: true, color: COLORS.white },
         fill: COLORS.secondary,
         indent: 1,
       },
     ],
     colW,
-    { height: 22 },
+    { height: 20 },
   )
   r += 1
   spacer(6)
 
-  /* 2) 회원 정보 · 목표 */
-  section('■ 회원 정보 · 목표')
-  const infoStart = r
-  const labelDef = (c: number, text: string): PutDef => ({
-    c,
-    v: text,
-    font: { size: 9.5, bold: true, color: COLORS.skyInk },
-    fill: COLORS.sky50,
-    border: true,
-    indent: 1,
-  })
-  const valueDef = (c: number, span: number, text: string): PutDef => ({
-    c,
-    span,
-    v: text,
-    font: { size: 9.5, bold: true, color: COLORS.ink },
-    border: true,
-    indent: 1,
-  })
-  const infoRow = (
-    l1: string,
-    v1: string,
-    l2: string,
-    v2: string,
-    l3: string,
-    v3: string,
-  ) => {
-    putRow(
-      ws,
-      r,
-      [
-        labelDef(1, l1),
-        valueDef(2, 2, v1),
-        labelDef(4, l2),
-        valueDef(5, 2, v2),
-        labelDef(7, l3),
-        valueDef(8, 1, v3),
-      ],
-      colW,
-      { minHeight: 21 },
-    )
-    r += 1
+  /* 2) 핵심 숫자 카드 4개 — 목표 기록 · 기간 · 체중 · 지수 갭 */
+  section('■ 핵심 요약')
+
+  let weightValue: string
+  let weightSub: string
+  if (w.status === 'loss') {
+    weightValue = `${w.currentKg} → ${w.targetKg}kg`
+    weightSub = `권장 감량 −${w.recommendedLossKg}kg · 주 ${w.weeklyRateKg}kg`
+  } else if (w.status === 'underweight') {
+    weightValue = `${w.currentKg}kg`
+    weightSub = '저체중 · 감량 없이 체중 유지'
+  } else if (w.status === 'hold') {
+    weightValue = `${w.currentKg}kg`
+    weightSub = '감량 보류 · 체중 유지'
+  } else {
+    weightValue = `${w.currentKg}kg 유지`
+    weightSub = `적정 범위 ${w.band.lowKg}~${w.band.highKg}kg`
   }
 
-  const genderAge = `${input.gender === 'male' ? '남' : '여'}${input.age && input.age > 0 ? ` · ${input.age}세` : ''}`
-  const body = `${input.heightCm}cm · ${input.weightKg}kg (BMI ${w.bmi.toFixed(1)} · ${w.bmiLabel})`
-  const vdotText = gapMode
-    ? `시작 ${v.startVdot.toFixed(1)} → 최종 ${v.endVdot.toFixed(1)} (목표 ${v.goalVdot.toFixed(1)})`
-    : v.currentVdot != null
-      ? `현재 ${v.currentVdot.toFixed(1)} 유지 (목표 ${v.goalVdot.toFixed(1)} · ${v.goalLevel})`
-      : `목표 기록 기준 ${v.goalVdot.toFixed(1)} (${v.goalLevel})`
-
-  const hasCurrent =
-    input.currentDistance != null && input.currentSeconds != null && Number(input.currentSeconds) > 0
-  const curRecordText = hasCurrent
-    ? `${PLANNER_GOAL_DISTANCES[input.currentDistance as keyof typeof PLANNER_GOAL_DISTANCES].label} ${formatRaceTime(Number(input.currentSeconds))} (지수 ${v.currentVdot?.toFixed(1) ?? '-'})`
-    : '미입력 — 목표 기록 기준 처방'
-  let gapText: string
-  if (!hasCurrent) gapText = `목표 지수 ${v.goalVdot.toFixed(1)} 기준 전 구간 처방`
-  else if (v.gap != null && v.gap > 0)
-    gapText =
+  let vdotValue: string
+  let vdotSub: string
+  if (!hasCurrent) {
+    vdotValue = v.goalVdot.toFixed(1)
+    vdotSub = '목표 기록 기준 지수'
+  } else if (gapMode) {
+    vdotValue = `+${(v.gap ?? Math.max(0, v.goalVdot - v.startVdot)).toFixed(1)}`
+    vdotSub =
       v.shortfall > 0
-        ? `+${v.gap.toFixed(1)} · 기간 내 상한 +${v.achievableGain.toFixed(1)} (도달 어려움)`
-        : `+${v.gap.toFixed(1)} · ${plan.weeksCount}주 내 도달 가능 (상한 +${v.achievableGain.toFixed(1)})`
-  else gapText = '이미 목표 수준 이상 — 유지·강화'
-
-  infoRow('회원명', athlete, '성별 · 나이', genderAge, '키 · 체중', body)
-  infoRow(
-    '목표 종목',
-    plan.goal.label,
-    '목표 기록',
-    `${plan.goal.timeLabel} · 평균 ${plan.goal.paceLabel}`,
-    '랩 지수 (VDOT)',
-    vdotText,
-  )
-  infoRow(
-    '현재 기록',
-    curRecordText,
-    '기록 갭',
-    gapText,
-    '훈련 기간',
-    `${dur.label} · ${plan.weeksCount}주 · 주 ${input.daysPerWeek}일 (포인트 ${pointDays.join('·')})`,
-  )
-  infoRow(
-    '시작일',
-    `${plan.weeks[0].startDate} (월)`,
-    '레이스 데이',
-    `${raceDate} (${raceWeekday}) · ${plan.goal.label}`,
-    '주간 거리',
-    `평균 ${avgKm}km · 피크 ${peakKm}km`,
-  )
-  outlineRange(ws, infoStart, 1, r - 1, 8)
-
-  /* 주의 배너 (계획 경고) */
-  if (plan.warnings.length > 0) {
-    r += 0
-    for (const item of plan.warnings) {
-      const style =
-        item.level === 'danger'
-          ? { fill: COLORS.roseBg, color: COLORS.roseInk, tag: '[주의]' }
-          : item.level === 'warn'
-            ? { fill: COLORS.amberBg, color: COLORS.amberInk, tag: '[확인]' }
-            : { fill: COLORS.sky100, color: COLORS.skyInk, tag: '[안내]' }
-      putRow(
-        ws,
-        r,
-        [
-          {
-            c: 1,
-            span: 8,
-            v: `${style.tag}  ${item.text}`,
-            font: { size: 9, bold: true, color: style.color },
-            fill: style.fill,
-            border: true,
-            borderColor: style.color,
-            indent: 1,
-          },
-        ],
-        colW,
-        { minHeight: 22 },
-      )
-      r += 1
-    }
+        ? `상한 +${v.achievableGain.toFixed(1)} · 초과 ${v.shortfall.toFixed(1)}`
+        : `시작 ${v.startVdot.toFixed(1)} → 목표 ${v.endVdot.toFixed(1)}`
+  } else {
+    vdotValue = '유지'
+    vdotSub = `현재 ${(v.currentVdot ?? v.goalVdot).toFixed(1)} · 목표 ${v.goalVdot.toFixed(1)}`
   }
-  spacer(6)
 
-  /* 3) 추천 감량 · 컨디션 분석 */
-  section('■ 추천 감량 · 컨디션 분석')
-  const cards = [
-    { label: 'BMI', value: `${w.bmi.toFixed(1)}`, sub: w.bmiLabel },
+  const cards: Array<{ label: string; value: string; sub: string; tone?: 'blue' | 'green' | 'amber' | 'rose' }> = [
     {
-      label: '러너 적정 체중',
-      value: `${w.band.lowKg}~${w.band.highKg}kg`,
-      sub: `BMI ${w.band.lowBmi}~${w.band.highBmi}`,
+      label: '목표 기록',
+      value: plan.goal.timeLabel,
+      sub: `${plan.goal.label} · 평균 ${plan.goal.paceLabel}`,
     },
     {
-      label: '권장 감량',
-      value: w.recommendedLossKg > 0 ? `−${w.recommendedLossKg}kg` : '0kg',
-      sub: `목표 체중 ${w.targetKg}kg`,
+      label: '훈련 기간',
+      value: `${dur.label} · ${plan.weeksCount}주`,
+      sub: `주 ${input.daysPerWeek}일 · 주간 ${avgKm}~${peakKm}km`,
     },
     {
-      label: '주당 감량 · 상한',
-      value: w.recommendedLossKg > 0 ? `${w.weeklyRateKg}kg/주` : '0kg/주',
-      sub: `안전 상한 ${w.maxSafeWeeklyRateKg}kg/주`,
+      label: '현재 → 목표 체중',
+      value: weightValue,
+      sub: weightSub,
+      tone: w.status === 'loss' ? 'green' : w.status === 'underweight' || w.status === 'hold' ? 'amber' : 'blue',
+    },
+    {
+      label: '지수 갭 (VDOT)',
+      value: vdotValue,
+      sub: vdotSub,
+      tone: hasCurrent && gapMode ? 'amber' : 'blue',
     },
   ]
+
   putRow(
     ws,
     r,
@@ -644,7 +594,7 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
       borderColor: COLORS.sky300,
     })),
     colW,
-    { height: 19 },
+    { height: 18 },
   )
   r += 1
   putRow(
@@ -655,140 +605,21 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
       span: 2,
       v: rt([
         { text: cd.value, size: 14, bold: true, color: COLORS.ink },
-        { text: `  ${cd.sub}`, size: 8.5, color: COLORS.muted },
+        { text: `\n${cd.sub}`, size: 8.5, color: COLORS.muted },
       ]),
       fill: COLORS.white,
       h: 'center' as const,
+      vAlign: 'middle' as const,
       border: true,
       borderColor: COLORS.sky300,
     })),
     colW,
-    { minHeight: 28 },
+    { minHeight: 40 },
   )
   r += 1
-  const statusStyle =
-    w.status === 'loss'
-      ? { fill: COLORS.greenBg, color: COLORS.greenInk }
-      : w.status === 'underweight'
-        ? { fill: COLORS.roseBg, color: COLORS.roseInk }
-        : w.status === 'hold'
-          ? { fill: COLORS.amberBg, color: COLORS.amberInk }
-          : { fill: COLORS.sky100, color: COLORS.skyInk }
-  putRow(
-    ws,
-    r,
-    [
-      {
-        c: 1,
-        span: 8,
-        v: `상태   ${w.statusLabel}${w.paceGainNote ? `   ·   ${w.paceGainNote}` : ''}`,
-        font: { size: 9.5, bold: true, color: statusStyle.color },
-        fill: statusStyle.fill,
-        border: true,
-        borderColor: statusStyle.color,
-        indent: 1,
-      },
-    ],
-    colW,
-    { minHeight: 22 },
-  )
-  r += 1
-  if (w.safeRateNote) note(w.safeRateNote, { size: 8.5, color: COLORS.slate600 })
-  if (w.rationale.length > 0) {
-    putRow(
-      ws,
-      r,
-      [
-        {
-          c: 1,
-          span: 8,
-          v: w.rationale.map((t) => `· ${t}`).join('\n'),
-          font: { size: 9, color: COLORS.slate700 },
-          indent: 1,
-        },
-      ],
-      colW,
-    )
-    r += 1
-  }
-  note(
-    `컨디션   근력  ${STRENGTH_LEVEL_LABELS[input.strengthLevel]}   ·   근육  ${MUSCLE_CONDITION_LABELS[input.muscleCondition]}`,
-    { size: 8.5, color: COLORS.slate600 },
-  )
 
-  if (w.recommendedLossKg > 0 && w.monthlyMilestones.length > 0) {
-    const ms = w.monthlyMilestones.slice(0, 7)
-    const headDefs: PutDef[] = [
-      {
-        c: 1,
-        v: '월별 체중',
-        font: { size: 8.5, bold: true, color: COLORS.skyInk },
-        fill: COLORS.sky50,
-        h: 'center',
-        border: true,
-      },
-    ]
-    ms.forEach((m, i) => {
-      headDefs.push({
-        c: 2 + i,
-        v: `${m.month}개월차 (${m.endWeek}주)`,
-        font: { size: 8.5, bold: true, color: COLORS.primaryDark },
-        fill: COLORS.skyBg,
-        h: 'center',
-        border: true,
-      })
-    })
-    if (2 + ms.length <= 8) {
-      headDefs.push({
-        c: 2 + ms.length,
-        span: 8 - (2 + ms.length) + 1,
-        v: '권장 체중(kg) · 매월 말 기준',
-        font: { size: 8, color: COLORS.muted },
-        fill: COLORS.sky50,
-        border: true,
-      })
-    }
-    putRow(ws, r, headDefs, colW, { height: 22 })
-    r += 1
-    const valDefs: PutDef[] = [
-      {
-        c: 1,
-        v: '권장 체중',
-        font: { size: 8.5, bold: true, color: COLORS.skyInk },
-        fill: COLORS.sky50,
-        h: 'center',
-        border: true,
-      },
-      ...ms.map<PutDef>((m, i) => ({
-        c: 2 + i,
-        v: `${m.weightKg}kg`,
-        font: { size: 10.5, bold: true, color: COLORS.primaryDark },
-        fill: COLORS.white,
-        h: 'center',
-        border: true,
-      })),
-    ]
-    if (2 + ms.length <= 8) {
-      valDefs.push({
-        c: 2 + ms.length,
-        span: 8 - (2 + ms.length) + 1,
-        v: `시작 ${w.currentKg}kg → ${w.targetKg}kg`,
-        font: { size: 8.5, color: COLORS.muted },
-        fill: COLORS.white,
-        border: true,
-      })
-    }
-    putRow(ws, r, valDefs, colW, { height: 22 })
-    r += 1
-  } else {
-    note(
-      w.status === 'underweight'
-        ? '저체중 구간 — 감량 없이 체중 유지·회복을 우선합니다.'
-        : '감량 불필요 — 현재 체중을 유지하며 훈련에 집중합니다.',
-      { size: 9, color: COLORS.slate600 },
-    )
-  }
-  for (const t of w.warnings) {
+  if (verifyCount > 0) {
+    const danger = plan.warnings.some((x) => x.level === 'danger')
     putRow(
       ws,
       r,
@@ -796,54 +627,45 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
         {
           c: 1,
           span: 8,
-          v: `[확인]  ${t}`,
-          font: { size: 9, bold: true, color: COLORS.amberInk },
-          fill: COLORS.amberBg,
+          v: `⚠ 확인이 필요한 안내 ${verifyCount}건은 「코칭 가이드」 시트에 정리했습니다.`,
+          font: { size: 8.5, bold: true, color: danger ? COLORS.roseInk : COLORS.amberInk },
+          fill: danger ? COLORS.roseBg : COLORS.amberBg,
           border: true,
-          borderColor: COLORS.amberInk,
+          borderColor: danger ? COLORS.roseInk : COLORS.amberInk,
           indent: 1,
         },
       ],
       colW,
-      { minHeight: 21 },
+      { height: 19 },
     )
     r += 1
   }
   spacer(6)
 
-  /* 4) 트레이닝 랩 페이스 */
+  /* 3) 트레이닝 랩 페이스 (E · M · T · I · R) */
   section('■ 트레이닝 랩 페이스 (E · M · T · I · R)')
-  const goalTable = buildPaceTable(v.goalResult, plan.hr.zones)
-  const startTable = buildPaceTable(v.startResult, plan.hr.zones)
   note(
     gapMode
-      ? `주차별 트레이닝 랩 지수 ${v.startVdot.toFixed(1)} → ${v.endVdot.toFixed(1)} · 「시작 페이스」는 초기(현재 수준), 「목표 페이스」는 ${plan.goal.label} ${plan.goal.timeLabel}(지수 ${v.goalVdot.toFixed(1)}) 기준 · 400m / 1,000m / 2,000m 랩 타임 포함`
-      : `${plan.goal.label} ${plan.goal.timeLabel} 기준 · 지수 ${v.goalVdot.toFixed(1)} (${v.goalLevel}) · 400m / 1,000m / 2,000m 랩 타임 포함`,
-    { size: 8.5, color: COLORS.muted },
+      ? `주차별 지수 ${v.startVdot.toFixed(1)} → ${v.endVdot.toFixed(1)} · 목표(${plan.goal.timeLabel}) / 시작 페이스 순 · 400m·1km·2km 랩 타임 포함`
+      : `${plan.goal.label} ${plan.goal.timeLabel} 기준 · 지수 ${v.goalVdot.toFixed(1)} (${v.goalLevel}) · 400m·1km·2km 랩 타임 포함`,
+    { size: 8, color: COLORS.muted },
   )
 
+  const goalTable = buildPaceTable(v.goalResult, plan.hr.zones)
+  const startTable = buildPaceTable(v.startResult, plan.hr.zones)
   const paceHeader: PutDef[] = [
-    {
-      c: 1,
-      span: 2,
-      v: '구간 · 훈련 목적',
-      font: { size: 9, bold: true, color: COLORS.white },
-      fill: COLORS.primary,
-      h: 'center',
-      border: true,
-      borderColor: COLORS.primary,
-    },
+    { c: 1, v: '구간', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
   ]
   if (gapMode) {
     paceHeader.push(
-      { c: 3, v: '목표 페이스', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-      { c: 4, v: '시작 페이스', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+      { c: 2, v: '목표', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+      { c: 3, v: '시작', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
     )
   } else {
     paceHeader.push({
-      c: 3,
+      c: 2,
       span: 2,
-      v: '목표 페이스',
+      v: '페이스 (/km)',
       font: { size: 9, bold: true, color: COLORS.white },
       fill: COLORS.primary,
       h: 'center',
@@ -852,131 +674,73 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
     })
   }
   paceHeader.push(
-    { c: 5, v: '400m 랩', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-    { c: 6, v: '1,000m 랩', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-    { c: 7, v: '2,000m 랩', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-    { c: 8, v: '심박 목표', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+    { c: 4, v: '400m', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+    { c: 5, v: '1,000m', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+    { c: 6, v: '2,000m', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+    { c: 7, span: 2, v: '심박 목표', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
   )
   const paceStart = r
-  putRow(ws, r, paceHeader, colW, { height: 24 })
+  putRow(ws, r, paceHeader, colW, { height: 20 })
   r += 1
   goalTable.forEach((row, i) => {
+    const range = row.rangeLabel.replace(/\/km\s*$/, '')
     const defs: PutDef[] = [
       {
         c: 1,
-        span: 2,
-        v: rt([
-          { text: `${row.key} · ${row.name}`, size: 10, bold: true, color: COLORS.primary },
-          { text: `\n${row.purpose}`, size: 8.5, color: COLORS.muted },
-        ]),
+        v: `${row.key} · ${row.name}`,
+        font: { size: 10, bold: true, color: COLORS.primary },
         fill: COLORS.skySoft,
+        h: 'center',
         border: true,
       },
     ]
     if (gapMode) {
-      defs.push({ c: 3, v: row.rangeLabel, font: { size: 9.5, bold: true, color: COLORS.ink }, h: 'center', border: true })
-      defs.push({ c: 4, v: startTable[i].rangeLabel, font: { size: 9, color: COLORS.slate600 }, h: 'center', border: true })
+      defs.push({ c: 2, v: range, font: { size: 9, bold: true, color: COLORS.ink }, h: 'center', border: true })
+      defs.push({
+        c: 3,
+        v: startTable[i].rangeLabel.replace(/\/km\s*$/, ''),
+        font: { size: 8.5, color: COLORS.slate600 },
+        h: 'center',
+        border: true,
+      })
     } else {
-      defs.push({ c: 3, span: 2, v: row.rangeLabel, font: { size: 10, bold: true, color: COLORS.ink }, h: 'center', border: true })
+      defs.push({ c: 2, span: 2, v: range, font: { size: 10, bold: true, color: COLORS.ink }, h: 'center', border: true })
     }
     defs.push(
-      { c: 5, v: row.lap400.replace(/^400m\s*/, ''), font: { size: 9, color: COLORS.slate700 }, h: 'center', border: true },
-      { c: 6, v: row.lap1000.replace(/^1km\s*/, ''), font: { size: 9, color: COLORS.slate700 }, h: 'center', border: true },
-      { c: 7, v: row.lap2000.replace(/^2km\s*/, ''), font: { size: 9, color: COLORS.slate700 }, h: 'center', border: true },
-      { c: 8, v: row.hrLabel, font: { size: 8.5, bold: true, color: COLORS.rose700 }, h: 'center', border: true },
+      { c: 4, v: row.lap400.replace(/^400m\s*/, ''), font: { size: 9, color: COLORS.slate700 }, h: 'center', border: true },
+      { c: 5, v: row.lap1000.replace(/^1km\s*/, ''), font: { size: 9, color: COLORS.slate700 }, h: 'center', border: true },
+      { c: 6, v: row.lap2000.replace(/^2km\s*/, ''), font: { size: 9, color: COLORS.slate700 }, h: 'center', border: true },
+      { c: 7, span: 2, v: row.hrLabel, font: { size: 8.5, bold: true, color: COLORS.rose700 }, h: 'center', border: true },
     )
-    putRow(ws, r, defs, colW, { minHeight: 30 })
+    putRow(ws, r, defs, colW, { height: 20 })
     r += 1
   })
   outlineRange(ws, paceStart, 1, r - 1, 8)
   spacer(6)
 
-  /* 5) 심박 구간 · LT1/LT2 */
-  const hrSourceText =
-    plan.hr.hrMaxSource === 'input'
-      ? '직접 입력'
-      : plan.hr.hrMaxSource === 'age'
-        ? `나이 ${input.age}세 추정 (208 − 0.7×나이)`
-        : '기본값 175 (나이·최대심박수 미입력)'
-  section(`■ 심박 구간 (최대심박수 ${plan.hr.hrMax} bpm · ${hrSourceText})`)
-  const hrStart = r
-  const hrHeader: PutDef[] = [
-    { c: 1, span: 3, v: '구간', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-    { c: 4, v: '강도 (%HRmax)', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-    { c: 5, v: '심박수 (bpm)', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-    { c: 6, v: '매칭 페이스', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-    { c: 7, span: 2, v: '구간 컬러 밴드', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-  ]
-  putRow(ws, r, hrHeader, colW, { height: 22 })
-  r += 1
-  for (const z of plan.hr.zones) {
-    const bandColor = z.color.replace('#', '').toUpperCase()
-    putRow(
-      ws,
-      r,
-      [
-        { c: 1, span: 3, v: z.name, font: { size: 9.5, bold: true, color: COLORS.ink }, border: true, indent: 1 },
-        { c: 4, v: `${z.loPct}~${z.hiPct}%`, font: { size: 9, color: COLORS.slate700 }, h: 'center', border: true },
-        { c: 5, v: `${z.low}~${z.high} bpm`, font: { size: 9.5, bold: true, color: COLORS.ink }, h: 'center', border: true },
-        { c: 6, v: `${z.paceKey} · ${z.paceName}`, font: { size: 9, color: COLORS.slate700 }, h: 'center', border: true },
-        { c: 7, span: 2, v: '', fill: bandColor, border: true },
-      ],
-      colW,
-      { minHeight: 19 },
-    )
-    r += 1
-  }
-  outlineRange(ws, hrStart, 1, r - 1, 8)
-
+  /* 4) 월별 목표 · 거리 표 */
+  section('■ 월별 목표 · 거리')
+  const monthStart = r
   putRow(
     ws,
     r,
     [
-      { c: 1, span: 3, v: 'LT1 · 유산소 역치 (75~82%)', font: { size: 9.5, bold: true, color: COLORS.tealInk }, fill: COLORS.tealBg, border: true },
-      { c: 4, span: 2, v: `${plan.hr.lt.lt1.low}~${plan.hr.lt.lt1.high} bpm`, font: { size: 9.5, bold: true, color: COLORS.tealInk }, fill: COLORS.tealBg, h: 'center', border: true },
-      { c: 6, span: 3, v: '이 강도 아래(Z2)에서 긴 거리를 편하게 소화합니다.', font: { size: 8.5, color: COLORS.slate600 }, fill: COLORS.tealBg, border: true },
+      { c: 1, v: '월', font: { size: 8.5, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+      { c: 2, span: 2, v: '기간', font: { size: 8.5, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+      { c: 4, v: '단계', font: { size: 8.5, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+      { c: 5, v: '평균 주간', font: { size: 8.5, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+      { c: 6, v: '피크 주간', font: { size: 8.5, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+      { c: 7, v: '월말 체중', font: { size: 8.5, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
+      { c: 8, v: '핵심 훈련', font: { size: 8.5, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
     ],
     colW,
-    { minHeight: 21 },
-  )
-  r += 1
-  putRow(
-    ws,
-    r,
-    [
-      { c: 1, span: 3, v: 'LT2 · 젖산 역치 (88~92%)', font: { size: 9.5, bold: true, color: COLORS.amberInk }, fill: COLORS.amberBg, border: true },
-      { c: 4, span: 2, v: `${plan.hr.lt.lt2.low}~${plan.hr.lt.lt2.high} bpm`, font: { size: 9.5, bold: true, color: COLORS.amberInk }, fill: COLORS.amberBg, h: 'center', border: true },
-      { c: 6, span: 3, v: '템포·역치 훈련(T 페이스)의 목표 구간입니다.', font: { size: 8.5, color: COLORS.slate600 }, fill: COLORS.amberBg, border: true },
-    ],
-    colW,
-    { minHeight: 21 },
-  )
-  r += 1
-  note('※ 최대심박수 비율 기반 추정치로, 개인별 역치 측정 결과가 아닙니다.', { size: 8, color: COLORS.faint })
-  spacer(6)
-
-  /* 6) 월간 요약 */
-  section('■ 월간 요약')
-  const monthHeaderStart = r
-  putRow(
-    ws,
-    r,
-    [
-      { c: 1, v: '월', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-      { c: 2, span: 2, v: '기간', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-      { c: 4, v: '단계', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-      { c: 5, v: '평균 주간', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-      { c: 6, v: '피크 주간', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-      { c: 7, v: '월말 체중', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-      { c: 8, v: '핵심 포인트 훈련', font: { size: 9, bold: true, color: COLORS.white }, fill: COLORS.primary, h: 'center', border: true, borderColor: COLORS.primary },
-    ],
-    colW,
-    { height: 24 },
+    { height: 22 },
   )
   r += 1
   for (const m of plan.months) {
     const firstWeek = plan.weeks[m.startWeek - 1]
     const pastel = PHASE_PASTEL[firstWeek?.phase ?? 'base']
+    const keyLines = monthKeyLines(m.keySessions, plan)
     putRow(
       ws,
       r,
@@ -989,18 +753,35 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
           ]),
           fill: pastel.bg,
           h: 'center',
+          vAlign: 'middle',
           border: true,
         },
-        { c: 2, span: 2, v: `${m.startDate}\n~ ${m.endDate}`, font: { size: 8.5, color: COLORS.slate700 }, fill: pastel.bg, h: 'center', border: true },
-        { c: 4, v: m.phaseNames.join('\n→ '), font: { size: 8.5, bold: true, color: pastel.ink }, fill: pastel.bg, h: 'center', border: true },
+        {
+          c: 2,
+          span: 2,
+          v: `${compactDate(m.startDate)} ~ ${compactDate(m.endDate)}`,
+          font: { size: 8.5, color: COLORS.slate700 },
+          fill: pastel.bg,
+          h: 'center',
+          border: true,
+        },
+        {
+          c: 4,
+          v: m.phaseNames.map((p) => p.split(' · ')[0]).join(' → '),
+          font: { size: 8, bold: true, color: pastel.ink },
+          fill: pastel.bg,
+          h: 'center',
+          border: true,
+        },
         { c: 5, v: `${m.avgWeeklyKm}km`, font: { size: 9.5, bold: true, color: COLORS.ink }, fill: pastel.bg, h: 'center', border: true },
         { c: 6, v: `${m.peakWeeklyKm}km`, font: { size: 9.5, bold: true, color: COLORS.ink }, fill: pastel.bg, h: 'center', border: true },
         { c: 7, v: `${m.weightMilestoneKg}kg`, font: { size: 9.5, bold: true, color: COLORS.primaryDark }, fill: pastel.bg, h: 'center', border: true },
         {
           c: 8,
-          v: m.keySessions.length > 0 ? m.keySessions.map((k) => `· ${k}`).join('\n') : '—',
-          font: { size: 8.5, color: COLORS.slate700 },
+          v: keyLines.join('\n'),
+          font: { size: 8, color: COLORS.slate700 },
           fill: pastel.bg,
+          vAlign: 'middle',
           border: true,
         },
       ],
@@ -1008,140 +789,197 @@ function buildSummarySheet(wb: Workbook, plan: TrainingPlan, generatedAt: string
       { minHeight: 30 },
     )
     r += 1
-    putRow(
-      ws,
-      r,
-      [
-        {
-          c: 1,
-          span: 8,
-          v: rt([
-            { text: '코칭 포인트   ', size: 8.5, bold: true, color: pastel.ink },
-            { text: m.focus, size: 8.5, color: COLORS.slate600 },
-          ]),
-          fill: pastel.bg,
-          border: true,
-        },
-      ],
-      colW,
-      { minHeight: 23 },
-    )
-    r += 1
   }
-  outlineRange(ws, monthHeaderStart, 1, r - 1, 8)
-  spacer(6)
+  outlineRange(ws, monthStart, 1, r - 1, 8)
+  spacer(4)
 
-  /* 7) 꼬리말 */
+  /* 꼬리말 — 긴 설명은 코칭 가이드로 */
   note(
-    `※ 이 스케줄은 원스텝 엑셀 훈련 데이터(파일 ${plan.sourceTotals.files}개 · 고유 내용 ${plan.sourceTotals.uniqueContents}개)의 패턴과 트레이닝 랩 계산 로직을 바탕으로 자동 생성한 참고안입니다. 통증·질환이 있으면 전문가와 상담하세요.`,
-    { size: 8, color: COLORS.faint },
-  )
-  note(
-    `원스텝 트레이닝 센터 · ONE STEP TRAINING CENTER   |   생성일 ${generatedAt}   |   관리자 전용 도구 (DB 저장 없음)`,
+    `※ 세부 세트·보강·코칭 메모는 「일간 상세」, 감량 근거·심박 구간·코칭 원칙은 「코칭 가이드」 시트에 정리했습니다.   |   생성일 ${generatedAt}   |   원스텝 트레이닝 센터`,
     { size: 8, color: COLORS.faint },
   )
 
-  /* 인쇄 설정: A4 세로 1페이지 너비 맞춤 */
+  /* 인쇄 설정: A4 세로 1페이지 고정 */
   ws.pageSetup = {
     paperSize: 9,
     orientation: 'portrait',
     fitToPage: true,
     fitToWidth: 1,
-    fitToHeight: 0,
+    fitToHeight: 1,
     horizontalCentered: true,
     verticalCentered: false,
-    margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+    margins: { left: 0.4, right: 0.4, top: 0.45, bottom: 0.45, header: 0.2, footer: 0.2 },
   }
   ws.headerFooter = { oddFooter: '&L원스텝 트레이닝 센터&R요약 · &P / &N' }
 }
 
 /* ------------------------------------------------------------------ */
-/*  시트 2 — 주간 스케줄 표 (월~일 달력형)                                 */
+/*  주간 표 셀 파생 규칙 — 핵심만 3~4줄로                                 */
 /* ------------------------------------------------------------------ */
 
-const WEEK_COLS = [17, 14.5, 19.5, 19.5, 19.5, 19.5, 19.5, 19.5, 19.5]
+/** 괄호 설명 제거: "1km × 4 (r 200m 2분)" → "1km × 4" */
+function stripParens(text: string): string {
+  return String(text)
+    .replace(/\s*\([^)]*\)/g, '')
+    .trim()
+}
+
+/** 주간 표 둘째 줄 — 훈련명 + 핵심 거리 (짧고 굵게) */
+function compactDayHeadline(day: PlannerDay, goalLabel: string): string {
+  if (day.kind === 'race') return `★ ${goalLabel}`
+  if (day.kind === 'rest') return '휴식'
+  if (day.kind === 'recovery') return day.title
+  if (day.kind === 'easy') {
+    return day.title.replace(/\s*\+\s*스트라이드.*$/, '').trim()
+  }
+  if (day.kind === 'long') {
+    return stripParens(day.title).replace(/^테이퍼\s+/, '').trim()
+  }
+  if (day.kind === 'speed') {
+    const stride = /스트라이드\s*([\d.]+\s*m\s*×\s*\d+)/.exec(day.title)
+    if (stride) return `스트라이드 ${stride[1]}`
+    return stripParens(day.title)
+  }
+  if (day.kind === 'tempo') {
+    let t = day.title.replace(/\s*·\s*[TM]\s*페이스.*$/, '')
+    t = stripParens(t)
+    return t
+  }
+  if (day.kind === 'hills') {
+    return `언덕 ${stripParens(day.title)}`
+  }
+  if (day.kind === 'interval' || day.kind === 'threshold') {
+    let t = stripParens(day.title).replace(/^자극 훈련:\s*/, '자극 ')
+    if (t.includes(' + ')) t = t.split(' + ')[0].trim()
+    return t
+  }
+  return stripParens(day.title)
+}
+
+/** 페이스 텍스트에서 첫 구간만: "I 4'12"~4'23"/km · 1km ... ×4" → "I 4'12"~4'23"" */
+function shortPaceRange(paceText: string | null): string {
+  if (!paceText) return ''
+  return paceText
+    .split(' · ')[0]
+    .split(' → ')[0]
+    .trim()
+    .replace(/\/km\s*$/, '')
+    .trim()
+}
+
+/** 포인트 훈련의 회복(인터벌 r 거리 등) 한 조각 */
+function recoverySuffix(day: PlannerDay): string {
+  if (day.kind === 'hills') return ' · 내리막'
+  if (day.kind === 'interval' || day.kind === 'threshold' || day.kind === 'speed') {
+    const dist = /\(r\s*(\d+m)/.exec(day.title)
+    if (dist) return ` · r${dist[1]}`
+    const sec = /\(r\s*([\d~]+초)/.exec(day.title)
+    if (sec) {
+      const first = /(\d+)/.exec(sec[1])
+      return first ? ` · r${first[1]}초` : ''
+    }
+    if (day.kind === 'speed') {
+      const walk = /걷기\s*회복\s*(\d+초)/.exec(day.main.join(' '))
+      if (walk) return ` · 걷기 ${walk[1]}`
+    }
+  }
+  return ''
+}
+
+/** 주간 표 셋째 줄 — 핵심 수치 1줄 */
+function compactDayMetric(day: PlannerDay): string {
+  if (day.kind === 'rest' || day.kind === 'recovery') return '가벼운 회복'
+  if (day.kind === 'race') {
+    const base = shortPaceRange(day.paceText)
+    return base ? `목표 ${base}` : day.title
+  }
+  const base = shortPaceRange(day.paceText)
+  if (!base) {
+    if (day.durationMin) return formatDurationLabel(day.durationMin)
+    return day.kindLabel
+  }
+  return `${base}${recoverySuffix(day)}`
+}
+
+/** 주간 표 선택 4줄 — 짧은 태그 칩 (+ 보강 / + 스트라이드 / 후반 M) */
+function compactDayTags(day: PlannerDay): Array<{ text: string; color: string; bold?: boolean }> {
+  const tags: Array<{ text: string; color: string; bold?: boolean }> = []
+  if (day.strength) tags.push({ text: '+ 보강', color: COLORS.violetInk, bold: true })
+  if (day.kind !== 'speed' && day.kind !== 'race' && /스트라이드/.test(day.title)) {
+    tags.push({ text: '+ 스트라이드', color: COLORS.slate600 })
+  }
+  if (day.kind === 'long') {
+    if (/후반\s*\d+km\s*M/.test(day.title)) tags.push({ text: '+ 후반 M', color: COLORS.greenInk })
+    else if (/후반 빌드업/.test(day.title)) tags.push({ text: '+ 후반 빌드업', color: COLORS.greenInk })
+  }
+  return tags
+}
+
+/* ------------------------------------------------------------------ */
+/*  시트 2 — 주간 스케줄 표 (초간결 · 월~일 달력형)                        */
+/* ------------------------------------------------------------------ */
+
+const WEEK_COLS = [16, 13.5, 19.5, 19.5, 19.5, 19.5, 19.5, 19.5, 19.5]
 
 const LEGEND: Array<{ label: string; bg: string; fg: string; bold?: boolean }> = [
-  { label: '휴식 · 회복', bg: COLORS.slateBg, fg: COLORS.muted },
-  { label: '이지런 · 조깅', bg: COLORS.sky100, fg: COLORS.skyInk },
-  { label: '포인트\n(템포·역치·인터벌·스피드)', bg: COLORS.amberBg, fg: COLORS.amberInk },
-  { label: 'LSD · 장거리', bg: COLORS.greenBg, fg: COLORS.greenInk },
-  { label: '근력 · 보강\n(★ 보강 표시)', bg: COLORS.violetBg, fg: COLORS.violetInk },
-  { label: '디로딩 주차\n(주차 라벨)', bg: COLORS.tealBg, fg: COLORS.tealInk },
+  { label: '휴식', bg: COLORS.slateBg, fg: COLORS.muted },
+  { label: '이지런', bg: COLORS.sky100, fg: COLORS.skyInk },
+  { label: '포인트', bg: COLORS.amberBg, fg: COLORS.amberInk },
+  { label: 'LSD', bg: COLORS.greenBg, fg: COLORS.greenInk },
+  { label: '+ 보강 태그', bg: COLORS.violetBg, fg: COLORS.violetInk },
+  { label: '디로딩', bg: COLORS.tealBg, fg: COLORS.tealInk },
   { label: 'RACE DAY', bg: COLORS.primary, fg: COLORS.white, bold: true },
 ]
 
-type RunSpec = { text: string; size?: number; bold?: boolean; italic?: boolean; color?: string }
+type DayCell = { value: RichValue; fill: string; lines: number }
 
-function restSummary(day: PlannerDay): string {
-  const line = day.main.find((m) => m.includes('폼롤러')) ?? day.main[0] ?? ''
-  return line.replace(/^완전 휴식 또는 가벼운\s*/, '')
-}
-
-function buildDayCell(day: PlannerDay): { value: RichValue; fill: string } {
+/** 주간 표 요일 셀 — 날짜 / 훈련명+거리 / 핵심 수치 / (선택) 짧은 태그 3~4줄만 */
+function buildDayCell(day: PlannerDay, goalLabel: string): DayCell {
   const fill = dayKindFill(day.kind)
   const dateLabel = compactDate(day.date)
-  const parts: RunSpec[] = []
+  const isRace = day.kind === 'race'
+  const headline = compactDayHeadline(day, goalLabel)
+  const metric = compactDayMetric(day)
+  const tags = compactDayTags(day)
 
-  if (day.kind === 'race') {
-    parts.push({ text: '★ RACE DAY', size: 10, bold: true, color: COLORS.white })
-    parts.push({ text: `\n${dateLabel} (${day.weekday}) · ${day.kindLabel}`, size: 8, bold: true, color: 'BFDBFE' })
-    parts.push({ text: `\n${day.title}`, size: 10.5, bold: true, color: COLORS.white })
-    parts.push({
-      text: `\n${formatKm(day.distanceKm)}${day.durationMin ? ` · ${formatDurationLabel(day.durationMin)}` : ''}`,
-      size: 8.5,
-      bold: true,
-      color: 'BFDBFE',
-    })
-    if (day.paceText) parts.push({ text: `\n페이스 ${day.paceText}`, size: 8, color: 'DBEAFE' })
-    if (day.hrText) parts.push({ text: `\n심박 ${day.hrText}`, size: 8, color: 'DBEAFE' })
-    if (day.note) parts.push({ text: `\n※ ${clipNote(day.note, 68)}`, size: 7.5, color: 'BFDBFE' })
-    return { value: rt(parts), fill }
-  }
+  const dateColor = isRace ? 'BFDBFE' : COLORS.faint
+  const headColor = isRace ? COLORS.white : day.kind === 'rest' ? COLORS.slate600 : COLORS.ink
+  const metricColor = isRace ? 'DBEAFE' : day.kind === 'rest' || day.kind === 'recovery' ? COLORS.muted : COLORS.slate600
 
-  const kindInk = dayKindLegendInk(day.kind)
-  parts.push({
-    text: `${dateLabel} (${day.weekday}) · ${day.kindLabel}${day.isKey && day.kind !== 'rest' ? ' ★' : ''}`,
-    size: 8,
-    bold: day.isKey,
-    color: kindInk,
-  })
-  parts.push({
-    text: `\n${day.title}`,
-    size: 10,
-    bold: true,
-    color: day.kind === 'rest' ? COLORS.slate600 : COLORS.ink,
-  })
-  if (day.kind !== 'rest') {
-    parts.push({
-      text: `\n${formatKm(day.distanceKm)}${day.durationMin ? ` · ${formatDurationLabel(day.durationMin)}` : ''}`,
-      size: 8.5,
-      bold: true,
-      color: COLORS.slate700,
+  const headUnits = textUnits(headline)
+  const headSize = headUnits <= 13.5 ? 11.5 : headUnits <= 17 ? 10.5 : 10
+  const metricUnits = textUnits(metric)
+  const metricSize = metricUnits <= 19.5 ? 8.5 : 8
+
+  const parts: RunSpec[] = [
+    { text: dateLabel, size: 7.5, color: dateColor },
+    { text: `\n${headline}`, size: headSize, bold: true, color: headColor },
+    { text: `\n${metric}`, size: metricSize, color: metricColor },
+  ]
+  let lines = 3
+  if (tags.length > 0) {
+    tags.forEach((t, i) => {
+      parts.push({
+        text: `${i === 0 ? '\n' : '  '}${t.text}`,
+        size: 8,
+        bold: t.bold ?? false,
+        color: t.color,
+      })
     })
-    if (day.paceText) parts.push({ text: `\n페이스 ${day.paceText}`, size: 8, color: COLORS.sky700 })
-    if (day.hrText) parts.push({ text: `\n심박 ${day.hrText}`, size: 8, color: COLORS.rose700 })
-  } else {
-    const line = restSummary(day)
-    if (line) parts.push({ text: `\n${line}`, size: 8, color: COLORS.muted })
+    lines = 4
   }
-  if (day.strength) {
-    parts.push({ text: `\n★ 보강  ${shortStrength(day.strength)}`, size: 8, bold: true, color: COLORS.violetInk })
-  }
-  if (day.note && day.isKey) {
-    parts.push({ text: `\n※ ${clipNote(day.note, 48)}`, size: 7.5, color: COLORS.muted })
-  }
-  return { value: rt(parts), fill }
+  return { value: rt(parts), fill, lines }
 }
 
 function buildWeekCellRuns(week: PlannerWeek): { a: RunSpec[]; b: RunSpec[] } {
   const labelInk = week.isDeload ? COLORS.tealInk : COLORS.white
   const subInk = week.isDeload ? COLORS.teal700 : 'DBEAFE'
+  const shortPhase = week.phaseName.split(' · ')[0]
   const a: RunSpec[] = [
     { text: `${week.index}주차`, size: 11.5, bold: true, color: labelInk },
-    { text: `\n${week.phaseName} ${week.phaseWeek}/${week.phaseWeeks}`, size: 8, bold: true, color: subInk },
+    { text: `\n${shortPhase} ${week.phaseWeek}/${week.phaseWeeks}`, size: 8, bold: true, color: subInk },
   ]
-  if (week.isDeload) a.push({ text: '\n디로딩 주간 · 볼륨↓', size: 8, bold: true, color: labelInk })
+  if (week.isDeload) a.push({ text: '\n디로딩 주간', size: 8, bold: true, color: labelInk })
   if (week.isRaceWeek) a.push({ text: '\n레이스 위크', size: 8, bold: true, color: labelInk })
   const b: RunSpec[] = [
     { text: `주간 ${formatKm(week.totalKm)}`, size: 10.5, bold: true, color: COLORS.ink },
@@ -1163,6 +1001,7 @@ function buildWeeklySheet(wb: Workbook, plan: TrainingPlan): void {
   const athlete = input.athleteName?.trim() || '회원 미입력'
   const firstDate = plan.weeks[0].startDate
   const lastDate = plan.weeks[plan.weeks.length - 1].endDate
+  const goalLabel = plan.goal.label
 
   /* 1) 타이틀 배너 */
   putRow(
@@ -1179,7 +1018,7 @@ function buildWeeklySheet(wb: Workbook, plan: TrainingPlan): void {
       },
     ],
     colW,
-    { height: 30 },
+    { height: 28 },
   )
   putRow(
     ws,
@@ -1188,14 +1027,14 @@ function buildWeeklySheet(wb: Workbook, plan: TrainingPlan): void {
       {
         c: 1,
         span: 9,
-        v: `${athlete}   ·   ${plan.goal.label} ${plan.goal.timeLabel}   ·   ${dur.label} (${plan.weeksCount}주)   ·   ${firstDate} ~ ${lastDate}`,
+        v: `${athlete}   ·   ${goalLabel} ${plan.goal.timeLabel}   ·   ${dur.label} (${plan.weeksCount}주)   ·   ${firstDate} ~ ${lastDate}`,
         font: { size: 9.5, bold: true, color: COLORS.white },
         fill: COLORS.secondary,
         indent: 1,
       },
     ],
     colW,
-    { height: 20 },
+    { height: 19 },
   )
 
   /* 2) 색상 범례 (한 줄) */
@@ -1220,7 +1059,7 @@ function buildWeeklySheet(wb: Workbook, plan: TrainingPlan): void {
       borderColor: COLORS.white,
     })),
   ]
-  putRow(ws, 3, legendDefs, colW, { minHeight: 34 })
+  putRow(ws, 3, legendDefs, colW, { height: 20 })
 
   /* 3) 요일 헤더 */
   const headerDefs: PutDef[] = [
@@ -1252,9 +1091,9 @@ function buildWeeklySheet(wb: Workbook, plan: TrainingPlan): void {
       borderColor: COLORS.white,
     })),
   ]
-  putRow(ws, 4, headerDefs, colW, { height: 22 })
+  putRow(ws, 4, headerDefs, colW, { height: 21 })
 
-  /* 4) 주차별 달력 행 */
+  /* 4) 주차별 달력 행 — 슬림 높이 */
   let r = 5
   for (const week of plan.weeks) {
     const { a, b } = buildWeekCellRuns(week)
@@ -1280,22 +1119,23 @@ function buildWeeklySheet(wb: Workbook, plan: TrainingPlan): void {
         borderColor: COLORS.line,
       },
     ]
+    let hasTagLine = false
     for (const day of week.days) {
       const dayIdx = PLANNER_WEEKDAYS.indexOf(day.weekday)
       const col = 3 + (dayIdx >= 0 ? dayIdx : 0)
-      const { value, fill } = buildDayCell(day)
+      const cell = buildDayCell(day, goalLabel)
+      if (cell.lines >= 4) hasTagLine = true
       defs.push({
         c: col,
-        v: value,
-        fill,
+        v: cell.value,
+        fill: cell.fill,
         h: 'left',
         vAlign: 'top',
         border: true,
         borderColor: COLORS.line,
-        font: { size: 9, color: COLORS.ink },
       })
     }
-    putRow(ws, r, defs, colW, { minHeight: 40 })
+    putRow(ws, r, defs, colW, { height: hasTagLine ? 58 : 48 })
     r += 1
   }
 
@@ -1307,7 +1147,7 @@ function buildWeeklySheet(wb: Workbook, plan: TrainingPlan): void {
       {
         c: 1,
         span: 9,
-        v: '※ 포인트 훈련(★)은 앰버, LSD·거리주는 민트, 이지런은 스카이, 휴식·회복은 그레이, RACE DAY는 딥 블루로 표시합니다. 훈련별 상세 내용·메인 세트·보강·코칭 메모는 「일간 상세」 시트를 확인하세요.',
+        v: '※ 셀에는 핵심만 표시합니다. 세부 세트·보강 루틴·코칭 메모는 「일간 상세」, 감량 근거·심박 구간·코칭 원칙은 「코칭 가이드」 시트를 확인하세요.',
         font: { size: 8, color: COLORS.muted },
         fill: COLORS.skySoft,
         border: true,
@@ -1316,7 +1156,7 @@ function buildWeeklySheet(wb: Workbook, plan: TrainingPlan): void {
       },
     ],
     colW,
-    { minHeight: 20 },
+    { height: 18 },
   )
 
   /* 인쇄 설정: A4 가로 · 1페이지 너비 맞춤 · 상단 4행 반복 */
@@ -1335,7 +1175,7 @@ function buildWeeklySheet(wb: Workbook, plan: TrainingPlan): void {
 }
 
 /* ------------------------------------------------------------------ */
-/*  시트 3 — 일간 상세                                                   */
+/*  시트 3 — 일간 상세 (복잡한 설명을 모은 뒷장)                           */
 /* ------------------------------------------------------------------ */
 
 const DETAIL_COLS = [7, 6, 11, 5, 12, 20, 11, 26, 8, 8, 22, 22, 48, 30, 38]
@@ -1392,7 +1232,7 @@ function buildDetailSheet(wb: Workbook, plan: TrainingPlan): void {
       {
         c: 1,
         span: DETAIL_COLS.length,
-        v: `${athlete}   ·   ${plan.goal.label} ${plan.goal.timeLabel}   ·   ${dur.label} (${plan.weeksCount}주)   ·   ${plan.weeks[0].startDate} ~ ${plan.weeks[plan.weeks.length - 1].endDate}   ·   총 ${plan.weeksCount * 7}일`,
+        v: `${athlete}   ·   ${plan.goal.label} ${plan.goal.timeLabel}   ·   ${dur.label} (${plan.weeksCount}주)   ·   ${plan.weeks[0].startDate} ~ ${plan.weeks[plan.weeks.length - 1].endDate}   ·   총 ${plan.weeksCount * 7}일   ·   세부 세트·보강·코칭 메모 전문`,
         font: { size: 9, bold: true, color: COLORS.white },
         fill: COLORS.secondary,
         indent: 1,
@@ -1471,7 +1311,7 @@ function buildDetailSheet(wb: Workbook, plan: TrainingPlan): void {
         { c: 12, v: day.hrText ?? '', font: { size: 8.5, color: COLORS.roseInk }, fill: rowFill, border: true },
         { c: 13, v: day.main.join('\n'), font: { size: 8.5, color: COLORS.slate700 }, fill: rowFill, border: true },
         { c: 14, v: day.strength ?? '', font: { size: 8.5, color: COLORS.violetInk }, fill: rowFill, border: true },
-        { c: 15, v: day.note ?? '', font: { size: 8.5, color: COLORS.muted }, fill: rowFill, border: true },
+        { c: 15, v: day.note ? (day.note.startsWith('※') ? day.note : `※ ${day.note}`) : '', font: { size: 8.5, color: COLORS.muted }, fill: rowFill, border: true },
       ]
       putRow(ws, r, defs, colW, { minHeight: 18 })
       r += 1
@@ -1498,6 +1338,562 @@ function buildDetailSheet(wb: Workbook, plan: TrainingPlan): void {
 }
 
 /* ------------------------------------------------------------------ */
+/*  시트 4 — 코칭 가이드 (긴 설명 전용)                                   */
+/* ------------------------------------------------------------------ */
+
+const GUIDE_COLS = [11, 14, 14, 14, 14, 16, 20]
+
+function buildGuideSheet(wb: Workbook, plan: TrainingPlan, generatedAt: string): void {
+  const ws = wb.addWorksheet('코칭 가이드', {
+    views: [{ showGridLines: false }],
+    properties: { tabColor: { argb: argb(COLORS.teal700) } },
+  })
+  setColumnWidths(ws, GUIDE_COLS)
+  const colW = GUIDE_COLS
+  const input = plan.input
+  const w = plan.weight
+  const v = plan.vdot
+  const dur = PLANNER_DURATIONS[input.duration]
+  const gapMode = v.currentVdot != null && Math.abs(v.endVdot - v.startVdot) > 0.05
+  const athlete = input.athleteName?.trim() || '회원 미입력'
+
+  let r = 1
+  const spacer = (h = 6) => {
+    putRow(ws, r, [{ c: 1, span: 7, v: '', fill: COLORS.white }], colW, { height: h })
+    r += 1
+  }
+  const section = (title: string) => {
+    putRow(
+      ws,
+      r,
+      [
+        {
+          c: 1,
+          span: 7,
+          v: title,
+          font: { size: 11, bold: true, color: COLORS.primaryDark },
+          fill: COLORS.skyBg,
+          indent: 1,
+        },
+      ],
+      colW,
+      { height: 20 },
+    )
+    r += 1
+  }
+  const note = (
+    text: string,
+    opts: { size?: number; color?: string; bold?: boolean; fill?: string; height?: number } = {},
+  ) => {
+    putRow(
+      ws,
+      r,
+      [
+        {
+          c: 1,
+          span: 7,
+          v: text,
+          font: { size: opts.size ?? 8, color: opts.color ?? COLORS.faint, bold: opts.bold ?? false },
+          fill: opts.fill,
+          indent: 1,
+        },
+      ],
+      colW,
+      opts.height ? { height: opts.height } : { minHeight: 15 },
+    )
+    r += 1
+  }
+  const headCell = (c: number, span: number, text: string): PutDef => ({
+    c,
+    span,
+    v: text,
+    font: { size: 9, bold: true, color: COLORS.white },
+    fill: COLORS.primary,
+    h: 'center',
+    border: true,
+    borderColor: COLORS.primary,
+  })
+
+  /* 타이틀 배너 */
+  putRow(
+    ws,
+    r,
+    [
+      {
+        c: 1,
+        span: 7,
+        v: '원스텝 맞춤 훈련 · 코칭 가이드',
+        font: { size: 16, bold: true, color: COLORS.white },
+        fill: COLORS.primary,
+        indent: 1,
+      },
+    ],
+    colW,
+    { height: 28 },
+  )
+  r += 1
+  putRow(
+    ws,
+    r,
+    [
+      {
+        c: 1,
+        span: 7,
+        v: `ONE STEP TRAINING CENTER   ·   ${athlete}   ·   ${plan.goal.label} ${plan.goal.timeLabel}   ·   ${dur.label} (${plan.weeksCount}주)   ·   생성일 ${generatedAt}`,
+        font: { size: 9.5, bold: true, color: COLORS.white },
+        fill: COLORS.secondary,
+        indent: 1,
+      },
+    ],
+    colW,
+    { height: 18 },
+  )
+  r += 1
+  spacer(2)
+
+  /* 1) 감량 · 체중 관리 근거 */
+  section('■ 감량 · 체중 관리 근거')
+  const statusStyle =
+    w.status === 'loss'
+      ? { fill: COLORS.greenBg, color: COLORS.greenInk }
+      : w.status === 'underweight'
+        ? { fill: COLORS.roseBg, color: COLORS.roseInk }
+        : w.status === 'hold'
+          ? { fill: COLORS.amberBg, color: COLORS.amberInk }
+          : { fill: COLORS.sky100, color: COLORS.skyInk }
+  putRow(
+    ws,
+    r,
+    [
+      {
+        c: 1,
+        span: 7,
+        v: `상태   ${w.statusLabel}`,
+        font: { size: 9.5, bold: true, color: statusStyle.color },
+        fill: statusStyle.fill,
+        border: true,
+        borderColor: statusStyle.color,
+        indent: 1,
+      },
+    ],
+    colW,
+    { height: 20 },
+  )
+  r += 1
+  putRow(ws, r, [headCell(1, 2, '항목'), headCell(3, 5, '내용')], colW, { height: 19 })
+  r += 1
+  const kv = (label: string, value: string, opts: { fill?: string; color?: string; bold?: boolean } = {}) => {
+    putRow(
+      ws,
+      r,
+      [
+        {
+          c: 1,
+          span: 2,
+          v: label,
+          font: { size: 9, bold: true, color: COLORS.skyInk },
+          fill: COLORS.sky50,
+          border: true,
+          indent: 1,
+        },
+        {
+          c: 3,
+          span: 5,
+          v: value,
+          font: { size: 9, color: opts.color ?? COLORS.slate700, bold: opts.bold ?? false },
+          fill: opts.fill,
+          border: true,
+          indent: 1,
+        },
+      ],
+      colW,
+      { minHeight: 18 },
+    )
+    r += 1
+  }
+  kv(
+    'BMI · 적정 체중',
+    `${w.bmi.toFixed(1)} (${w.bmiLabel}) · 러너 적정 BMI ${w.band.lowBmi}~${w.band.highBmi} (${w.band.lowKg}~${w.band.highKg}kg)`,
+  )
+  kv(
+    '권장 감량 · 목표 체중',
+    w.recommendedLossKg > 0
+      ? `${w.recommendedLossKg}kg 감량 → 목표 체중 ${w.targetKg}kg (현재 ${w.currentKg}kg)`
+      : `감량 없음 · 현재 ${w.currentKg}kg 유지`,
+  )
+  kv('주당 감량 · 안전 상한', `주 ${w.weeklyRateKg}kg · 안전 상한 ${w.maxSafeWeeklyRateKg}kg/주`)
+  kv('안전 상한 안내', w.safeRateNote || '—')
+  kv('예상 페이스 이득', w.paceGainNote || '—')
+  kv(
+    '월별 체중 목표',
+    w.monthlyMilestones.length > 0
+      ? w.monthlyMilestones
+          .map((m) => `${m.month}개월(${m.endWeek}주) ${m.weightKg}kg`)
+          .join(' · ')
+      : `감량 없음 — 현재 ${w.currentKg}kg 유지`,
+  )
+  kv(
+    '컨디션',
+    `근력 ${STRENGTH_LEVEL_LABELS[input.strengthLevel]} · 근육 ${MUSCLE_CONDITION_LABELS[input.muscleCondition]}`,
+  )
+  if (w.rationale.length > 0) {
+    putRow(
+      ws,
+      r,
+      [
+        {
+          c: 1,
+          span: 7,
+          v: '감량 근거',
+          font: { size: 8.5, bold: true, color: COLORS.skyInk },
+          fill: COLORS.skySoft,
+          border: true,
+          indent: 1,
+        },
+      ],
+      colW,
+      { height: 17 },
+    )
+    r += 1
+    for (const line of w.rationale) {
+      putRow(
+        ws,
+        r,
+        [
+          {
+            c: 1,
+            span: 7,
+            v: `· ${line}`,
+            font: { size: 9, color: COLORS.slate700 },
+            border: true,
+            indent: 1,
+          },
+        ],
+        colW,
+        { minHeight: 18 },
+      )
+      r += 1
+    }
+  }
+  for (const t of w.warnings) {
+    putRow(
+      ws,
+      r,
+      [
+        {
+          c: 1,
+          span: 7,
+          v: `[확인]  ${t}`,
+          font: { size: 9, bold: true, color: COLORS.amberInk },
+          fill: COLORS.amberBg,
+          border: true,
+          borderColor: COLORS.amberInk,
+          indent: 1,
+        },
+      ],
+      colW,
+      { minHeight: 20 },
+    )
+    r += 1
+  }
+  for (const item of plan.warnings) {
+    const style =
+      item.level === 'danger'
+        ? { fill: COLORS.roseBg, color: COLORS.roseInk, tag: '[주의]' }
+        : item.level === 'warn'
+          ? { fill: COLORS.amberBg, color: COLORS.amberInk, tag: '[확인]' }
+          : { fill: COLORS.sky100, color: COLORS.skyInk, tag: '[안내]' }
+    putRow(
+      ws,
+      r,
+      [
+        {
+          c: 1,
+          span: 7,
+          v: `${style.tag}  ${item.text}`,
+          font: { size: 9, bold: true, color: style.color },
+          fill: style.fill,
+          border: true,
+          borderColor: style.color,
+          indent: 1,
+        },
+      ],
+      colW,
+      { minHeight: 20 },
+    )
+    r += 1
+  }
+  spacer(2)
+
+  /* 2) 심박 7구간 상세 + LT1/LT2 */
+  const hrSourceText =
+    plan.hr.hrMaxSource === 'input'
+      ? '직접 입력'
+      : plan.hr.hrMaxSource === 'age'
+        ? `나이 ${input.age}세 추정 (208 − 0.7×나이)`
+        : '기본값 175 (나이·최대심박수 미입력)'
+  section(`■ 심박 구간 (최대심박수 ${plan.hr.hrMax} bpm · ${hrSourceText})`)
+  const hrStart = r
+  putRow(
+    ws,
+    r,
+    [
+      headCell(1, 2, '구간'),
+      headCell(3, 1, '강도 (%HRmax)'),
+      headCell(4, 1, '심박수 (bpm)'),
+      headCell(5, 2, '매칭 페이스'),
+      headCell(7, 1, '구간 컬러 밴드'),
+    ],
+    colW,
+    { height: 20 },
+  )
+  r += 1
+  for (const z of plan.hr.zones) {
+    const bandColor = z.color.replace('#', '').toUpperCase()
+    putRow(
+      ws,
+      r,
+      [
+        { c: 1, span: 2, v: z.name, font: { size: 9.5, bold: true, color: COLORS.ink }, border: true, indent: 1 },
+        { c: 3, v: `${z.loPct}~${z.hiPct}%`, font: { size: 9, color: COLORS.slate700 }, h: 'center', border: true },
+        { c: 4, v: `${z.low}~${z.high} bpm`, font: { size: 9.5, bold: true, color: COLORS.ink }, h: 'center', border: true },
+        { c: 5, span: 2, v: `${z.paceKey} · ${z.paceName}`, font: { size: 9, color: COLORS.slate700 }, h: 'center', border: true },
+        { c: 7, v: '', fill: bandColor, border: true },
+      ],
+      colW,
+      { minHeight: 18 },
+    )
+    r += 1
+  }
+  putRow(
+    ws,
+    r,
+    [
+      { c: 1, span: 2, v: 'LT1 · 유산소 역치 (75~82%)', font: { size: 9.5, bold: true, color: COLORS.tealInk }, fill: COLORS.tealBg, border: true, indent: 1 },
+      { c: 3, span: 2, v: `${plan.hr.lt.lt1.low}~${plan.hr.lt.lt1.high} bpm`, font: { size: 9.5, bold: true, color: COLORS.tealInk }, fill: COLORS.tealBg, h: 'center', border: true },
+      { c: 5, span: 3, v: '이 강도 아래(Z2)에서 긴 거리를 편하게 소화합니다. 이지런·LSD·회복 조깅은 LT1 아래로 유지합니다.', font: { size: 8.5, color: COLORS.slate600 }, fill: COLORS.tealBg, border: true },
+    ],
+    colW,
+    { minHeight: 20 },
+  )
+  r += 1
+  putRow(
+    ws,
+    r,
+    [
+      { c: 1, span: 2, v: 'LT2 · 젖산 역치 (88~92%)', font: { size: 9.5, bold: true, color: COLORS.amberInk }, fill: COLORS.amberBg, border: true, indent: 1 },
+      { c: 3, span: 2, v: `${plan.hr.lt.lt2.low}~${plan.hr.lt.lt2.high} bpm`, font: { size: 9.5, bold: true, color: COLORS.amberInk }, fill: COLORS.amberBg, h: 'center', border: true },
+      { c: 5, span: 3, v: '템포·역치 훈련(T 페이스)의 목표 구간입니다. 이 구간을 오래 버티는 힘이 레이스 후반 페이스를 지켜 줍니다.', font: { size: 8.5, color: COLORS.slate600 }, fill: COLORS.amberBg, border: true },
+    ],
+    colW,
+    { minHeight: 21 },
+  )
+  r += 1
+  note('※ 최대심박수 비율 기반 추정치로, 개인별 역치 측정 결과가 아닙니다.', { size: 8, color: COLORS.faint })
+  spacer(2)
+
+  /* 3) 트레이닝 랩 페이스 활용법 */
+  section('■ 트레이닝 랩 페이스 활용법 (E · M · T · I · R)')
+  note(
+    gapMode
+      ? `주차별 지수 ${v.startVdot.toFixed(1)} → ${v.endVdot.toFixed(1)} · 표는 목표 기록 ${plan.goal.label} ${plan.goal.timeLabel}(지수 ${v.goalVdot.toFixed(1)}) 기준 · 각 주차는 그 주 지수 기준 페이스를 사용`
+      : `${plan.goal.label} ${plan.goal.timeLabel} 기준 · 지수 ${v.goalVdot.toFixed(1)} (${v.goalLevel})`,
+    { size: 8.5, color: COLORS.muted, height: 17 },
+  )
+  const goalTable = buildPaceTable(v.goalResult, plan.hr.zones)
+  const paceStart = r
+  putRow(
+    ws,
+    r,
+    [
+      headCell(1, 1, '구간'),
+      headCell(2, 1, '이름'),
+      headCell(3, 2, '훈련 목적'),
+      headCell(5, 2, '페이스 (/km)'),
+      headCell(7, 1, '심박 목표'),
+    ],
+    colW,
+    { height: 20 },
+  )
+  r += 1
+  goalTable.forEach((row) => {
+    putRow(
+      ws,
+      r,
+      [
+        { c: 1, v: row.key, font: { size: 9.5, bold: true, color: COLORS.primary }, fill: COLORS.skySoft, h: 'center', border: true },
+        { c: 2, v: row.name, font: { size: 9, bold: true, color: COLORS.ink }, fill: COLORS.skySoft, h: 'center', border: true },
+        { c: 3, span: 2, v: row.purpose, font: { size: 9, color: COLORS.slate700 }, border: true, indent: 1 },
+        { c: 5, span: 2, v: row.rangeLabel.replace(/\/km\s*$/, ''), font: { size: 9.5, bold: true, color: COLORS.ink }, h: 'center', border: true },
+        { c: 7, v: row.hrLabel.replace(/\s*\(.*\)\s*$/, ''), font: { size: 8.5, bold: true, color: COLORS.rose700 }, h: 'center', border: true },
+      ],
+      colW,
+      { height: 19 },
+    )
+    r += 1
+  })
+  outlineRange(ws, paceStart, 1, r - 1, 7)
+  spacer(2)
+
+  /* 4) 엑셀 62개 공통 코칭 원칙 10가지 (인쇄 시 새 페이지에서 시작) */
+  ws.getRow(r - 1).addPageBreak()
+  section('■ 원스텝 엑셀 62개 공통 코칭 원칙 10')
+  putRow(
+    ws,
+    r,
+    [headCell(1, 1, '#'), headCell(2, 2, '원칙'), headCell(4, 3, '내용'), headCell(7, 1, '출처')],
+    colW,
+    { height: 20 },
+  )
+  r += 1
+  const principlesStart = r
+  plan.principles.forEach((p, i) => {
+    putRow(
+      ws,
+      r,
+      [
+        { c: 1, v: i + 1, font: { size: 9, bold: true, color: COLORS.primary }, h: 'center', fill: i % 2 === 0 ? COLORS.white : COLORS.slate50, border: true },
+        { c: 2, span: 2, v: p.title, font: { size: 9, bold: true, color: COLORS.ink }, fill: i % 2 === 0 ? COLORS.white : COLORS.slate50, border: true, indent: 1 },
+        { c: 4, span: 3, v: p.detail, font: { size: 8.5, color: COLORS.slate700 }, fill: i % 2 === 0 ? COLORS.white : COLORS.slate50, border: true, indent: 1 },
+        { c: 7, v: p.source, font: { size: 8, color: COLORS.muted }, fill: i % 2 === 0 ? COLORS.white : COLORS.slate50, border: true, indent: 1 },
+      ],
+      colW,
+      { minHeight: 20 },
+    )
+    r += 1
+  })
+  outlineRange(ws, principlesStart - 1, 1, r - 1, 7)
+  spacer(2)
+
+  /* 5) 부상 · 근육통 · 날씨 대체 원칙 */
+  section('■ 부상 · 근육통 · 날씨 대체 원칙')
+  putRow(ws, r, [headCell(1, 2, '상황'), headCell(3, 5, '대응 원칙')], colW, { height: 20 })
+  r += 1
+  const ruleById = new Map(plan.principles.map((p) => [p.id, p.detail]))
+  const altRows: Array<[string, string]> = [
+    [
+      '부상 · 통증',
+      '통증이 있는 부위는 훈련을 중단하고 완전 휴식 또는 가벼운 폼롤러·스트레칭으로 전환합니다. 통증이 지속되면 전문가와 상담하세요.',
+    ],
+    ['근육통 · 피로 80~90%', ruleById.get('adjust-intensity') ?? '강도를 한 템포 낮추고 휴식·수영·바이크로 대체합니다.'],
+    ['비 오는 날', '언덕 인터벌은 터널·실내 트레드밀로, 그 외 러닝은 실내 트레드밀로 전환합니다.'],
+    ['추운 날', '센터 실내 훈련으로 전환합니다.'],
+    ['매우 더운 날', '강도를 낮추고 수분·전해질을 충분히 보충합니다.'],
+    ['감량 중 훈련', ruleById.get('energy-gel') ?? '출발 전·후 체중을 체크하고 에너지젤·카드를 지참합니다.'],
+    ['포인트 훈련 전날', ruleById.get('pre-massage') ?? '가벼운 마사지·스트레칭을 미리 합니다.'],
+    ['주말 조깅', ruleById.get('weekend-once') ?? '토·일 중 1회만 조깅합니다.'],
+    ['스파이크 · 카본화', ruleById.get('gear') ?? '스파이크는 인터벌 데이, 카본화는 거리주·레이스 데이에 착용합니다.'],
+    ['웨이트 · 보강', ruleById.get('strength') ?? '웨이트는 3세트 이하·6~8회 이하, 세트 휴식 2분으로 진행합니다.'],
+    ['폼롤러 · 스트레칭', ruleById.get('foam-roller') ?? '1일 1폼롤러 + 스트레칭 30분을 유지합니다.'],
+    ['점진 빌드업', ruleById.get('build-up') ?? '거리주 후반 2~4km는 빌드업으로 마무리합니다.'],
+  ]
+  const altStart = r
+  altRows.forEach(([situation, rule], i) => {
+    const fill = i % 2 === 0 ? COLORS.white : COLORS.slate50
+    putRow(
+      ws,
+      r,
+      [
+        { c: 1, span: 2, v: situation, font: { size: 9, bold: true, color: COLORS.skyInk }, fill: COLORS.sky50, border: true, indent: 1 },
+        { c: 3, span: 5, v: rule, font: { size: 8.5, color: COLORS.slate700 }, fill, border: true, indent: 1 },
+      ],
+      colW,
+      { minHeight: 18 },
+    )
+    r += 1
+  })
+  outlineRange(ws, altStart - 1, 1, r - 1, 7)
+  spacer(2)
+
+  /* 6) 월간 코칭 포인트 · 핵심 훈련 (요약에서 옮겨온 긴 설명) */
+  ws.getRow(r - 1).addPageBreak()
+  section('■ 월간 코칭 포인트 · 핵심 훈련')
+  const monthStart = r
+  putRow(
+    ws,
+    r,
+    [headCell(1, 1, '월'), headCell(2, 2, '기간'), headCell(4, 4, '코칭 포인트 · 핵심 훈련')],
+    colW,
+    { height: 20 },
+  )
+  r += 1
+  for (const m of plan.months) {
+    const firstWeek = plan.weeks[m.startWeek - 1]
+    const pastel = PHASE_PASTEL[firstWeek?.phase ?? 'base']
+    putRow(
+      ws,
+      r,
+      [
+        {
+          c: 1,
+          v: rt([
+            { text: `${m.index}개월차`, size: 10, bold: true, color: pastel.ink },
+            { text: `\n${m.startWeek}~${m.endWeek}주`, size: 8, color: COLORS.slate600 },
+          ]),
+          fill: pastel.bg,
+          h: 'center',
+          vAlign: 'middle',
+          border: true,
+        },
+        {
+          c: 2,
+          span: 2,
+          v: `${m.startDate}\n~ ${m.endDate}`,
+          font: { size: 8.5, color: COLORS.slate700 },
+          fill: pastel.bg,
+          h: 'center',
+          border: true,
+        },
+        {
+          c: 4,
+          span: 4,
+          v: rt([
+            { text: '코칭 포인트   ', size: 8.5, bold: true, color: pastel.ink },
+            { text: m.focus, size: 8.5, color: COLORS.slate700 },
+            { text: '\n핵심 훈련   ', size: 8.5, bold: true, color: pastel.ink },
+            {
+              text: m.keySessions.length > 0 ? m.keySessions.map((k) => `· ${k}`).join('\n') : '—',
+              size: 8.5,
+              color: COLORS.slate600,
+            },
+          ]),
+          fill: pastel.bg,
+          border: true,
+          indent: 1,
+        },
+      ],
+      colW,
+      { minHeight: 24 },
+    )
+    r += 1
+  }
+  outlineRange(ws, monthStart, 1, r - 1, 7)
+  spacer(2)
+
+  /* 꼬리말 */
+  note(
+    `※ 이 스케줄은 원스텝 엑셀 훈련 데이터(파일 ${plan.sourceTotals.files}개 · 고유 내용 ${plan.sourceTotals.uniqueContents}개)의 패턴과 트레이닝 랩 계산 로직을 바탕으로 자동 생성한 참고안입니다. 통증·질환이 있으면 전문가와 상담하세요.`,
+    { size: 8, color: COLORS.faint },
+  )
+  note(
+    `원스텝 트레이닝 센터 · ONE STEP TRAINING CENTER   |   생성일 ${generatedAt}   |   관리자 전용 도구 (DB 저장 없음)`,
+    { size: 8, color: COLORS.faint },
+  )
+
+  ws.pageSetup = {
+    paperSize: 9,
+    orientation: 'portrait',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    horizontalCentered: true,
+    verticalCentered: false,
+    margins: { left: 0.4, right: 0.4, top: 0.45, bottom: 0.45, header: 0.2, footer: 0.2 },
+  }
+  ws.headerFooter = { oddFooter: `&L원스텝 맞춤 훈련 · 코칭 가이드&R${athlete} · &P / &N` }
+}
+
+/* ------------------------------------------------------------------ */
 /*  공개 API                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -1511,7 +1907,7 @@ export function buildPlanXlsxFileName(plan: TrainingPlan): string {
   return buildPlanFileName(plan).replace(/\.csv$/i, '.xlsx')
 }
 
-/** 3시트(요약·주간 스케줄 표·일간 상세) 워크북을 만들어 ArrayBuffer 로 돌려준다. */
+/** 4시트(요약·주간 스케줄 표·일간 상세·코칭 가이드) 워크북을 만들어 ArrayBuffer 로 돌려준다. */
 export async function buildPlanXlsxArrayBuffer(
   plan: TrainingPlan,
   options: PlanXlsxOptions = {},
@@ -1524,7 +1920,7 @@ export async function buildPlanXlsxArrayBuffer(
   wb.created = now
   wb.modified = now
   wb.title = `원스텝 맞춤 훈련 스케줄 — ${plan.input.athleteName?.trim() || '회원'} · ${plan.goal.label} ${plan.goal.timeLabel}`
-  wb.subject = '맞춤 훈련 스케줄 (요약 · 주간 스케줄 표 · 일간 상세)'
+  wb.subject = '맞춤 훈련 스케줄 (요약 · 주간 스케줄 표 · 일간 상세 · 코칭 가이드)'
   wb.company = '원스텝 트레이닝 센터'
   wb.keywords = '원스텝, 맞춤 훈련, 마라톤, 트레이닝 랩'
 
@@ -1532,6 +1928,7 @@ export async function buildPlanXlsxArrayBuffer(
   buildSummarySheet(wb, plan, generatedAt)
   buildWeeklySheet(wb, plan)
   buildDetailSheet(wb, plan)
+  buildGuideSheet(wb, plan, generatedAt)
 
   const out: unknown = await wb.xlsx.writeBuffer()
   if (out instanceof ArrayBuffer) return out

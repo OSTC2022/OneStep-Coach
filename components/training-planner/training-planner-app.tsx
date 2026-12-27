@@ -274,7 +274,7 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
           <p className="mt-1 max-w-3xl break-keep text-[12px] leading-relaxed text-slate-500">
             엑셀 62개(원스텝 썸머 · 넥스트스탭 · 넥스트 선수반 1기) 패턴과 트레이닝 랩 페이스로 1~6개월의{' '}
             <b className="text-slate-700">월간 · 주간 · 일간</b> 훈련 스케줄을 생성합니다. 스타일 <b className="text-slate-700">엑셀(.xlsx)</b>
-            은 「요약 · 주간 스케줄 표 · 일간 상세」 3시트로 회원에게 바로 보낼 수 있습니다. 관리자 계정에만 노출되며, DB에는
+            은 「요약 · 주간 스케줄 표 · 일간 상세 · 코칭 가이드」 4시트로 회원에게 바로 보낼 수 있습니다. 관리자 계정에만 노출되며, DB에는
             아무것도 저장하지 않습니다(프리셋은 이 브라우저에만 저장).
           </p>
         </header>
