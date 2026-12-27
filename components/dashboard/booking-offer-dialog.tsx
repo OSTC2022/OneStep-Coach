@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Copy, Link2, Loader2, Lock, X } from 'lucide-react'
+import { Copy, Link2, Loader2, Lock, Pencil, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -25,9 +25,11 @@ import {
 import {
   closeBookingOffer,
   createBookingOffer,
+  getBookingOfferDetail,
   getCalendarDayRoster,
   listMyBookingOffers,
   reopenBookingOffer,
+  updateBookingOffer,
   type BookingOfferListItem,
   type CalendarDayRosterItem,
 } from '@/lib/actions/booking-offers'
@@ -65,6 +67,13 @@ function formatKoreanDate(value: string): string {
   if (Number.isNaN(d.getTime())) return value
   return `${d.getMonth() + 1}/${d.getDate()}(${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]})`
 }
+
+/** 잠금(예약자 있음) 슬롯 조회 키 */
+function slotLockKey(date: string, time: string): string {
+  return `${date}|${time}`
+}
+
+const DEFAULT_SELECTED_TIMES = ['11:00', '14:00']
 
 /** 방향키 날짜 이동을 가로채면 안 되는 포커스 대상 (입력칸·셀렉트 등) */
 function isProtectedDateNavTarget(target: EventTarget | null): boolean {
@@ -126,13 +135,20 @@ export function BookingOfferToolbarButton({
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [draftDate, setDraftDate] = useState<string | null>(null)
-  const [selectedTimes, setSelectedTimes] = useState<string[]>(['11:00', '14:00'])
+  const [selectedTimes, setSelectedTimes] = useState<string[]>(DEFAULT_SELECTED_TIMES)
   const [customTime, setCustomTime] = useState('')
   const [lockedDays, setLockedDays] = useState<LockedDay[]>([])
   const [note, setNote] = useState('')
   const [coachOptions, setCoachOptions] = useState<Instructor[]>([])
   const [instructorId, setInstructorId] = useState('')
   const [createdUrl, setCreatedUrl] = useState<string | null>(null)
+  /** 기존 링크를 불러와 수정 중이면 그 링크 id — null 이면 새 링크 만들기 */
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingUrl, setEditingUrl] = useState<string | null>(null)
+  const [editingLoadingId, setEditingLoadingId] = useState<string | null>(null)
+  /** 예약자가 있어 뺄 수 없는 시간 — 키 `${date}|${time}` → 예약 인원(최소 1) */
+  const [protectedCounts, setProtectedCounts] = useState<Record<string, number>>({})
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null)
   const [offers, setOffers] = useState<BookingOfferListItem[]>([])
   const [remoteRoster, setRemoteRoster] = useState<CalendarDayRosterItem[]>([])
   const [rosterLoading, setRosterLoading] = useState(false)
@@ -181,6 +197,22 @@ export function BookingOfferToolbarButton({
     [draftDate, lockedDays],
   )
 
+  const isEditing = editingId !== null
+
+  /** 잠금된 날짜의 시간 목록을 바꿨는지 (같으면 기존처럼 잠금 해제) */
+  const draftTimesChanged = useMemo(() => {
+    if (!draftLocked) return false
+    const sorted = [...selectedTimes].sort()
+    return !(
+      draftLocked.times.length === sorted.length &&
+      draftLocked.times.every((time, index) => time === sorted[index])
+    )
+  }, [draftLocked, selectedTimes])
+
+  function isProtectedTime(date: string, time: string): boolean {
+    return protectedCounts[slotLockKey(date, time)] !== undefined
+  }
+
   const liveRoster = useMemo(() => {
     if (!useLiveLessons || !draftDate || !lessons) return []
     return buildRosterFromLessons(draftDate, lessons, instructors)
@@ -214,8 +246,19 @@ export function BookingOfferToolbarButton({
   useEffect(() => {
     if (!open) return
     void refreshOffers()
-    // 열 때마다 '선택 안 함'으로 시작 — 강사는 직접 골랐을 때만 담당으로 저장된다.
+    // 열 때마다 새 링크 만들기 상태로 시작 — 이전 수정·선택이 남지 않게 초기화한다.
+    // ('선택 안 함'으로 시작 — 강사는 직접 골랐을 때만 담당으로 저장된다.)
     setInstructorId('')
+    setEditingId(null)
+    setEditingUrl(null)
+    setProtectedCounts({})
+    setLockedDays([])
+    setNote('')
+    setCreatedUrl(null)
+    setDraftDate(null)
+    setRemoteRoster([])
+    setRosterLoading(false)
+    setSelectedTimes(DEFAULT_SELECTED_TIMES)
     void getInstructors({ isActive: true, calendar: true, limit: 80 }).then((list) => {
       setCoachOptions(list)
     })
@@ -314,6 +357,11 @@ export function BookingOfferToolbarButton({
   }, [open])
 
   function toggleTime(value: string) {
+    // 예약자가 있는 시간은 선택에서 뺄 수 없다
+    if (draftDate && selectedTimes.includes(value) && isProtectedTime(draftDate, value)) {
+      toast.error('예약자가 있는 시간은 삭제할 수 없습니다.')
+      return
+    }
     setSelectedTimes((prev) =>
       prev.includes(value) ? prev.filter((t) => t !== value) : [...prev, value].sort(),
     )
@@ -337,11 +385,38 @@ export function BookingOfferToolbarButton({
       toast.error('날짜를 선택해 주세요.')
       return
     }
+    const date = draftDate
 
-    // 이미 잠긴 날짜 → 다시 누르면 잠금 해제 + 캘린더 펼침
+    // 이미 잠긴 날짜
     if (draftLocked) {
-      setLockedDays((prev) => prev.filter((day) => day.date !== draftDate))
-      toast.message(`${formatKoreanDate(draftDate)} 잠금 해제`)
+      const lockedTimes = draftLocked.times
+      const nextTimes = [...selectedTimes].sort()
+      const missingProtected = lockedTimes.filter(
+        (time) => isProtectedTime(date, time) && !nextTimes.includes(time),
+      )
+      if (missingProtected.length > 0) {
+        toast.error(
+          `예약자가 있는 시간은 뺄 수 없습니다. (${missingProtected.join(', ')})`,
+        )
+        return
+      }
+      // 시간을 바꾸지 않았으면 기존처럼 잠금 해제 + 캘린더 펼침
+      if (!draftTimesChanged) {
+        setLockedDays((prev) => prev.filter((day) => day.date !== date))
+        toast.message(`${formatKoreanDate(date)} 잠금 해제`)
+        clearDraft()
+        return
+      }
+      if (nextTimes.length === 0) {
+        toast.error('시간을 하나 이상 선택하거나, 오른쪽 ×로 날짜를 빼 주세요.')
+        return
+      }
+      setLockedDays((prev) =>
+        prev
+          .map((day) => (day.date === date ? { date, times: nextTimes } : day))
+          .sort((a, b) => a.date.localeCompare(b.date)),
+      )
+      toast.success(`수정 완료 · ${formatKoreanDate(date)} ${nextTimes.join(', ')}`)
       clearDraft()
       return
     }
@@ -353,19 +428,28 @@ export function BookingOfferToolbarButton({
 
     const times = [...selectedTimes].sort()
     setLockedDays((prev) => {
-      const without = prev.filter((day) => day.date !== draftDate)
-      return [...without, { date: draftDate, times }].sort((a, b) =>
+      const without = prev.filter((day) => day.date !== date)
+      return [...without, { date, times }].sort((a, b) =>
         a.date.localeCompare(b.date),
       )
     })
     toast.success(
-      `선택 완료 · ${formatKoreanDate(draftDate)} ${times.join(', ')}`,
+      `선택 완료 · ${formatKoreanDate(date)} ${times.join(', ')}`,
     )
     clearDraft()
   }
 
   function unlockDay(date: string) {
-    setLockedDays((prev) => prev.filter((day) => day.date !== date))
+    const day = lockedDays.find((item) => item.date === date)
+    if (!day) return
+    const lockedTimes = day.times.filter((time) => isProtectedTime(date, time))
+    if (lockedTimes.length > 0) {
+      toast.error(
+        `예약자가 있는 시간이 있어 날짜 전체를 뺄 수 없습니다. (${lockedTimes.join(', ')})`,
+      )
+      return
+    }
+    setLockedDays((prev) => prev.filter((item) => item.date !== date))
     if (draftDate === date) clearDraft()
   }
 
@@ -397,6 +481,111 @@ export function BookingOfferToolbarButton({
       } catch {
         toast.success('예약 링크가 생성되었습니다.')
       }
+      await refreshOffers()
+    } finally {
+      setPending(false)
+    }
+  }
+
+  /** 이전에 보낸 링크 불러오기 — 같은 주소 그대로 잠금 날짜·메모·강사를 채워 수정 모드로 */
+  async function handleStartEdit(offer: BookingOfferListItem) {
+    if (editingLoadingId) return
+    setEditingLoadingId(offer.id)
+    try {
+      const result = await getBookingOfferDetail(offer.id)
+      if (result.error || !result.offer) {
+        toast.error(result.error ?? '예약 링크를 불러오지 못했습니다.')
+        return
+      }
+      const detail = result.offer
+      const byDate = new Map<string, string[]>()
+      const locked: Record<string, number> = {}
+      for (const slot of detail.slots) {
+        const times = byDate.get(slot.date) ?? []
+        times.push(slot.time)
+        byDate.set(slot.date, times)
+        if (slot.locked) {
+          locked[slotLockKey(slot.date, slot.time)] = Math.max(slot.bookedCount, 1)
+        }
+      }
+      const days: LockedDay[] = Array.from(byDate.entries())
+        .map(([date, times]) => ({ date, times: [...times].sort() }))
+        .sort((a, b) => a.date.localeCompare(b.date))
+
+      setEditingId(detail.id)
+      setEditingUrl(detail.url)
+      setLockedDays(days)
+      setProtectedCounts(locked)
+      setNote(detail.note ?? '')
+      setInstructorId(detail.instructorId ?? '')
+      setCreatedUrl(null)
+      clearDraft()
+      setSelectedTimes(DEFAULT_SELECTED_TIMES)
+      toast.message('예약 링크를 불러왔습니다. 고친 뒤 "수정 저장"을 눌러 주세요.')
+      requestAnimationFrame(() => {
+        scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+      })
+    } finally {
+      setEditingLoadingId(null)
+    }
+  }
+
+  function resetComposer() {
+    setEditingId(null)
+    setEditingUrl(null)
+    setProtectedCounts({})
+    setLockedDays([])
+    setNote('')
+    setInstructorId('')
+    setDraftDate(null)
+    setRemoteRoster([])
+    setRosterLoading(false)
+    setSelectedTimes(DEFAULT_SELECTED_TIMES)
+  }
+
+  function handleCancelEdit() {
+    resetComposer()
+    setCreatedUrl(null)
+    toast.message('수정을 취소했습니다.')
+  }
+
+  async function handleUpdate() {
+    if (!editingId) return
+    if (lockedDays.length === 0) {
+      toast.error('날짜·시간을 하나 이상 남겨 주세요.')
+      return
+    }
+    const slots = lockedDays.flatMap((day) =>
+      day.times.map((time) => ({ date: day.date, time })),
+    )
+
+    // 예약자가 있는 슬롯은 빠질 수 없다 — 서버에서도 한 번 더 검사한다
+    const missingProtected = lockedDays.length
+      ? Object.keys(protectedCounts).filter((key) => {
+          const [date, time] = key.split('|')
+          return !slots.some((slot) => slot.date === date && slot.time === time)
+        })
+      : []
+    if (missingProtected.length > 0) {
+      toast.error('예약자가 있는 시간은 삭제할 수 없습니다.')
+      return
+    }
+
+    setPending(true)
+    try {
+      const result = await updateBookingOffer({
+        offerId: editingId,
+        slots,
+        note: note || undefined,
+        instructorId: instructorId || null,
+      })
+      if (result.error || !result.url) {
+        toast.error(result.error ?? '수정에 실패했습니다.')
+        return
+      }
+      toast.success('예약 링크를 수정했습니다. 같은 링크 주소가 유지됩니다.')
+      resetComposer()
+      setCreatedUrl(result.url)
       await refreshOffers()
     } finally {
       setPending(false)
@@ -457,14 +646,40 @@ export function BookingOfferToolbarButton({
         className="flex max-h-[min(90dvh,880px)] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
       >
         <DialogHeader className="shrink-0 border-b px-5 py-4 text-left">
-          <DialogTitle>예약 링크 만들기</DialogTitle>
+          <DialogTitle>{isEditing ? '예약 링크 수정' : '예약 링크 만들기'}</DialogTitle>
           <DialogDescription>
-            날짜·시간 고른 뒤 선택 완료로 잠그고, 다른 날도 같은 방식으로 추가한 다음
-            링크를 만드세요.
+            {isEditing
+              ? '보냈던 링크의 주소는 그대로 두고 날짜·시간·메모·담당 강사를 고칩니다. 예약자가 있는 시간은 잠겨 있어 삭제할 수 없습니다.'
+              : '날짜·시간 고른 뒤 선택 완료로 잠그고, 다른 날도 같은 방식으로 추가한 다음 링크를 만드세요.'}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto px-5 py-4">
+        <div
+          ref={scrollBodyRef}
+          className="min-h-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto px-5 py-4"
+        >
+          {isEditing ? (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+              <p className="font-semibold text-amber-800 dark:text-amber-300">
+                기존 예약 링크 수정 중
+              </p>
+              {editingUrl ? (
+                <p className="mt-1 break-all text-muted-foreground">{editingUrl}</p>
+              ) : null}
+              <p className="mt-1 text-muted-foreground">
+                같은 링크 주소가 유지됩니다. 예약자가 있는 시간은 잠겨 있어 삭제할 수 없습니다.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2 h-7"
+                onClick={handleCancelEdit}
+              >
+                수정 취소
+              </Button>
+            </div>
+          ) : null}
           <div>
             <Label className="mb-2 block">담당 강사</Label>
             <Select
@@ -695,15 +910,23 @@ export function BookingOfferToolbarButton({
 
           <Button
             type="button"
-            variant={draftLocked ? 'outline' : 'secondary'}
+            variant={draftLocked && !draftTimesChanged ? 'outline' : 'secondary'}
             className="w-full"
             disabled={
-              !draftDate || (!draftLocked && selectedTimes.length === 0)
+              !draftDate ||
+              (draftLocked
+                ? draftTimesChanged && selectedTimes.length === 0
+                : selectedTimes.length === 0)
             }
             onClick={handleLockToggle}
           >
             <Lock className="mr-1.5 h-3.5 w-3.5" />
-            {draftLocked && draftDate ? (
+            {draftLocked && draftDate && draftTimesChanged ? (
+              <span className="truncate">
+                수정 완료 · {formatKoreanDate(draftDate)}{' '}
+                {selectedTimes.join(', ') || '시간 없음'}
+              </span>
+            ) : draftLocked && draftDate ? (
               <span className="truncate">
                 잠금 해제 · {formatKoreanDate(draftDate)}{' '}
                 {draftLocked.times.join(', ')}
@@ -724,35 +947,64 @@ export function BookingOfferToolbarButton({
                 선택 완료 · {lockedDays.length}일 · {lockedSlotCount}개 시간
               </p>
               <ul className="space-y-2">
-                {lockedDays.map((day) => (
-                  <li
-                    key={day.date}
-                    className="flex items-start justify-between gap-2 rounded-md bg-background/80 px-2.5 py-2"
-                  >
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 text-left text-xs"
-                      onClick={() => handleDateClick(day.date)}
+                {lockedDays.map((day) => {
+                  const dayHasProtected = day.times.some((time) =>
+                    isProtectedTime(day.date, time),
+                  )
+                  return (
+                    <li
+                      key={day.date}
+                      className="flex items-start justify-between gap-2 rounded-md bg-background/80 px-2.5 py-2"
                     >
-                      <p className="font-medium">
-                        {formatKoreanDate(day.date)}
-                      </p>
-                      <p className="mt-0.5 text-muted-foreground">
-                        {day.times.join(', ')}
-                      </p>
-                    </button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 shrink-0 px-2"
-                      onClick={() => unlockDay(day.date)}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      <span className="sr-only">해제</span>
-                    </Button>
-                  </li>
-                ))}
+                      <button
+                        type="button"
+                        className="min-w-0 flex-1 text-left text-xs"
+                        onClick={() => handleDateClick(day.date)}
+                      >
+                        <p className="font-medium">
+                          {formatKoreanDate(day.date)}
+                        </p>
+                        <p className="mt-0.5 flex flex-wrap gap-x-1.5 gap-y-0.5 text-muted-foreground">
+                          {day.times.map((time) => {
+                            const lockedCount = protectedCounts[slotLockKey(day.date, time)]
+                            return (
+                              <span
+                                key={time}
+                                className={cn(
+                                  'inline-flex items-center gap-0.5',
+                                  lockedCount !== undefined &&
+                                    'font-medium text-amber-700 dark:text-amber-400',
+                                )}
+                              >
+                                {lockedCount !== undefined ? (
+                                  <Lock className="h-3 w-3" aria-hidden />
+                                ) : null}
+                                {time}
+                                {lockedCount !== undefined ? ` (예약 ${lockedCount}명)` : ''}
+                              </span>
+                            )
+                          })}
+                        </p>
+                      </button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 shrink-0 px-2"
+                        disabled={dayHasProtected}
+                        title={
+                          dayHasProtected
+                            ? '예약자가 있는 시간이 있어 날짜 전체를 뺄 수 없습니다'
+                            : '이 날짜 빼기'
+                        }
+                        onClick={() => unlockDay(day.date)}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span className="sr-only">해제</span>
+                      </Button>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           ) : null}
@@ -774,13 +1026,15 @@ export function BookingOfferToolbarButton({
             type="button"
             className="w-full"
             disabled={pending || lockedDays.length === 0}
-            onClick={() => void handleCreate()}
+            onClick={() => (isEditing ? void handleUpdate() : void handleCreate())}
           >
             {pending ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                생성 중…
+                {isEditing ? '저장 중…' : '생성 중…'}
               </>
+            ) : isEditing ? (
+              '수정 저장'
             ) : (
               '링크 만들기'
             )}
@@ -842,7 +1096,22 @@ export function BookingOfferToolbarButton({
                     ) : null}
                     <p className="truncate text-muted-foreground">{offer.url}</p>
                   </div>
-                  <div className="flex shrink-0 gap-1.5">
+                  <div className="flex shrink-0 flex-wrap gap-1.5">
+                    <Button
+                      type="button"
+                      variant={editingId === offer.id ? 'secondary' : 'outline'}
+                      size="sm"
+                      className="h-8"
+                      disabled={editingLoadingId !== null}
+                      onClick={() => void handleStartEdit(offer)}
+                    >
+                      {editingLoadingId === offer.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Pencil className="mr-1 h-3.5 w-3.5" />
+                      )}
+                      수정
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"

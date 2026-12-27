@@ -16,6 +16,7 @@ import {
   resolveBookingSlotIds,
   sortBookingSlotsByTime,
 } from '@/lib/public-booking-multi'
+import { planBookingOfferSlotChanges } from '@/lib/booking-offer-edit'
 import { getLessonCalendarDisplayLine } from '@/lib/calendar-utils'
 import {
   enrichLessonWithInstructorCatalog,
@@ -24,7 +25,7 @@ import {
 } from '@/lib/instructor-colors'
 import {
   isSolapiKakaoChannelReady,
-  isSolapiKakaoConfigured,
+  sendSolapiKakaoBookerNotify,
   sendSolapiKakaoBookingNotify,
 } from '@/lib/brand-site/solapi-kakao'
 import { normalizeKrPhone } from '@/lib/brand-site/solapi-sms'
@@ -55,6 +56,27 @@ export type BookingOfferListItem = {
   openSeatCount: number
   bookedSeatCount: number
   appliedSlots: BookingOfferAppliedSlot[]
+}
+
+export type BookingOfferEditableSlot = {
+  id: string
+  date: string
+  time: string
+  capacity: number
+  bookedCount: number
+  status: string
+  /** 예약자(신청 기록)가 있어 삭제하면 안 되는 슬롯 — 수정 시 잠금 */
+  locked: boolean
+}
+
+export type BookingOfferDetail = {
+  id: string
+  token: string
+  url: string
+  note: string | null
+  status: 'open' | 'closed'
+  instructorId: string | null
+  slots: BookingOfferEditableSlot[]
 }
 
 export type PublicBookingAttendee = {
@@ -388,6 +410,248 @@ export async function reopenBookingOffer(
   return { ok: true }
 }
 
+/** 예약 링크 보내기 상자 — 이전에 보낸 링크 불러와 수정하기 (본인 링크만) */
+export async function getBookingOfferDetail(
+  offerId: string,
+): Promise<{ offer?: BookingOfferDetail; error?: string }> {
+  const user = await requireRole(['admin', 'instructor'])
+  const id = offerId?.trim()
+  if (!id) return { error: '예약 링크를 찾을 수 없습니다.' }
+  const supabase = await createClient()
+
+  const { data: offer, error } = await supabase
+    .from('booking_offers')
+    .select('id, token, note, status, instructor_id')
+    .eq('id', id)
+    .eq('created_by', user.id)
+    .maybeSingle()
+
+  if (error) {
+    if (isMissingTableError(error)) return { error: TABLE_HINT }
+    console.error('getBookingOfferDetail offer:', error)
+    return { error: '예약 링크를 불러오지 못했습니다.' }
+  }
+  if (!offer) return { error: '예약 링크를 찾을 수 없습니다.' }
+
+  const { data: slots, error: slotsError } = await supabase
+    .from('booking_offer_slots')
+    .select('id, slot_date, start_time, capacity, booked_count, status')
+    .eq('offer_id', offer.id)
+    .order('slot_date', { ascending: true })
+    .order('start_time', { ascending: true })
+
+  if (slotsError) {
+    if (isMissingTableError(slotsError)) return { error: TABLE_HINT }
+    console.error('getBookingOfferDetail slots:', slotsError)
+    return { error: '예약 시간을 불러오지 못했습니다.' }
+  }
+
+  const slotIds = (slots ?? []).map((slot) => slot.id)
+  const reservationCounts = new Map<string, number>()
+  if (slotIds.length > 0) {
+    const { data: reservations, error: reservationsError } = await supabase
+      .from('booking_offer_reservations')
+      .select('slot_id')
+      .in('slot_id', slotIds)
+    if (reservationsError) {
+      console.error('getBookingOfferDetail reservations:', reservationsError)
+    }
+    for (const row of reservations ?? []) {
+      reservationCounts.set(row.slot_id, (reservationCounts.get(row.slot_id) ?? 0) + 1)
+    }
+  }
+
+  return {
+    offer: {
+      id: offer.id,
+      token: offer.token,
+      url: buildBookingOfferUrl(offer.token),
+      note: offer.note,
+      status: offer.status as 'open' | 'closed',
+      instructorId: offer.instructor_id ?? null,
+      slots: (slots ?? []).map((slot) => {
+        const bookedCount = slot.booked_count ?? 0
+        const reservationCount = reservationCounts.get(slot.id) ?? 0
+        return {
+          id: slot.id,
+          date: slot.slot_date,
+          time: String(slot.start_time).slice(0, 5),
+          capacity: slot.capacity ?? DEFAULT_CAPACITY,
+          bookedCount,
+          status: String(slot.status ?? 'open'),
+          locked: bookedCount > 0 || reservationCount > 0,
+        }
+      }),
+    },
+  }
+}
+
+/**
+ * 예약 링크 수정 저장 — 같은 링크(token) 주소는 그대로 두고
+ * 메모·담당 강사·날짜/시간 슬롯을 바꾼다.
+ *  · 예약자가 있는 슬롯은 삭제할 수 없다(서버에서도 거부).
+ *  · 새로 고른 (날짜·시간)은 추가, 선택에서 빠지고 예약이 없는 슬롯은 삭제한다.
+ */
+export async function updateBookingOffer(input: {
+  offerId: string
+  slots: BookingOfferSlotInput[]
+  note?: string
+  instructorId?: string | null
+  capacity?: number
+}): Promise<{ ok?: true; token?: string; url?: string; error?: string }> {
+  const user = await requireRole(['admin', 'instructor'])
+  const offerId = input.offerId?.trim()
+  if (!offerId) return { error: '예약 링크를 찾을 수 없습니다.' }
+
+  const supabase = await createClient()
+  const { data: offer, error: offerError } = await supabase
+    .from('booking_offers')
+    .select('id, token, note, instructor_id, status')
+    .eq('id', offerId)
+    .eq('created_by', user.id)
+    .maybeSingle()
+
+  if (offerError) {
+    if (isMissingTableError(offerError)) return { error: TABLE_HINT }
+    console.error('updateBookingOffer offer:', offerError)
+    return { error: '예약 링크 수정에 실패했습니다.' }
+  }
+  if (!offer) return { error: '예약 링크를 찾을 수 없습니다.' }
+
+  const requestedInstructorId = input.instructorId?.trim() || ''
+  let nextInstructorId: string | null = null
+  if (requestedInstructorId) {
+    const { data: picked } = await supabase
+      .from('instructors')
+      .select('id')
+      .eq('id', requestedInstructorId)
+      .maybeSingle()
+    if (!picked) return { error: '담당 강사를 찾을 수 없습니다.' }
+    nextInstructorId = picked.id
+  }
+
+  const { data: existingRows, error: slotsError } = await supabase
+    .from('booking_offer_slots')
+    .select('id, slot_date, start_time, capacity, booked_count, status')
+    .eq('offer_id', offer.id)
+
+  if (slotsError) {
+    if (isMissingTableError(slotsError)) return { error: TABLE_HINT }
+    console.error('updateBookingOffer slots:', slotsError)
+    return { error: '예약 시간을 불러오지 못했습니다.' }
+  }
+
+  const existingIds = (existingRows ?? []).map((row) => row.id)
+  const reservationCounts = new Map<string, number>()
+  if (existingIds.length > 0) {
+    const { data: reservations, error: reservationsError } = await supabase
+      .from('booking_offer_reservations')
+      .select('slot_id')
+      .in('slot_id', existingIds)
+    if (reservationsError) {
+      console.error('updateBookingOffer reservations:', reservationsError)
+      return { error: '예약 현황을 확인하지 못해 수정을 취소했습니다. 잠시 후 다시 시도해 주세요.' }
+    }
+    for (const row of reservations ?? []) {
+      reservationCounts.set(row.slot_id, (reservationCounts.get(row.slot_id) ?? 0) + 1)
+    }
+  }
+
+  const plan = planBookingOfferSlotChanges(
+    (existingRows ?? []).map((row) => ({
+      id: row.id,
+      date: row.slot_date,
+      time: String(row.start_time).slice(0, 5),
+      capacity: row.capacity ?? DEFAULT_CAPACITY,
+      bookedCount: row.booked_count ?? 0,
+      reservationCount: reservationCounts.get(row.id) ?? 0,
+    })),
+    input.slots ?? [],
+    { fallbackCapacity: input.capacity },
+  )
+  if (!plan.ok) return { error: plan.error }
+
+  const prevNote = offer.note ?? null
+  const prevInstructorId = offer.instructor_id ?? null
+  const nextNote = input.note?.trim() || null
+
+  // ① 메모·담당 강사 먼저 저장 (실패하면 슬롯은 그대로)
+  const { error: updateOfferError } = await supabase
+    .from('booking_offers')
+    .update({ note: nextNote, instructor_id: nextInstructorId })
+    .eq('id', offer.id)
+    .eq('created_by', user.id)
+  if (updateOfferError) {
+    console.error('updateBookingOffer update offer:', updateOfferError)
+    return { error: '예약 링크 수정에 실패했습니다.' }
+  }
+
+  const revertOffer = async () => {
+    const { error } = await supabase
+      .from('booking_offers')
+      .update({ note: prevNote, instructor_id: prevInstructorId })
+      .eq('id', offer.id)
+      .eq('created_by', user.id)
+    if (error) console.error('updateBookingOffer revert offer:', error)
+  }
+
+  // ② 새 슬롯 추가
+  let insertedIds: string[] = []
+  if (plan.toInsert.length > 0) {
+    const { data: inserted, error: insertError } = await supabase
+      .from('booking_offer_slots')
+      .insert(
+        plan.toInsert.map((slot) => ({
+          offer_id: offer.id,
+          slot_date: slot.date,
+          start_time: slot.time,
+          capacity: plan.capacity,
+          booked_count: 0,
+          status: 'open',
+        })),
+      )
+      .select('id')
+
+    if (insertError) {
+      if (isMissingTableError(insertError)) return { error: TABLE_HINT }
+      await revertOffer()
+      console.error('updateBookingOffer insert:', insertError)
+      return {
+        error:
+          insertError.code === '23505'
+            ? '이미 같은 날짜·시간이 있어 추가하지 못했습니다. 새로고침 후 다시 시도해 주세요.'
+            : '새 시간을 추가하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+      }
+    }
+    insertedIds = (inserted ?? []).map((row) => row.id)
+  }
+
+  // ③ 선택에서 빠진 미예약 슬롯 삭제
+  if (plan.toDelete.length > 0) {
+    const { error: deleteError } = await supabase
+      .from('booking_offer_slots')
+      .delete()
+      .eq('offer_id', offer.id)
+      .in('id', plan.toDelete)
+    if (deleteError) {
+      console.error('updateBookingOffer delete:', deleteError)
+      if (insertedIds.length > 0) {
+        const { error: rollbackError } = await supabase
+          .from('booking_offer_slots')
+          .delete()
+          .eq('offer_id', offer.id)
+          .in('id', insertedIds)
+        if (rollbackError) console.error('updateBookingOffer rollback insert:', rollbackError)
+      }
+      await revertOffer()
+      return { error: '선택을 뺀 시간을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.' }
+    }
+  }
+
+  revalidatePath('/dashboard/calendar')
+  return { ok: true, token: offer.token, url: buildBookingOfferUrl(offer.token) }
+}
+
 export async function getPublicBookingOffer(
   token: string,
 ): Promise<PublicBookingOffer | null> {
@@ -651,7 +915,7 @@ export async function submitPublicBooking(input: {
   // 여러 건이어도 알림은 한 번만 — 일시에 선택한 시간 전체를 나열한다.
   after(async () => {
     try {
-      await notifyStaffPublicBooking({
+      await notifyPublicBooking({
         slots: bookedSlots.map((slot) => ({ date: slot.date, time: slot.time })),
         name,
         phone: phoneRaw,
@@ -659,7 +923,7 @@ export async function submitPublicBooking(input: {
         instructorId: offer.instructor_id,
       })
     } catch (error) {
-      console.error('notifyStaffPublicBooking:', error)
+      console.error('notifyPublicBooking:', error)
     }
   })
 
@@ -674,7 +938,7 @@ export async function submitPublicBooking(input: {
   }
 }
 
-async function notifyStaffPublicBooking(input: {
+async function notifyPublicBooking(input: {
   slots: Array<{ date: string; time: string }>
   name: string
   phone: string
@@ -690,18 +954,40 @@ async function notifyStaffPublicBooking(input: {
     phone: input.phone,
   }
 
-  // 카카오톡만 (문자 대체 없음)
-  if (isSolapiKakaoConfigured()) {
-    const kakao = await sendSolapiKakaoBookingNotify(payload)
-    if (!kakao.ok) {
-      console.error('notifyStaffPublicBooking kakao:', kakao.error)
+  const centerPhone = normalizeKrPhone(process.env.BRAND_INQUIRY_SMS_TO ?? '')
+  const bookerPhone = normalizeKrPhone(input.phone)
+  // Solapi 는 같은 수신번호로 짧은 시간에 반복 발송하면 400(반복 발송 거부)으로 막는다.
+  // 그래서 이번 예약 알림에서는 번호당 한 번만 보낸다(예: 대표 번호로 직접 테스트 예약한 경우).
+  const notifiedPhones = new Set<string>()
+
+  // 카카오톡만 (문자 대체 없음). 실패해도 예약 자체는 이미 완료된 상태다.
+  if (isSolapiKakaoChannelReady()) {
+    // ① 예약자 본인 — 자신이 예약한 날짜·시간·이름
+    if (bookerPhone.length >= 10) {
+      notifiedPhones.add(bookerPhone)
+      const bookerKakao = await sendSolapiKakaoBookerNotify(payload)
+      if (!bookerKakao.ok) {
+        console.error('notifyPublicBooking 예약자 kakao:', bookerKakao.error)
+      }
+    }
+
+    // ② 센터(대표) — 예약자 번호가 센터 번호와 같으면 위 예약자 알림이 같은 템플릿으로 이미 나갔다
+    if (centerPhone.length >= 10 && !notifiedPhones.has(centerPhone)) {
+      notifiedPhones.add(centerPhone)
+      const kakao = await sendSolapiKakaoBookingNotify(payload)
+      if (!kakao.ok) {
+        console.error('notifyPublicBooking 센터 kakao:', kakao.error)
+      }
+    } else if (centerPhone.length < 10) {
+      console.warn('notifyPublicBooking: BRAND_INQUIRY_SMS_TO 미설정 — 센터 알림 생략')
     }
   } else {
     console.warn(
-      'notifyStaffPublicBooking: 카카오 미설정 — SOLAPI_KAKAO_PF_ID 를 Solapi 카카오 채널 연동 후 넣어 주세요.',
+      'notifyPublicBooking: 카카오 미설정 — SOLAPI_KAKAO_PF_ID 를 Solapi 카카오 채널 연동 후 넣어 주세요.',
     )
   }
 
+  // ③ 담당 강사 (카카오 알림 대상 강사만 — 이교직은 알림 없음)
   if (!input.instructorId || !isSolapiKakaoChannelReady()) return
 
   const admin = createServiceRoleClient()
@@ -715,18 +1001,17 @@ async function notifyStaffPublicBooking(input: {
 
   const coachPhone = normalizeKrPhone(instructor.phone ?? '')
   if (coachPhone.length < 10) {
-    console.warn(`notifyStaffPublicBooking: ${instructor.name} 강사 연락처가 없습니다.`)
+    console.warn(`notifyPublicBooking: ${instructor.name} 강사 연락처가 없습니다.`)
     return
   }
 
-  const centerPhone = normalizeKrPhone(process.env.BRAND_INQUIRY_SMS_TO ?? '')
-  if (coachPhone === centerPhone) return
+  if (notifiedPhones.has(coachPhone)) return
 
   const coachKakao = await sendSolapiKakaoBookingNotify({
     ...payload,
     toPhone: coachPhone,
   })
   if (!coachKakao.ok) {
-    console.error(`notifyStaffPublicBooking ${instructor.name} kakao:`, coachKakao.error)
+    console.error(`notifyPublicBooking ${instructor.name} kakao:`, coachKakao.error)
   }
 }

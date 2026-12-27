@@ -50,6 +50,25 @@ function resolveBookingTemplateId(override?: string): string | null {
   )
 }
 
+/**
+ * 예약자 본인에게 보내는 예약 완료 알림톡 템플릿.
+ *  · SOLAPI_KAKAO_BOOKER_TEMPLATE_ID 가 있으면 전용 템플릿
+ *  · 없으면 기존 예약 알림 템플릿(SOLAPI_KAKAO_BOOKING_TEMPLATE_ID)을 같은 변수로 재사용한다.
+ *    (두 템플릿 모두 #{일시} #{이름} #{신청자} #{나이} #{연락처} 변수를 받는다)
+ */
+export function resolveBookingBookerTemplateId(): string | null {
+  return (
+    process.env.SOLAPI_KAKAO_BOOKER_TEMPLATE_ID?.trim() ||
+    process.env.SOLAPI_KAKAO_BOOKING_TEMPLATE_ID?.trim() ||
+    null
+  )
+}
+
+/** 예약자 전용 템플릿이 따로 설정돼 있는지 */
+export function hasDedicatedBookingBookerTemplate(): boolean {
+  return Boolean(process.env.SOLAPI_KAKAO_BOOKER_TEMPLATE_ID?.trim())
+}
+
 async function assertAlimtalkTemplateReady(
   templateId: string,
 ): Promise<SolapiSendResult | null> {
@@ -245,6 +264,63 @@ export async function sendSolapiKakaoBookingNotify(
   ].join('\n')
 
   return sendSolapiKakaoMessage({ to, variables, friendText })
+}
+
+/**
+ * 예약 완료 → 예약자 본인 카카오톡 (자신이 예약한 날짜·시간·이름)
+ *  · 전용 템플릿(SOLAPI_KAKAO_BOOKER_TEMPLATE_ID)이 있으면 그것을, 없으면 예약 알림 템플릿을 재사용한다.
+ */
+export async function sendSolapiKakaoBookerNotify(payload: {
+  /** 예: 12/29(화) 11:00, 12/30(수) 14:00 */
+  when: string
+  name: string
+  phone: string
+}): Promise<SolapiSendResult> {
+  const to = normalizeKrPhone(payload.phone)
+  if (to.length < 10) {
+    return { ok: false, error: '예약자 연락처 형식이 올바르지 않습니다.' }
+  }
+
+  const templateId = resolveBookingBookerTemplateId()
+  if (!templateId) {
+    return {
+      ok: false,
+      error:
+        '알림톡 템플릿 ID가 없습니다. SOLAPI_KAKAO_BOOKER_TEMPLATE_ID(또는 SOLAPI_KAKAO_BOOKING_TEMPLATE_ID)를 설정해 주세요.',
+    }
+  }
+
+  // 센터·강사 알림 템플릿과 같은 변수 이름을 모두 채워 둔다 — 어떤 템플릿이든 #{일시} #{이름} #{신청자} 를 받는다
+  const variables: Record<string, string> = {
+    '#{일시}': payload.when,
+    '#{이름}': payload.name,
+    '#{신청자}': payload.name,
+    '#{나이}': '-',
+    '#{연락처}': payload.phone,
+  }
+
+  // 대체문자(로그·미리보기)용 — 실제 발송 본문은 승인된 템플릿이 우선한다
+  const friendText = [
+    '[ONE STEP] 예약 완료 안내',
+    `${payload.name}님, 예약이 완료되었습니다.`,
+    `일시: ${payload.when}`,
+    `이름: ${payload.name}`,
+  ].join('\n')
+
+  const result = await sendSolapiKakaoMessage({
+    to,
+    variables,
+    friendText,
+    templateId,
+  })
+  if (result.ok) {
+    console.info('[solapi-kakao] 예약자 완료 알림 발송', {
+      template: hasDedicatedBookingBookerTemplate()
+        ? 'SOLAPI_KAKAO_BOOKER_TEMPLATE_ID'
+        : 'SOLAPI_KAKAO_BOOKING_TEMPLATE_ID(재사용)',
+    })
+  }
+  return result
 }
 
 /** 템플릿 ID 를 직접 지정해 알림톡 1건 발송 (레슨 리포트 등 신규 기능용) */
