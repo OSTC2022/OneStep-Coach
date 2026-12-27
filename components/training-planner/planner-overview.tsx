@@ -258,7 +258,8 @@ export function PlannerOverview({ plan }: { plan: TrainingPlan }) {
               : `${plan.goal.label} ${plan.goal.timeLabel} 기준 · 지수 ${v.goalVdot.toFixed(1)}`
           }
         />
-        <div className="mt-2.5 -mx-1 overflow-x-auto px-1">
+        <div className="mt-2.5 hidden sm:block">
+          <div className="-mx-1 overflow-x-auto px-1">
           <table className="w-full min-w-[560px] border-separate border-spacing-0 text-left text-[11.5px]">
             <thead>
               <tr className="text-[10.5px] font-bold text-slate-500">
@@ -303,6 +304,36 @@ export function PlannerOverview({ plan }: { plan: TrainingPlan }) {
               ))}
             </tbody>
           </table>
+          </div>
+        </div>
+
+        {/* 모바일: 가로 스크롤 없이 구간별 카드로 표시 */}
+        <div className="mt-2.5 space-y-1.5 sm:hidden" data-testid="pace-mobile-list">
+          <p className="text-[10.5px] font-semibold text-slate-500">
+            구간별 목표 페이스 · 시작 페이스 · 랩타임 · 심박
+          </p>
+          {goalTable.map((row, i) => (
+            <div key={row.key} className="rounded-xl border border-sky-100 bg-sky-50/40 px-2.5 py-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                <p className="text-[12px]">
+                  <span className="font-extrabold text-sky-700">{row.key}</span>{' '}
+                  <span className="font-bold text-slate-800">{row.name}</span>{' '}
+                  <span className="text-[10.5px] text-slate-500">{row.purpose}</span>
+                </p>
+                <p className="text-[12.5px] font-extrabold tabular-nums text-slate-900">{row.rangeLabel}</p>
+              </div>
+              <p className="mt-1 text-[11px] tabular-nums leading-relaxed text-slate-600">
+                {row.lap400} · {row.lap1000}
+                {showStartCol ? (
+                  <>
+                    {' '}
+                    · 시작 {startTable[i].rangeLabel}
+                  </>
+                ) : null}
+              </p>
+              <p className="text-[11px] font-semibold tabular-nums text-rose-700">심박 {row.hrLabel}</p>
+            </div>
+          ))}
         </div>
 
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
