@@ -1575,7 +1575,8 @@ function buildGuideSheet(wb: Workbook, plan: TrainingPlan, generatedAt: string):
       r += 1
     }
   }
-  for (const t of w.warnings) {
+  const planWarningTexts = new Set(plan.warnings.map((item) => item.text.trim()))
+  for (const t of w.warnings.filter((text) => !planWarningTexts.has(text.trim()))) {
     putRow(
       ws,
       r,
@@ -1661,7 +1662,7 @@ function buildGuideSheet(wb: Workbook, plan: TrainingPlan, generatedAt: string):
         { c: 7, v: '', fill: bandColor, border: true },
       ],
       colW,
-      { minHeight: 18 },
+      { height: 20 },
     )
     r += 1
   }
