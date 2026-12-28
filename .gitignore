@@ -15,3 +15,9 @@ node_modules
 # Tesseract OCR assets (npm run copy:tesseract / postinstall)
 public/tesseract/
 .DS_Store
+
+# playwright (2단계 QA E2E 산출물 — 실패 스크린샷·트레이스·HTML 리포트)
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
