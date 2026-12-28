@@ -7,8 +7,8 @@
  *  · 전체 `tsc --noEmit` 를 그대로 게이트로 쓰면 기존 오류 때문에 모든 PR 이 실패하므로,
  *    ESLint 의 `eslint-suppressions.json` 과 같은 방식으로 기존 오류는 `tsc-baseline.json` 에
  *    기준선으로 기록하고 **이번 변경으로 새로 생긴 오류만** 실패시킨다.
- *  · 오류는 파일·줄 번호가 아니라 (파일 | 오류코드 | 메시지 앞 80자) 로 묶어 세어,
- *    무관한 코드 수정으로 줄 번호가 밀려도 기존 오류가 새 오류로 오인되지 않게 한다.
+ *  · 오류는 파일·줄 번호가 아니라 (파일 | 오류코드) 로 묶어 세고(ESLint eslint-suppressions.json 과 같은 파일·규칙·건수 기준),
+ *    무관한 코드 수정으로 줄 번호가 밀리거나 타입 문구의 유니언 순서가 바뀌어도 기존 오류가 새 오류로 오인되지 않게 한다.
  *  · 기준선 갱신(기존 오류를 의도적으로 정리했거나 새로 기준을 잡을 때): `npm run typecheck:baseline`
  *
  *  사용: node scripts/typecheck-gate.mjs            (검문 — 신규 오류 있으면 exit 1)
@@ -23,7 +23,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BASELINE_PATH = path.join(ROOT, 'tsc-baseline.json')
 const UPDATE = process.argv.includes('--update')
 const MAX_SHOWN = 40
-const KEY_MESSAGE_LENGTH = 80
 
 function parseDiagnostics(output) {
   const counts = new Map()
@@ -32,8 +31,8 @@ function parseDiagnostics(output) {
   for (const line of output.split(/\r?\n/)) {
     const m = /^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/.exec(line)
     if (m) {
-      const [, file, , , code, message] = m
-      const key = `${file} | ${code} | ${message.slice(0, KEY_MESSAGE_LENGTH)}`
+      const [, file, , , code] = m
+      const key = `${file} | ${code}`
       counts.set(key, (counts.get(key) ?? 0) + 1)
       if (!samples.has(key)) samples.set(key, line)
       continue
