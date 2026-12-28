@@ -9,6 +9,11 @@ import {
 import type { GarminWebhookActivity } from '@/lib/garmin/types'
 import type { CrewGarminLinkState } from '@/lib/garmin/protection'
 import {
+  matchOneStepMemberToCrewMember,
+  type CrewMemberIdentity,
+  type OneStepMemberIdentity,
+} from '@/lib/garmin/crew-identity'
+import {
   computeCrewSeasonCredit,
   type CrewActivityCategory,
   type CrewRuleSource,
@@ -511,25 +516,174 @@ export type CrewBattleFanoutResult = {
   applied: boolean
   creditedKm?: number
   skipped?: string
+  /** 어느 경로로 크루원 회원을 찾았는지 — crew_link(크루원 직접 연동) | identity(원스텝 전용 연동 → 동일인 확인) */
+  matchedVia?: CrewFanoutTarget['via']
+}
+
+export type CrewFanoutTarget = {
+  memberId: string
+  via: 'crew_link' | 'identity'
+  matchMethod?: 'email+name' | 'phone+name'
+}
+
+/** 실패 기록 보관 키 (crew_site_settings.key) — 관리자 카드에서 자동 동기화 상태로 표시 */
+export const CREW_FANOUT_HEALTH_KEY = 'garmin_fanout_health'
+
+/**
+ * 가민 웹훅 활동을 받을 크루원 회원을 찾는다.
+ *  ① 크루원에서 직접 가민 연동한 회원(crew_garmin_connections.garmin_user_id) — 기존 경로
+ *  ② 원스텝에만 가민이 연동된 회원(garmin_connections) — 원스텝 회원 ↔ 승인된 크루원 회원이
+ *     이메일+이름 또는 전화번호+이름으로 동일인 확인될 때만 자동 팬아웃한다.
+ *     · 애매·불일치·크루원 계정 없음 → null (기록하지 않음)
+ *     · 같은 크루원이 다른 가민 계정으로 이미 연동돼 있으면 → null (이중 계정 집계 방지)
+ */
+export async function resolveCrewFanoutTargetByGarminUserId(
+  garminUserId: string,
+  options: { oneStepMemberId?: string | null } = {},
+): Promise<CrewFanoutTarget | null> {
+  const guid = String(garminUserId ?? '').trim()
+  if (!guid) return null
+
+  // ① 크루원 직접 가민 연동
+  const connection = await getCrewGarminConnectionByGarminUserId(guid)
+  if (connection) return { memberId: connection.member_id, via: 'crew_link' }
+
+  // ② 원스텝에만 가민 연동된 회원 — 동일인 확인 후 자동 팬아웃
+  try {
+    const db = createServiceRoleClient()
+    let oneStepMemberId = options.oneStepMemberId ? String(options.oneStepMemberId).trim() : ''
+    if (!oneStepMemberId) {
+      const { data: osConn, error: osConnError } = await db
+        .from('garmin_connections')
+        .select('member_id')
+        .eq('garmin_user_id', guid)
+        .maybeSingle()
+      if (osConnError) {
+        if (osConnError.code !== '42P01' && osConnError.code !== 'PGRST205') {
+          console.error('[garmin] crewhub identity garmin_connections', osConnError)
+        }
+        return null
+      }
+      oneStepMemberId = (osConn as { member_id: string | null } | null)?.member_id ?? ''
+    }
+    if (!oneStepMemberId) return null
+
+    const { data: osMember, error: osMemberError } = await db
+      .from('members')
+      .select('id, name, phone, invite_email')
+      .eq('id', oneStepMemberId)
+      .maybeSingle()
+    if (osMemberError || !osMember) return null
+
+    const { data: crewMemberRows, error: crewMemberError } = await db
+      .from('crew_members')
+      .select('id, name, email, phone, join_status')
+      .eq('join_status', 'approved')
+      .limit(5000)
+    if (crewMemberError) {
+      if (!isMissingCrewTable(crewMemberError)) console.error('[garmin] crewhub identity crew_members', crewMemberError)
+      return null
+    }
+
+    const match = matchOneStepMemberToCrewMember({
+      oneStep: osMember as OneStepMemberIdentity,
+      crewMembers: (crewMemberRows as CrewMemberIdentity[] | null) ?? [],
+    })
+    if (match.status !== 'matched') {
+      if (match.status === 'ambiguous' || match.status === 'mismatch') {
+        console.warn('[garmin] crewhub identity match held', {
+          garminUserId: guid,
+          status: match.status,
+          reason: match.reason,
+        })
+      }
+      return null
+    }
+
+    // 같은 크루원이 다른 가민 계정으로 이미 연동돼 있으면 자동 팬아웃하지 않는다 (이중 계정 집계 방지)
+    const { data: existingLink } = await db
+      .from('crew_garmin_connections')
+      .select('garmin_user_id')
+      .eq('member_id', match.crewMemberId)
+      .maybeSingle()
+    if (existingLink) {
+      const linkedGuid = (existingLink as { garmin_user_id?: string | null }).garmin_user_id ?? ''
+      if (linkedGuid && linkedGuid !== guid) {
+        console.warn('[garmin] crewhub identity skip — crew member linked to another garmin account', {
+          garminUserId: guid,
+          crewMemberId: match.crewMemberId,
+        })
+        return null
+      }
+    }
+
+    return { memberId: match.crewMemberId, via: 'identity', matchMethod: match.method }
+  } catch (error) {
+    console.error('[garmin] crewhub identity resolve failed', error)
+    return null
+  }
+}
+
+/**
+ * 크루원 자동 팬아웃 실패를 crew_site_settings.garmin_fanout_health 에 남긴다 (최근 20건).
+ *  · 재시도까지 실패한 경우에만 호출 · 기록 실패는 조용히 무시(웹훅 처리에 영향 없음)
+ */
+export async function recordCrewFanoutFailure(input: {
+  summaryId: string
+  garminUserId: string
+  message: string
+}): Promise<void> {
+  try {
+    const db = createServiceRoleClient()
+    const now = new Date().toISOString()
+    const entry = { at: now, summaryId: input.summaryId, garminUserId: input.garminUserId, message: input.message.slice(0, 300) }
+    const { data: existing } = await db
+      .from('crew_site_settings')
+      .select('value')
+      .eq('key', CREW_FANOUT_HEALTH_KEY)
+      .maybeSingle()
+    const prev = (existing as { value?: Record<string, unknown> } | null)?.value ?? {}
+    const prevFailures = Array.isArray(prev.failures) ? (prev.failures as unknown[]) : []
+    const failures = [...prevFailures, entry].slice(-20)
+    const value = {
+      ...prev,
+      lastFailureAt: now,
+      lastSummaryId: input.summaryId,
+      lastGarminUserId: input.garminUserId,
+      lastMessage: entry.message,
+      failures,
+    }
+    const { error } = await db
+      .from('crew_site_settings')
+      .upsert({ key: CREW_FANOUT_HEALTH_KEY, value, updated_at: now }, { onConflict: 'key' })
+    if (error) console.warn('[garmin] crewhub fanout failure record skipped', error.message)
+  } catch (error) {
+    console.warn('[garmin] crewhub fanout failure record failed', error)
+  }
 }
 
 /**
  * 크루허브(CrewHub) 팬아웃 — 가민 웹훅 활동을 crew_mileage_logs 에 자동 업로드.
  * 원스텝 회원 테이블(members / mileage_logs)과는 아무것도 공유하지 않는다.
+ *  · 크루원 직접 가민 연동이 없어도 원스텝에만 연동된 동일인 회원이면 자동으로 적재한다.
  */
 export async function applyGarminActivityToCrewBattle(input: {
   garminUserId: string
   summaryId: string
   activity: GarminWebhookActivity
+  /** 원스텝 garmin_connections 에서 이미 확인한 원스텝 회원 id (있으면 재조회 생략) */
+  oneStepMemberId?: string | null
 }): Promise<CrewBattleFanoutResult> {
-  const connection = await getCrewGarminConnectionByGarminUserId(input.garminUserId)
-  if (!connection) return { known: false, applied: false }
+  const target = await resolveCrewFanoutTargetByGarminUserId(input.garminUserId, {
+    oneStepMemberId: input.oneStepMemberId,
+  })
+  if (!target) return { known: false, applied: false }
 
   const db = createServiceRoleClient()
   const { data: memberData, error: memberError } = await db
     .from('crew_members')
     .select('id, crew_id, name, team_id')
-    .eq('id', connection.member_id)
+    .eq('id', target.memberId)
     .maybeSingle()
   if (memberError || !memberData) {
     return { known: false, applied: false, skipped: 'member_not_found' }
@@ -682,22 +836,26 @@ export async function applyGarminActivityToCrewBattle(input: {
     garmin_summary_id: input.summaryId,
     verification_status: 'garmin_verified',
     rule_note: null,
-    raw_payload: detailsFragment
-      ? mergeActivityDetailsIntoRaw(activity as unknown as Record<string, unknown>, detailsFragment)
-      : (activity as unknown as Record<string, unknown>),
+    raw_payload: (() => {
+      const raw = detailsFragment
+        ? mergeActivityDetailsIntoRaw(activity as unknown as Record<string, unknown>, detailsFragment)
+        : (activity as unknown as Record<string, unknown>)
+      // 원스텝 전용 연동 → 동일인 자동 팬아웃으로 적재된 행 표시 (감사·추적용, 계산에는 쓰지 않는다)
+      return target.via === 'identity' ? { ...raw, crewOneFanoutMatch: 'onestep_identity' } : raw
+    })(),
     mileage_counted: true,
   }
 
   const { error: insertError } = await db.from('crew_mileage_logs').insert(row)
   if (insertError) {
     if (insertError.code === '23505') {
-      return { known: true, applied: false, skipped: 'duplicate' }
+      return { known: true, applied: false, skipped: 'duplicate', matchedVia: target.via }
     }
     if (isMissingCrewTable(insertError)) {
-      return { known: true, applied: false, skipped: 'crew_tables_missing' }
+      return { known: true, applied: false, skipped: 'crew_tables_missing', matchedVia: target.via }
     }
     throw new Error(insertError.message)
   }
 
-  return { known: true, applied: true, creditedKm: distanceKm }
+  return { known: true, applied: true, creditedKm: distanceKm, matchedVia: target.via }
 }

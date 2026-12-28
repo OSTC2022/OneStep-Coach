@@ -25,6 +25,8 @@ import {
   applyGarminActivityToCrewBattle,
   deleteCrewGarminConnectionByGarminUserId,
   getCrewGarminConnectionByGarminUserId,
+  recordCrewFanoutFailure,
+  resolveCrewFanoutTargetByGarminUserId,
   updateCrewGarminPermissions,
 } from '@/lib/garmin/booster-bridge'
 import {
@@ -172,25 +174,47 @@ async function processActivity(activity: GarminWebhookActivity): Promise<void> {
     }
   }
 
-  // ── ② 크루허브(CrewHub) 가민 연결이 있으면 크루허브 룰대로 crew_mileage_logs 에 동시 업로드
+  // ── ② 크루원(CrewOne) 팬아웃 — 크루원 직접 가민 연동 회원 또는
+  //    원스텝에만 가민 연동된 동일인 회원이면 크루원 룰대로 crew_mileage_logs 에 동시 업로드.
   //    (양쪽에 같은 garmin_user_id 가 연결돼 있으면 둘 다 각자의 룰로 업로드된다)
-  try {
-    const crew = await applyGarminActivityToCrewBattle({
-      garminUserId: userId,
-      summaryId,
-      activity,
-    })
+  let crewFanout: Awaited<ReturnType<typeof applyGarminActivityToCrewBattle>> | null = null
+  let lastFanoutError: unknown = null
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      crewFanout = await applyGarminActivityToCrewBattle({
+        garminUserId: userId,
+        summaryId,
+        activity,
+        oneStepMemberId: connection?.member_id ?? null,
+      })
+      lastFanoutError = null
+      break
+    } catch (error) {
+      lastFanoutError = error
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 400))
+    }
+  }
+  if (crewFanout) {
+    const crew = crewFanout
     if (crew.known) knownUser = true
     if (crew.applied) {
       console.info('[garmin] crewhub mileage applied', {
         summaryId,
         creditedKm: crew.creditedKm,
+        via: crew.matchedVia,
       })
     } else if (crew.known && crew.skipped) {
-      console.info('[garmin] crewhub skip', { summaryId, reason: crew.skipped })
+      console.info('[garmin] crewhub skip', { summaryId, reason: crew.skipped, via: crew.matchedVia })
     }
-  } catch (error) {
-    console.error('[garmin] crewhub fan-out failed', summaryId, error)
+  } else {
+    // 재시도까지 실패 — Vercel 로그 + crew_site_settings.garmin_fanout_health 에 남긴다.
+    // (놓친 기록은 크루원 30분 자동 동기화 크론이 메운다)
+    console.error('[garmin] crewhub fan-out failed after retry', summaryId, lastFanoutError)
+    await recordCrewFanoutFailure({
+      summaryId,
+      garminUserId: userId,
+      message: lastFanoutError instanceof Error ? lastFanoutError.message : String(lastFanoutError ?? 'unknown'),
+    })
   }
 
   if (!knownUser) {
@@ -212,10 +236,12 @@ async function processActivityDetails(item: GarminActivityDetailItem): Promise<v
   const summaryId = key.baseSummaryId ?? key.activityId ?? key.rawSummaryId
   if (!summaryId) return
 
-  // 알려진 가민 사용자(원스텝 연결 또는 크루원 연결)일 때만 저장 — 모르는 userId 프로브는 DB 무흔적
+  // 알려진 가민 사용자(원스텝 연결 또는 크루원 연결·동일인 자동 매칭)일 때만 저장 — 모르는 userId 프로브는 DB 무흔적
   const onestepConnection = await getGarminConnectionByGarminUserId(userId)
-  const crewConnection = await getCrewGarminConnectionByGarminUserId(userId)
-  if (!onestepConnection && !crewConnection) {
+  const crewTarget = await resolveCrewFanoutTargetByGarminUserId(userId, {
+    oneStepMemberId: onestepConnection?.member_id ?? null,
+  })
+  if (!onestepConnection && !crewTarget) {
     console.warn('[garmin] webhook activityDetails for unknown user', userId)
     return
   }
@@ -243,9 +269,9 @@ async function processActivityDetails(item: GarminActivityDetailItem): Promise<v
     })
   }
 
-  if (crewConnection) {
+  if (crewTarget) {
     const updated = await mergeActivityDetailsIntoCrewMileageLogs({
-      memberId: crewConnection.member_id,
+      memberId: crewTarget.memberId,
       candidateSummaryIds: key.candidateSummaryIds,
       fragment,
     })
@@ -254,6 +280,7 @@ async function processActivityDetails(item: GarminActivityDetailItem): Promise<v
       laps: fragment.laps.length,
       routePoints: fragment.routePoints?.length ?? 0,
       updated,
+      via: crewTarget.via,
     })
   }
 }
