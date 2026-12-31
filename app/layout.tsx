@@ -119,13 +119,18 @@ export const metadata: Metadata = {
   formatDetection: {
     telephone: false,
   },
+  // 파비콘 — Google Search 파비콘 안내(정사각 1:1, 48px 보다 큰 아이콘 권장, 안정된 URL)에 맞춰
+  //  검색용 <link rel="icon">은 쿼리 없는 정적 PNG(32·48·96·192·512)와 /favicon.ico 안정 경로로 노출한다.
+  //  (iOS 홈 화면 apple-touch-icon 은 PwaSplashHeadLinks 가 출력)
   icons: {
     icon: [
-      { url: '/icons/icon-32.png?v=21', sizes: '32x32', type: 'image/png' },
-      { url: '/favicon.ico?v=21', sizes: '48x48' },
-      { url: '/icons/icon-192.png?v=21', sizes: '192x192', type: 'image/png' },
-      { url: '/icons/icon-512.png?v=21', sizes: '512x512', type: 'image/png' },
+      { url: '/icons/icon-32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/icons/icon-48.png', sizes: '48x48', type: 'image/png' },
+      { url: '/icons/icon-96.png', sizes: '96x96', type: 'image/png' },
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
     ],
+    shortcut: '/favicon.ico',
   },
 }
 
