@@ -336,13 +336,13 @@
   background: var(--bs-lime);
 }
 
-.brand-site .guides-btn-outline {
+.brand-site .bs-btn.guides-btn-outline {
   border-color: color-mix(in srgb, var(--bs-black) 28%, transparent);
   color: var(--bs-black);
   background: transparent;
 }
 
-.brand-site .guides-btn-outline:hover {
+.brand-site .bs-btn.guides-btn-outline:hover {
   border-color: var(--bs-black);
   background: color-mix(in srgb, var(--bs-black) 6%, transparent);
 }
