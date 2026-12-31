@@ -656,6 +656,9 @@ export function BrandHomePage({ signedIn = false }: { signedIn?: boolean }) {
               <Link href="/shop" className="block text-white/80 no-underline">
                 굿즈 샵
               </Link>
+              <Link href="/guides" className="block text-white/80 no-underline">
+                트레이닝 가이드
+              </Link>
               <Link
                 href={signedIn ? '/dashboard' : BRAND.loginHref}
                 className="block text-white/80 no-underline"
