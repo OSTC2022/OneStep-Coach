@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from "./helpers";
 
 /**
- * 2단계 QA — ③ 가민 웹훅 GET 헬스체크 · 공개 페이지(/apply, /pace, /privacy, /gear, /carb-calculator) 390×844 읽기 전용 점검
+ * 2단계 QA — ③ 가민 웹훅 GET 헬스체크 · 공개 페이지(/apply, /pace, /privacy, /gear, /carb-calculator, /guides) 390×844 읽기 전용 점검
  *  · 실DB 없이(더미 env) 비로그인 화면이 200 으로 정상 렌더링돼야 하고, 가로 넘침·콘솔 에러가 없어야 한다.
  */
 
@@ -24,6 +24,8 @@ test.describe("공개 API · 공개 라우트 (390×844)", () => {
     { path: "/privacy", heading: "Privacy Policy" },
     { path: "/gear", heading: "코치 추천 러닝 필수템" },
     { path: "/carb-calculator", heading: "체중관리" },
+    { path: "/guides", heading: "트레이닝 가이드" },
+    { path: "/guides/onestep-training-center-guide", heading: "원스텝 트레이닝 센터" },
   ];
 
   for (const route of PUBLIC_ROUTES) {
