@@ -3,16 +3,14 @@
 import { usePathname } from 'next/navigation'
 import { InstallAppButton } from '@/components/pwa/install-app-button'
 import { ShareWebsiteButton } from '@/components/pwa/share-website-button'
+import { shouldHidePwaInstallAffordance } from '@/lib/pwa/affordance-visibility'
 
 /** 대시보드 헤더가 없는 화면(로그인·승인 대기 등)용 고정 설치 버튼 */
 export function PwaInstallAffordance() {
   const pathname = usePathname() ?? ''
 
-  if (pathname.startsWith('/dashboard')) return null
-  // 브랜드 홈 헤더 CTA와 겹치지 않도록 숨김
-  if (pathname === '/' || pathname === '/home' || pathname.startsWith('/home/')) {
-    return null
-  }
+  // 대시보드·브랜드 홈·공개 가이드(/guides)는 자체 헤더 CTA가 있어 고정 버튼을 숨김
+  if (shouldHidePwaInstallAffordance(pathname)) return null
 
   const showShare = pathname.startsWith('/auth/login')
   const pinBottomRight = pathname === '/apply' || pathname.startsWith('/apply/')
