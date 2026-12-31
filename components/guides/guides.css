@@ -312,9 +312,6 @@
 }
 
 .guides-numbered {
-  list-style: none;
-  margin: 0;
-  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
@@ -339,13 +336,13 @@
   background: var(--bs-lime);
 }
 
-.guides-btn-outline {
+.brand-site .guides-btn-outline {
   border-color: color-mix(in srgb, var(--bs-black) 28%, transparent);
   color: var(--bs-black);
   background: transparent;
 }
 
-.guides-btn-outline:hover {
+.brand-site .guides-btn-outline:hover {
   border-color: var(--bs-black);
   background: color-mix(in srgb, var(--bs-black) 6%, transparent);
 }

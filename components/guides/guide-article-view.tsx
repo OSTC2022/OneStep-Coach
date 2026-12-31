@@ -47,7 +47,7 @@ function GuideSectionBlock({ section }: { section: GuideSection }) {
       ) : null}
 
       {section.numbered ? (
-        <ol className="guides-numbered mt-4">
+        <ol className="guides-numbered mt-4 list-none p-0">
           {section.numbered.map((item) => (
             <li key={item.title}>
               <p className="text-[14.5px] font-semibold leading-snug text-[color:var(--bs-off)] break-keep">
