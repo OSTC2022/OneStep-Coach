@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { ArrowRight, MapPin, Phone } from 'lucide-react'
 import { BrandPulseAppIcon } from '@/components/brand/brand-pulse-mark'
 import { BRAND, CENTER_INFO } from '@/lib/brand-site/content'
+import '../brand-site/brand-site.css'
 import './guides.css'
 
 /** 공개 가이드 페이지 공용 헤더 — /gear 헤더와 같은 톤(로고 · 바로가기 2개) */
