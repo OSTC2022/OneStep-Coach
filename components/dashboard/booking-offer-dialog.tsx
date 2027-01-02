@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Copy, Link2, Loader2, Lock, Pencil, X } from 'lucide-react'
+import { Clock, Copy, Link2, Loader2, Lock, Pencil, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -26,11 +26,14 @@ import {
   closeBookingOffer,
   createBookingOffer,
   getBookingOfferDetail,
+  getBookingOfferMemberSummary,
   getCalendarDayRoster,
   listMyBookingOffers,
   reopenBookingOffer,
+  searchBookingOfferMembers,
   updateBookingOffer,
   type BookingOfferListItem,
+  type BookingOfferMemberSummary,
   type CalendarDayRosterItem,
 } from '@/lib/actions/booking-offers'
 import { getInstructors } from '@/lib/actions/instructors'
@@ -39,6 +42,12 @@ import {
   isSameBookingMonth,
   resolveBookingDateNavigation,
 } from '@/lib/booking-offer-date-nav'
+import { formatBookingMemberMeta } from '@/lib/booking-offer-member'
+import {
+  BOOKING_LINK_EXPIRY_NOTICE,
+  buildBookingLinkShareText,
+} from '@/lib/booking-offer-copy'
+import { normalizeBookingTimeInput } from '@/lib/booking-offer-time'
 import { isEditableTarget } from '@/lib/calendar-shortcuts'
 import { getLessonCalendarDisplayLine } from '@/lib/calendar-utils'
 import {
@@ -137,6 +146,18 @@ export function BookingOfferToolbarButton({
   const [draftDate, setDraftDate] = useState<string | null>(null)
   const [selectedTimes, setSelectedTimes] = useState<string[]>(DEFAULT_SELECTED_TIMES)
   const [customTime, setCustomTime] = useState('')
+  const [customTimeError, setCustomTimeError] = useState<string | null>(null)
+  /** 회원 검색(선택) — 지정 회원이 있으면 받는 분은 시간만 골라 바로 예약한다 */
+  const [memberQuery, setMemberQuery] = useState('')
+  const [memberResults, setMemberResults] = useState<BookingOfferMemberSummary[]>([])
+  const [memberSearching, setMemberSearching] = useState(false)
+  const [memberSearchOpen, setMemberSearchOpen] = useState(false)
+  const [memberError, setMemberError] = useState<string | null>(null)
+  const [selectedMember, setSelectedMember] = useState<BookingOfferMemberSummary | null>(null)
+  const [memberWarning, setMemberWarning] = useState<string | null>(null)
+  const memberInputRef = useRef<HTMLInputElement | null>(null)
+  const memberSearchTimerRef = useRef<number | null>(null)
+  const memberSearchSeqRef = useRef(0)
   const [lockedDays, setLockedDays] = useState<LockedDay[]>([])
   const [note, setNote] = useState('')
   const [coachOptions, setCoachOptions] = useState<Instructor[]>([])
@@ -259,10 +280,74 @@ export function BookingOfferToolbarButton({
     setRemoteRoster([])
     setRosterLoading(false)
     setSelectedTimes(DEFAULT_SELECTED_TIMES)
+    setCustomTime('')
+    setCustomTimeError(null)
+    setMemberQuery('')
+    setMemberResults([])
+    setMemberSearching(false)
+    setMemberSearchOpen(false)
+    setMemberError(null)
+    setSelectedMember(null)
+    setMemberWarning(null)
     void getInstructors({ isActive: true, calendar: true, limit: 80 }).then((list) => {
       setCoachOptions(list)
     })
   }, [open])
+
+  // 회원 검색 — 입력이 멈추면 250ms 뒤 부분 일치·초성 검색(서버). 늦게 온 이전 응답은 버린다.
+  function handleMemberQueryChange(value: string) {
+    setMemberQuery(value)
+    setMemberError(null)
+    if (memberSearchTimerRef.current !== null) {
+      window.clearTimeout(memberSearchTimerRef.current)
+      memberSearchTimerRef.current = null
+    }
+    const q = value.trim()
+    const seq = memberSearchSeqRef.current + 1
+    memberSearchSeqRef.current = seq
+    if (!q) {
+      setMemberResults([])
+      setMemberSearchOpen(false)
+      setMemberSearching(false)
+      return
+    }
+    setMemberSearching(true)
+    memberSearchTimerRef.current = window.setTimeout(() => {
+      memberSearchTimerRef.current = null
+      void searchBookingOfferMembers(q)
+        .then((result) => {
+          if (seq !== memberSearchSeqRef.current) return
+          setMemberSearching(false)
+          if (result.error) {
+            setMemberError(result.error)
+            setMemberResults([])
+            setMemberSearchOpen(false)
+            return
+          }
+          setMemberError(null)
+          setMemberResults(result.items ?? [])
+          setMemberSearchOpen(true)
+        })
+        .catch(() => {
+          if (seq !== memberSearchSeqRef.current) return
+          setMemberSearching(false)
+          setMemberError('회원을 검색하지 못했습니다. 잠시 후 다시 시도해 주세요.')
+          setMemberResults([])
+          setMemberSearchOpen(false)
+        })
+    }, 250)
+  }
+
+  // 닫힘·언마운트 시 남은 검색 타이머 정리
+  useEffect(() => {
+    return () => {
+      if (memberSearchTimerRef.current !== null) {
+        window.clearTimeout(memberSearchTimerRef.current)
+        memberSearchTimerRef.current = null
+      }
+      memberSearchSeqRef.current += 1
+    }
+  }, [])
 
   useEffect(() => {
     if (useLiveLessons) {
@@ -367,17 +452,68 @@ export function BookingOfferToolbarButton({
     )
   }
 
+  /** 추가 시간 — 1600→16:00, 930→09:30, 16→16:00, 16.30→16:30 로 바꿔 선택에 넣는다 */
   function addCustomTime() {
-    const match = customTime.trim().match(/^(\d{1,2}):(\d{2})$/)
-    if (!match) {
-      toast.error('시간은 HH:MM 형식으로 입력해 주세요. 예: 10:30')
+    const parsed = normalizeBookingTimeInput(customTime)
+    if (!parsed.ok) {
+      setCustomTimeError(parsed.error)
       return
     }
-    const normalized = `${String(Number(match[1])).padStart(2, '0')}:${match[2]}`
+    setCustomTimeError(null)
+    if (selectedTimes.includes(parsed.time)) {
+      toast.message(`${parsed.time} 은(는) 이미 선택된 시간이에요.`)
+      setCustomTime('')
+      return
+    }
     setSelectedTimes((prev) =>
-      prev.includes(normalized) ? prev : [...prev, normalized].sort(),
+      prev.includes(parsed.time) ? prev : [...prev, parsed.time].sort(),
     )
     setCustomTime('')
+  }
+
+  /** 입력칸을 벗어나면 표시만 HH:MM 으로 다듬는다 (잘못된 값은 인라인 안내) */
+  function handleCustomTimeBlur() {
+    const raw = customTime.trim()
+    if (!raw) {
+      setCustomTimeError(null)
+      return
+    }
+    const parsed = normalizeBookingTimeInput(raw)
+    if (parsed.ok) {
+      setCustomTime(parsed.time)
+      setCustomTimeError(null)
+      return
+    }
+    setCustomTimeError(parsed.error)
+  }
+
+  /** 검색 결과에서 회원 선택 — 남은 세션을 최신 값으로 한 번 더 읽는다 */
+  async function handleSelectMember(option: BookingOfferMemberSummary) {
+    if (memberSearchTimerRef.current !== null) {
+      window.clearTimeout(memberSearchTimerRef.current)
+      memberSearchTimerRef.current = null
+    }
+    memberSearchSeqRef.current += 1
+    const seq = memberSearchSeqRef.current
+    setSelectedMember(option)
+    setMemberQuery('')
+    setMemberResults([])
+    setMemberSearchOpen(false)
+    setMemberError(null)
+    setMemberWarning(null)
+    try {
+      const result = await getBookingOfferMemberSummary(option.id)
+      if (seq === memberSearchSeqRef.current && result.member) setSelectedMember(result.member)
+    } catch {
+      // 방금 고른 검색 결과값을 그대로 둔다
+    }
+  }
+
+  function clearSelectedMember() {
+    memberSearchSeqRef.current += 1
+    setSelectedMember(null)
+    setMemberWarning(null)
+    requestAnimationFrame(() => memberInputRef.current?.focus())
   }
 
   function handleLockToggle() {
@@ -469,15 +605,17 @@ export function BookingOfferToolbarButton({
         slots,
         note: note || undefined,
         instructorId: instructorId || null,
+        memberId: selectedMember?.id ?? null,
       })
       if (result.error || !result.url) {
         toast.error(result.error ?? '생성에 실패했습니다.')
         return
       }
       setCreatedUrl(result.url)
+      setMemberWarning(result.memberSaved === false ? result.memberWarning ?? null : null)
       try {
-        await navigator.clipboard.writeText(result.url)
-        toast.success('예약 링크가 복사되었습니다.')
+        await navigator.clipboard.writeText(buildBookingLinkShareText(result.url))
+        toast.success('예약 링크가 복사되었습니다. (만료 안내 포함)')
       } catch {
         toast.success('예약 링크가 생성되었습니다.')
       }
@@ -518,6 +656,14 @@ export function BookingOfferToolbarButton({
       setProtectedCounts(locked)
       setNote(detail.note ?? '')
       setInstructorId(detail.instructorId ?? '')
+      setSelectedMember(detail.member ?? null)
+      setMemberQuery('')
+      setMemberResults([])
+      setMemberSearchOpen(false)
+      setMemberError(null)
+      setMemberWarning(null)
+      setCustomTime('')
+      setCustomTimeError(null)
       setCreatedUrl(null)
       clearDraft()
       setSelectedTimes(DEFAULT_SELECTED_TIMES)
@@ -541,6 +687,14 @@ export function BookingOfferToolbarButton({
     setRemoteRoster([])
     setRosterLoading(false)
     setSelectedTimes(DEFAULT_SELECTED_TIMES)
+    setCustomTime('')
+    setCustomTimeError(null)
+    setSelectedMember(null)
+    setMemberQuery('')
+    setMemberResults([])
+    setMemberSearchOpen(false)
+    setMemberError(null)
+    setMemberWarning(null)
   }
 
   function handleCancelEdit() {
@@ -578,6 +732,7 @@ export function BookingOfferToolbarButton({
         slots,
         note: note || undefined,
         instructorId: instructorId || null,
+        memberId: selectedMember?.id ?? null,
       })
       if (result.error || !result.url) {
         toast.error(result.error ?? '수정에 실패했습니다.')
@@ -594,8 +749,9 @@ export function BookingOfferToolbarButton({
 
   async function handleCopy(url: string) {
     try {
-      await navigator.clipboard.writeText(url)
-      toast.success('링크가 복사되었습니다.')
+      // 링크 첫 줄 그대로 + 둘째 줄에 짧은 만료 안내문
+      await navigator.clipboard.writeText(buildBookingLinkShareText(url))
+      toast.success('링크가 복사되었습니다. (만료 안내 포함)')
     } catch {
       toast.error('복사에 실패했습니다. 링크를 길게 눌러 복사해 주세요.')
     }
@@ -680,6 +836,102 @@ export function BookingOfferToolbarButton({
               </Button>
             </div>
           ) : null}
+
+          {/* 회원 검색(선택) — 지정하면 받는 분은 이름·나이 입력 없이 시간만 골라 예약 */}
+          <div>
+            <Label htmlFor="booking-offer-member-search" className="mb-2 block">
+              회원 검색(선택)
+            </Label>
+            {selectedMember ? (
+              <div className="flex items-start justify-between gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-muted-foreground">지정된 회원</p>
+                  <p className="mt-0.5 break-keep text-sm font-semibold leading-snug">
+                    {selectedMember.name}
+                  </p>
+                  {formatBookingMemberMeta(selectedMember) ? (
+                    <p className="mt-0.5 break-keep text-xs leading-snug text-muted-foreground">
+                      {formatBookingMemberMeta(selectedMember)}
+                    </p>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 w-7 shrink-0 p-0"
+                  aria-label="회원 지정 해제"
+                  title="회원 지정 해제"
+                  onClick={clearSelectedMember}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden
+                  />
+                  <Input
+                    id="booking-offer-member-search"
+                    ref={memberInputRef}
+                    value={memberQuery}
+                    onChange={(e) => handleMemberQueryChange(e.target.value)}
+                    placeholder="이름 또는 초성 (예: 홍길동, ㅎㄱㄷ)"
+                    autoComplete="off"
+                    className="h-9 pl-8 pr-8"
+                  />
+                  {memberSearching ? (
+                    <Loader2
+                      className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-muted-foreground"
+                      aria-hidden
+                    />
+                  ) : null}
+                </div>
+                {memberError ? (
+                  <p role="alert" className="mt-1.5 text-[11px] text-red-500">
+                    {memberError}
+                  </p>
+                ) : null}
+                {memberSearchOpen && memberResults.length > 0 ? (
+                  <ul
+                    className="mt-1.5 max-h-44 overflow-y-auto rounded-md border bg-popover p-1"
+                    aria-label="회원 검색 결과"
+                  >
+                    {memberResults.map((member) => (
+                      <li key={member.id}>
+                        <button
+                          type="button"
+                          onClick={() => void handleSelectMember(member)}
+                          className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted"
+                        >
+                          <span className="min-w-0 truncate font-medium">{member.name}</span>
+                          <span className="shrink-0 text-[11px] text-muted-foreground">
+                            {formatBookingMemberMeta(member)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {memberQuery.trim() &&
+                memberSearchOpen &&
+                !memberSearching &&
+                !memberError &&
+                memberResults.length === 0 ? (
+                  <p className="mt-1.5 text-[11px] text-muted-foreground">
+                    검색 결과가 없습니다.
+                  </p>
+                ) : null}
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  회원을 지정하면 받는 분은 이름·나이 입력 없이 시간만 골라 바로 예약합니다.
+                </p>
+              </>
+            )}
+          </div>
+
           <div>
             <Label className="mb-2 block">담당 강사</Label>
             <Select
@@ -897,15 +1149,40 @@ export function BookingOfferToolbarButton({
             </div>
             <div className="mt-2 flex gap-2">
               <Input
+                id="booking-offer-custom-time"
                 value={customTime}
-                onChange={(e) => setCustomTime(e.target.value)}
+                onChange={(e) => {
+                  setCustomTime(e.target.value)
+                  if (customTimeError) setCustomTimeError(null)
+                }}
+                onBlur={handleCustomTimeBlur}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                  e.preventDefault()
+                  addCustomTime()
+                }}
                 placeholder="추가 시간 HH:MM"
-                className="h-9"
+                aria-invalid={customTimeError ? true : undefined}
+                aria-describedby={customTimeError ? 'booking-offer-custom-time-error' : undefined}
+                autoComplete="off"
+                className={cn('h-9 min-w-0 flex-1', customTimeError && 'border-red-500')}
               />
-              <Button type="button" variant="outline" className="h-9" onClick={addCustomTime}>
+              <Button type="button" variant="outline" className="h-9 shrink-0" onClick={addCustomTime}>
                 추가
               </Button>
             </div>
+            {customTimeError ? (
+              <p
+                id="booking-offer-custom-time-error"
+                role="alert"
+                className="mt-1.5 text-[11px] leading-snug text-red-500"
+              >
+                {customTimeError}
+              </p>
+            ) : null}
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              1600 → 16:00 · 930 → 09:30 · 16.30 → 16:30 처럼 숫자만 넣어도 자동 변환됩니다.
+            </p>
           </div>
 
           <Button
@@ -1040,10 +1317,32 @@ export function BookingOfferToolbarButton({
             )}
           </Button>
 
+          <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+            <Clock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+            <span>{BOOKING_LINK_EXPIRY_NOTICE}</span>
+          </p>
+
+          {memberWarning ? (
+            <p
+              role="alert"
+              className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300"
+            >
+              {memberWarning} 지금 만든 링크는 일반 예약 링크로 동작합니다.
+            </p>
+          ) : null}
+
           {createdUrl ? (
             <div className="rounded-md border bg-muted/40 p-3">
               <p className="mb-1 text-xs font-medium">생성된 링크</p>
+              {selectedMember ? (
+                <p className="mb-1 break-keep text-[11px] text-muted-foreground">
+                  지정 회원 · {formatBookingMemberMeta(selectedMember)}
+                </p>
+              ) : null}
               <p className="break-all text-xs text-muted-foreground">{createdUrl}</p>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                복사하면 링크 아래에 만료 안내문도 함께 복사됩니다.
+              </p>
               <Button
                 type="button"
                 variant="outline"
@@ -1093,6 +1392,14 @@ export function BookingOfferToolbarButton({
                           </li>
                         ))}
                       </ul>
+                    ) : null}
+                    {offer.member ? (
+                      <p className="mt-1 break-keep text-[11px] text-muted-foreground">
+                        지정 회원 · {offer.member.name}
+                        {formatBookingMemberMeta(offer.member)
+                          ? ` · ${formatBookingMemberMeta(offer.member)}`
+                          : ''}
+                      </p>
                     ) : null}
                     <p className="truncate text-muted-foreground">{offer.url}</p>
                   </div>
