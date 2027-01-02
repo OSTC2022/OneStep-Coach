@@ -126,3 +126,19 @@ test('웹훅 팬아웃은 새 동일인 리졸버를 사용한다 (source wiring
   assert.match(bridge, /crew_garmin_connections[\s\S]*?garmin_user_id/, '크루원 직접 연동을 먼저 본다')
   assert.match(bridge, /linkedGuid !== guid/, '다른 가민 계정으로 이미 연동된 크루원은 건너뛴다')
 })
+
+test('무소속 회원(대표 크루 없음)도 가민 러닝을 개인 기록(crew_id NULL)으로 팬아웃한다 (source wiring)', () => {
+  const bridge = read('lib/garmin/booster-bridge.ts')
+  // 예전: 대표 크루가 없으면 skipped:'no_crew' 로 기록을 버렸다 → 이제 개인 기록으로 적재
+  assert.doesNotMatch(bridge, /skipped:\s*'no_crew'/, '무소속 차단 제거')
+  assert.match(bridge, /let competitionCrewId: string \| null = member\.crew_id \?\? null/)
+  assert.match(bridge, /crew_id:\s*competitionCrewId,/, '무소속은 crew_id NULL 로 적재')
+  assert.match(bridge, /const season = competitionCrewId \? await findActiveCrewSeasonForDate/, '무소속은 시즌 점수 계산 없음')
+  assert.match(bridge, /const entry = season && competitionCrewId \? await getCrewSeasonEntry/, '무소속은 시즌 entry 없음')
+  // 가민 연동 저장 행도 crew_id NULL 허용 (연동 콜백은 crew_members.crew_id 를 그대로 넘긴다)
+  assert.match(bridge, /crewId: string \| null/)
+  assert.match(bridge, /crew_id: string \| null/)
+  const callback = read('app/api/garmin/callback/route.ts')
+  assert.match(callback, /crewId: crewMember\.crew_id,/)
+  assert.match(callback, /mode: 'booster'|handleBoosterCallback/)
+})

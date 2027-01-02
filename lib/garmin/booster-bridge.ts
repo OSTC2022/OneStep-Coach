@@ -46,7 +46,8 @@ import { getStoredActivityDetailsFragment } from '@/lib/garmin/activity-details-
 
 export type CrewMemberRow = {
   id: string
-  crew_id: string
+  /** 대표 크루 id — NULL 이면 무소속 회원 (개인 기록만 적재) */
+  crew_id: string | null
   name: string
   team_id: string | null
   garmin_link_token: string
@@ -54,7 +55,8 @@ export type CrewMemberRow = {
 
 export type CrewGarminConnectionRow = {
   id: string
-  crew_id: string
+  /** 연동 당시 대표 크루 id — NULL 이면 무소속 회원의 개인 가민 연동 */
+  crew_id: string | null
   member_id: string
   garmin_user_id: string
   access_token: string
@@ -270,7 +272,8 @@ export async function getCrewMemberById(memberId: string): Promise<CrewMemberRow
 
 export async function upsertCrewGarminConnection(input: {
   memberId: string
-  crewId: string
+  /** NULL 허용 — 무소속 회원도 개인 가민 연동을 저장한다 (crew_id NULL) */
+  crewId: string | null
   garminUserId: string
   accessToken: string
   refreshToken: string
@@ -713,9 +716,8 @@ export async function applyGarminActivityToCrewBattle(input: {
   } catch (error) {
     console.error('[garmin] crewhub competition membership failed', error)
   }
-  if (!competitionCrewId) {
-    return { known: true, applied: false, skipped: 'no_crew' }
-  }
+  // 무소속 회원(대표 크루 없음)도 가민 러닝을 개인 기록으로 적재한다 — crew_id NULL · 시즌 점수 없음.
+  //  · 어느 크루 집계에도 섞이지 않도록 crew_id·season_id·team_id 를 모두 NULL 로 둔다.
 
   const activity = input.activity
   const category = classifyCrewGarminActivity(
@@ -783,8 +785,8 @@ export async function applyGarminActivityToCrewBattle(input: {
 
   // 대항전 시즌 매칭(시즌 점수용) — 지금 진행 중(active)이고 활동 시각·날짜가 시즌 기간 안일 때만 season_id 를 붙인다.
   // 시즌이 종료됐거나 시작 전이어도 활동 로그 적재(개인 월간 마일리지)는 절대 막지 않는다.
-  const season = await findActiveCrewSeasonForDate(activityDate, new Date(), activityAt)
-  const entry = season ? await getCrewSeasonEntry(season.id, competitionCrewId) : null
+  const season = competitionCrewId ? await findActiveCrewSeasonForDate(activityDate, new Date(), activityAt) : null
+  const entry = season && competitionCrewId ? await getCrewSeasonEntry(season.id, competitionCrewId) : null
 
   // 개인 마일리지 = 실제 원거리 100% (어떤 룰도 적용하지 않는다).
   // 시즌/대항전 점수(season_counted_km)만 "진행 중 시즌 + 참전 크루(entry)"일 때, 그 시즌/크루가 설정한 룰로 계산한다.
