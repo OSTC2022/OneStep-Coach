@@ -19,7 +19,10 @@ import {
   findGoogleCalendarEventLink,
   saveGoogleCalendarEventLink,
 } from '@/lib/google-calendar/event-links'
-import { APP_DELETE_TOMBSTONE_PREFIX } from '@/lib/google-calendar/deleted-events'
+import {
+  APP_DELETE_TOMBSTONE_PREFIX,
+  recordGoogleSelfDeletedEvents,
+} from '@/lib/google-calendar/deleted-events'
 import { lessonToGoogleEventBody } from '@/lib/google-calendar/lesson-push-mapper'
 import {
   googleEventUpdatedAt,
@@ -186,6 +189,10 @@ async function moveLessonEventToCalendar(
     )
     try {
       await deleteGoogleCalendarEvent(accessToken, sourceCalendarId, eventId)
+      // 앱이 스스로 지운 원본 이벤트의 취소 웹훅(에코)이 되돌아와도 되살리지 않도록 기록
+      await recordGoogleSelfDeletedEvents([
+        { googleEventId: eventId, googleCalendarId: sourceCalendarId },
+      ])
     } catch (deleteError) {
       if (!isGoogleCalendarDeleteAlreadyGone(deleteError)) {
         console.warn(
@@ -340,6 +347,9 @@ async function removeDuplicateGoogleEvents(
     if (!event.id || event.id === keepEventId) continue
       try {
         await deleteGoogleCalendarEvent(accessToken, calendarId, event.id)
+        await recordGoogleSelfDeletedEvents([
+          { googleEventId: event.id, googleCalendarId: calendarId },
+        ])
     } catch (error) {
       if (isGoogleCalendarDeleteAlreadyGone(error)) {
         continue
@@ -480,6 +490,9 @@ async function pushLessonToGoogleInternal(lessonId: string): Promise<void> {
               googleCalendarId,
               googleEventId,
             )
+            await recordGoogleSelfDeletedEvents([
+              { googleEventId, googleCalendarId },
+            ])
           } catch (error) {
             if (!isGoogleCalendarDeleteAlreadyGone(error)) {
               console.warn('[google-calendar] duplicate event cleanup failed', googleEventId, error)
