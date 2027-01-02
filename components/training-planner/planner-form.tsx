@@ -1,7 +1,10 @@
 'use client'
 
-import { PLANNER_DURATIONS, PLANNER_GOAL_DISTANCES, PLANNER_WEEKDAYS, MUSCLE_CONDITION_LABELS, STRENGTH_LEVEL_LABELS, type PlannerDurationKey, type PlannerGoalDistance, type PlannerMuscleCondition, type PlannerStrengthLevel, type PlannerWeekday } from '@/lib/training-planner-patterns'
-import type { PlannerInput } from '@/lib/training-planner'
+import { PLANNER_DURATIONS, PLANNER_GOAL_DISTANCES, PLANNER_WEEKDAYS, MUSCLE_CONDITION_LABELS, STRENGTH_LEVEL_LABELS, PLANNER_WEIGHT_TIER_IDS, PLANNER_WEIGHT_TIERS, resolveWeightTier, weightTierBandFor, type PlannerDurationKey, type PlannerGoalDistance, type PlannerMuscleCondition, type PlannerStrengthLevel, type PlannerWeekday } from '@/lib/training-planner-patterns'
+import { suggestWeightTierForGoal, normalizePlannerIntensityMode, buildPlannerSafetyWarnings, PLANNER_INTENSITY_MODES, PLANNER_INTENSITY_PROFILES, PLANNER_INJURY_STATUSES, PLANNER_RUNNING_EXPERIENCES, type PlannerInput } from '@/lib/training-planner'
+import { PLANNER_INTENSITY_COPY, PLANNER_SAFETY_COPY } from '@/lib/planner-korean-copy'
+import { plannerIntensityHint, plannerIntensityLabel, plannerIntensityWarning, plannerIntensityVolumeLine } from '@/lib/planner-intensity-labels'
+import { plannerRunningExperienceLabel, plannerSafetyWarningClass, plannerShortPlanNotice } from '@/lib/planner-safety-labels'
 import { splitHms } from '@/lib/vdot'
 import { Chip, FieldLabel, NumInput, TimeFields } from './planner-ui'
 
@@ -86,6 +89,19 @@ export function PlannerForm({
 }) {
   const goalHms = splitHms(draft.goalSeconds)
   const currentHms = splitHms(draft.currentSeconds ?? 0)
+  const intensityMode = normalizePlannerIntensityMode(draft.intensityMode)
+  const intensityWarning = plannerIntensityWarning(intensityMode)
+  const totalWeeks = draft.weeksOverride ?? PLANNER_DURATIONS[draft.duration].weeks
+  const shortPlanNotice = plannerShortPlanNotice(totalWeeks, draft.runningExperience)
+  const safetyWarnings = buildPlannerSafetyWarnings({
+    intensityMode,
+    runningExperience: draft.runningExperience,
+    injuryStatus: draft.injuryStatus,
+  })
+  const weightTier = resolveWeightTier(draft.weightTier)
+  const weightTierDef = PLANNER_WEIGHT_TIERS[weightTier]
+  const weightBand = weightTierBandFor(weightTier, draft.gender)
+  const suggestedTier = suggestWeightTierForGoal(draft.goalDistance, draft.goalSeconds)
   const goalPresets = PLANNER_GOAL_DISTANCES[draft.goalDistance].presets
   const pointDays = draft.pointDays
 
@@ -360,6 +376,39 @@ export function PlannerForm({
                 />
               </label>
             </div>
+            <div className="flex flex-col gap-1.5" data-testid="weight-tier-group">
+              <FieldLabel>체중 기준 수준 (러너 유형)</FieldLabel>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="체중 기준 수준">
+                {PLANNER_WEIGHT_TIER_IDS.map((t) => (
+                  <Chip
+                    key={t}
+                    active={weightTier === t}
+                    onClick={() => onPatch({ weightTier: t })}
+                    ariaLabel={PLANNER_WEIGHT_TIERS[t].hint}
+                    dataTestId={`weight-tier-${t}`}
+                  >
+                    {PLANNER_WEIGHT_TIERS[t].label}
+                  </Chip>
+                ))}
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-500" data-testid="weight-tier-band">
+                {draft.gender === 'male' ? '남' : '여'} · BMI {weightBand.low.toFixed(1)}~{weightBand.high.toFixed(1)} · 체지방 참고{' '}
+                {weightBand.bodyFatLow}~{weightBand.bodyFatHigh}% · {weightTierDef.hint}
+              </p>
+              {suggestedTier !== weightTier ? (
+                <p className="text-[11px] leading-relaxed text-sky-700" data-testid="weight-tier-suggest">
+                  목표 기록 기준 추천: {PLANNER_WEIGHT_TIERS[suggestedTier].label}
+                  <button
+                    type="button"
+                    onClick={() => onPatch({ weightTier: suggestedTier })}
+                    data-testid="weight-tier-apply"
+                    className="ml-1.5 font-bold underline underline-offset-2 hover:text-sky-900"
+                  >
+                    적용
+                  </button>
+                </p>
+              ) : null}
+            </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <label className="flex flex-col gap-1">
                 <FieldLabel>나이 (선택)</FieldLabel>
@@ -375,7 +424,7 @@ export function PlannerForm({
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <FieldLabel>체지방률 (선택)</FieldLabel>
+                <FieldLabel>체지방률 (선택 · 참고 {weightBand.bodyFatLow}~{weightBand.bodyFatHigh}%)</FieldLabel>
                 <NumInput
                   value={draft.bodyFatPct ?? null}
                   onChange={(v) => onPatch({ bodyFatPct: v })}
@@ -435,6 +484,122 @@ export function PlannerForm({
             </div>
           </div>
         </Block>
+
+        {/* 5. 훈련 강도 · 양 — 4단계 프로필 (표준이 기존 계산과 100% 동일) */}
+        <div className="lg:col-span-2">
+          <Block step="5" title={PLANNER_INTENSITY_COPY.title}>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="group" aria-label={PLANNER_INTENSITY_COPY.title} data-testid="planner-intensity-group">
+              {PLANNER_INTENSITY_MODES.map((mode) => {
+                const profile = PLANNER_INTENSITY_PROFILES[mode]
+                const active = intensityMode === mode
+                const warn = profile.injuryWarning
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`planner-intensity-${mode}`}
+                    onClick={() => onPatch({ intensityMode: mode })}
+                    className={
+                      'rounded-xl border px-2 py-2 text-left transition ' +
+                      (active
+                        ? warn
+                          ? 'border-orange-500 bg-orange-500 text-white shadow-sm'
+                          : 'border-sky-500 bg-sky-500 text-white shadow-sm'
+                        : warn
+                          ? 'border-orange-300 bg-orange-50/70 text-orange-900 hover:border-orange-400 hover:bg-orange-50'
+                          : 'border-sky-200 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50')
+                    }
+                  >
+                    <span className="block text-[13px] leading-none font-extrabold">{plannerIntensityLabel(mode)}</span>
+                    <span
+                      className={
+                        'mt-1 block text-[10.5px] leading-tight font-semibold tabular-nums ' +
+                        (active ? 'text-white/85' : 'text-slate-500')
+                      }
+                    >
+                      {plannerIntensityVolumeLine(profile)}
+                    </span>
+                    {warn ? (
+                      <span className={'mt-1 block text-[10px] leading-tight font-extrabold ' + (active ? 'text-white' : 'text-orange-700')}>
+                        ⚠️
+                      </span>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-2 text-[11.5px] leading-relaxed text-slate-600" data-testid="planner-intensity-hint">
+              {plannerIntensityHint(intensityMode)}
+            </p>
+            {intensityWarning ? (
+              <p
+                data-testid="planner-intensity-warning"
+                className="mt-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-[11.5px] leading-relaxed font-bold break-keep text-orange-800"
+              >
+                ⚠️ {intensityWarning}
+              </p>
+            ) : null}
+
+            {/* 러닝 경력 · 부상 상태 (선택) — 조합에 따른 실시간 안전 경고 */}
+            <div className="mt-3 space-y-2.5 border-t border-sky-100 pt-3" data-testid="planner-safety-section">
+              <div className="flex flex-col gap-1.5">
+                <FieldLabel>{PLANNER_SAFETY_COPY.experienceLabel}</FieldLabel>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label={PLANNER_SAFETY_COPY.experienceLabel}>
+                  {PLANNER_RUNNING_EXPERIENCES.map((key) => (
+                    <Chip
+                      key={key}
+                      active={draft.runningExperience === key}
+                      onClick={() => onPatch({ runningExperience: draft.runningExperience === key ? null : key })}
+                      dataTestId={`planner-experience-${key}`}
+                    >
+                      {plannerRunningExperienceLabel(key) ?? key}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <FieldLabel>{PLANNER_SAFETY_COPY.injuryLabel}</FieldLabel>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label={PLANNER_SAFETY_COPY.injuryLabel}>
+                  {PLANNER_INJURY_STATUSES.map((key) => (
+                    <Chip
+                      key={key}
+                      active={draft.injuryStatus === key}
+                      onClick={() => onPatch({ injuryStatus: draft.injuryStatus === key ? null : key })}
+                      dataTestId={`planner-injury-${key}`}
+                    >
+                      {key === 'none'
+                        ? PLANNER_SAFETY_COPY.injuryNone
+                        : key === 'minor'
+                          ? PLANNER_SAFETY_COPY.injuryMinor
+                          : PLANNER_SAFETY_COPY.injuryRecovering}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1.5" data-testid="planner-safety-warnings">
+                {safetyWarnings.map((w) => (
+                  <p key={w.code} data-testid={`planner-safety-warning-${w.code}`} className={plannerSafetyWarningClass(w.level)}>
+                    ⚠️ {w.text}
+                  </p>
+                ))}
+              </div>
+              {shortPlanNotice ? (
+                <p
+                  data-testid="planner-short-plan-notice"
+                  className={
+                    'rounded-xl px-3 py-2 text-[11.5px] leading-relaxed font-semibold break-keep ' +
+                    (shortPlanNotice.tone === 'warn'
+                      ? 'border border-orange-300 bg-orange-50 text-orange-800'
+                      : 'border border-sky-200 bg-sky-50 text-sky-800')
+                  }
+                >
+                  {shortPlanNotice.text}
+                </p>
+              ) : null}
+            </div>
+          </Block>
+        </div>
       </div>
 
       {errors.length > 0 ? (

@@ -2,6 +2,7 @@
 
 import { formatDurationLabel, formatKm, type PlannerDay, type PlannerMonth, type PlannerWeek, type TrainingPlan } from '@/lib/training-planner'
 import { Card, KindBadge } from './planner-ui'
+import { TrainingSessionSteps } from './training-session-steps'
 
 export type PlannerView = 'month' | 'week' | 'day'
 
@@ -58,14 +59,12 @@ function DayCard({ day }: { day: PlannerDay }) {
         </div>
       </div>
 
-      <ul className="mt-2 space-y-0.5 text-[12px] leading-relaxed text-slate-700">
-        {day.main.map((line, i) => (
-          <li key={i} className="flex gap-1.5">
-            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-sky-400" />
-            <span className="min-w-0 break-keep">{line}</span>
-          </li>
-        ))}
-      </ul>
+      {/* 5단계 실행 풀이 → 색상 배지 스텝 카드 · 1km/400m 페이스 미니 칩 · 📖 용어 설명 박스 */}
+      <TrainingSessionSteps
+        lines={day.main}
+        testIdPrefix={`planner-day-${day.weekday}`}
+        className="mt-2"
+      />
 
       {day.kind !== 'rest' && (day.paceText || day.hrText) ? (
         <div className="mt-2 flex flex-wrap gap-1.5">

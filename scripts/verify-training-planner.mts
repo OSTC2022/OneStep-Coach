@@ -179,7 +179,7 @@ check('6개월: 기초 → 근질 → 지구력 → VO₂ → 특화 → 테이�
     plan.phases.map((p: any) => p.id),
     ['base', 'hills', 'endurance', 'vo2', 'specific', 'taper'],
   )
-  assert.equal(plan.phases[plan.phases.length - 1].weeks, 2)
+  assert.equal(plan.phases[plan.phases.length - 1].weeks, 3)
 })
 
 check('1개월: 점검(지구력) → VO₂ → 특화 → 테이퍼 4주', () => {

@@ -17,6 +17,8 @@ import { isMemberPortalRole } from '@/lib/member-portal-routes'
 import { MemberMyPage } from '@/app/dashboard/my/member-my-page'
 import { parseRunningPortalTab } from '@/lib/running-portal-tabs'
 import { loadVdotDetailData } from '@/lib/vdot-detail-data'
+import { getKstDateKey } from '@/lib/date'
+import { buildMemberWeeklyTrainingPreview } from '@/lib/running-portal-training-preview'
 
 export const dynamic = 'force-dynamic'
 
@@ -69,12 +71,19 @@ export default async function StaffRunningPortalPage({ searchParams }: RunningPo
           : Promise.resolve(null),
       ])
 
+    const weeklyTrainingPreview = buildMemberWeeklyTrainingPreview({
+      member: portalData.member,
+      pbRecords: runningLeagueHome?.pbRecords ?? [],
+      todayKst: getKstDateKey(),
+    })
+
     return (
       <div className="p-4 md:p-6">
         <MemberMyPage
           data={portalData}
           role={profile.role}
           runningLeagueHome={runningLeagueHome}
+          weeklyTrainingPreview={weeklyTrainingPreview}
           centerTrainingSchedule={centerTrainingSchedule}
           marathonSchedule={marathonSchedule}
           portalDisplay={portalDisplay}
@@ -143,11 +152,18 @@ export default async function StaffRunningPortalPage({ searchParams }: RunningPo
     )
   }
 
+  const weeklyTrainingPreview = buildMemberWeeklyTrainingPreview({
+    member: data.member,
+    pbRecords: runningLeagueHome?.pbRecords ?? [],
+    todayKst: getKstDateKey(),
+  })
+
   return (
     <MemberMyPage
       data={data}
       role="adult_member"
       runningLeagueHome={runningLeagueHome}
+      weeklyTrainingPreview={weeklyTrainingPreview}
       centerTrainingSchedule={centerTrainingSchedule}
       marathonSchedule={marathonSchedule}
       portalDisplay={portalDisplay}

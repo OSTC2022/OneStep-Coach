@@ -6,10 +6,13 @@ import {
   buildTrainingPlan,
   formatRaceTime,
   nextMondayFrom,
+  plannerProgramTierLabel,
   validatePlannerInput,
   type PlannerInput,
   type TrainingPlan,
 } from '@/lib/training-planner'
+import { PLANNER_PLAN_BASIS_LINE } from '@/lib/planner-korean-copy'
+import { plannerIntensityBadge } from '@/lib/planner-intensity-labels'
 import {
   buildMonthCopyText,
   buildPlanCsv,
@@ -37,6 +40,7 @@ function makeDefaultInput(todayKst: string): PlannerInput {
     gender: 'male',
     heightCm: 175,
     weightKg: 70,
+    weightTier: 'general',
     strengthLevel: 3,
     muscleCondition: 'good',
     age: null,
@@ -44,6 +48,9 @@ function makeDefaultInput(todayKst: string): PlannerInput {
     maxHr: null,
     duration: '4m',
     startDate: nextMondayFrom(todayKst),
+    intensityMode: 'balanced',
+    runningExperience: null,
+    injuryStatus: null,
   }
 }
 
@@ -273,9 +280,17 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
           </h1>
           <p className="mt-1 max-w-3xl break-keep text-[12px] leading-relaxed text-slate-500">
             엑셀 62개(원스텝 썸머 · 넥스트스탭 · 넥스트 선수반 1기) 패턴과 트레이닝 랩 페이스로 1~6개월의{' '}
-            <b className="text-slate-700">월간 · 주간 · 일간</b> 훈련 스케줄을 생성합니다. 스타일 <b className="text-slate-700">엑셀(.xlsx)</b>
-            은 「요약 · 주간 스케줄 표 · 일간 상세 · 코칭 가이드」 4시트로 회원에게 바로 보낼 수 있습니다. 관리자 계정에만 노출되며, DB에는
-            아무것도 저장하지 않습니다(프리셋은 이 브라우저에만 저장).
+            <b className="text-slate-700">월간 · 주간 · 일간</b> 훈련 스케줄을 생성합니다. 목표 기록에 따라{' '}
+            <b className="text-slate-700">4종목(5K·10K·하프·풀) × 3레벨(입문·기록형·스페셜)</b> 엔진이 자동으로 세션을 고르고,
+            일간 상세는 <b className="text-slate-700">5단계 실행 풀이 스텝 카드</b>(1km·400m 페이스 칩 · 📖 용어 설명)로 보여 줍니다.
+            스타일 <b className="text-slate-700">엑셀(.xlsx)</b>은 「요약 · 주간 스케줄 표 · 일간 상세 · 코칭 가이드」 4시트로 회원에게 바로 보낼 수 있습니다.
+            관리자 계정에만 노출되며, DB에는 아무것도 저장하지 않습니다(프리셋은 이 브라우저에만 저장).
+          </p>
+          <p
+            data-testid="planner-basis"
+            className="mt-1.5 inline-flex flex-wrap items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[10.5px] font-bold text-sky-800"
+          >
+            📚 근거: {PLANNER_PLAN_BASIS_LINE}
           </p>
         </header>
 
@@ -299,10 +314,29 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
         {plan ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2" data-testid="planner-toolbar">
-              <h2 className="text-[15px] font-extrabold text-slate-900">
-                {plan.input.athleteName ? `${plan.input.athleteName} · ` : ''}
-                {plan.goal.label} {plan.goal.timeLabel} · {plan.weeksCount}주 스케줄
-              </h2>
+              <div className="min-w-0">
+                <h2 className="text-[15px] font-extrabold text-slate-900">
+                  {plan.input.athleteName ? `${plan.input.athleteName} · ` : ''}
+                  {plan.goal.label} {plan.goal.timeLabel} · {plan.weeksCount}주 스케줄
+                </h2>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="planner-tier-badges">
+                  {plannerProgramTierLabel(plan.programTier) ? (
+                    <span
+                      data-testid="planner-program-tier"
+                      className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10.5px] font-bold leading-none text-violet-800"
+                    >
+                      {plan.goal.label} · {plannerProgramTierLabel(plan.programTier)} 엔진
+                    </span>
+                  ) : null}
+                  <span
+                    data-testid="planner-intensity-badge"
+                    className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] font-bold leading-none text-sky-800"
+                  >
+                    {plannerIntensityBadge(plan.intensityMode)}
+                  </span>
+                  <span className="text-[10.5px] font-semibold text-slate-500">근거 · {PLANNER_PLAN_BASIS_LINE}</span>
+                </div>
+              </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
