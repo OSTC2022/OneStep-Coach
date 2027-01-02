@@ -13,6 +13,7 @@ import { applyGarminOAuthCookies } from '@/lib/garmin/oauth-cookies'
 import {
   createGarminCodeChallenge,
   createGarminCodeVerifier,
+  createGarminOAuthState,
 } from '@/lib/garmin/pkce'
 import { sealGarminOAuthState } from '@/lib/garmin/oauth-state'
 import { buildLoginRedirectUrl } from '@/lib/auth/safe-next-path'
