@@ -8,7 +8,7 @@ import {
   exchangeGarminAuthorizationCode,
   tokenExpiryFromNow,
 } from '@/lib/garmin/tokens'
-import { defaultGarminReturnPath, getBoosterSiteUrl } from '@/lib/garmin/config'
+import { defaultGarminReturnPath, getBoosterSiteUrl, getGarminOAuthStateSecret } from '@/lib/garmin/config'
 import { buildLoginRedirectUrl } from '@/lib/auth/safe-next-path'
 import { awardMemberBadgesQuietly } from '@/lib/running-badges/evaluate'
 import {
@@ -16,6 +16,11 @@ import {
   upsertCrewGarminConnection,
 } from '@/lib/garmin/booster-bridge'
 import { runGarminBackfill } from '@/lib/garmin/backfill'
+import {
+  buildGarminBoosterCallbackUrl,
+  resolveGarminCallbackFlow,
+  validateGarminBoosterCallback,
+} from '@/lib/garmin/oauth-state'
 
 export const dynamic = 'force-dynamic'
 
@@ -54,7 +59,7 @@ async function handleBoosterCallback(input: {
     if (!boosterSiteUrl) {
       return NextResponse.json({ ok: false, error: query }, { status: 400 })
     }
-    const response = NextResponse.redirect(`${boosterSiteUrl}/me?${query}`)
+    const response = NextResponse.redirect(buildGarminBoosterCallbackUrl(boosterSiteUrl, query))
     clearGarminOAuthCookies(response)
     return response
   }
@@ -64,25 +69,26 @@ async function handleBoosterCallback(input: {
     return redirectToBooster(`garmin=error&reason=${encodeURIComponent(errorParam)}`)
   }
 
-  if (!input.code || !input.state || !input.oauthState || !input.codeVerifier) {
-    return redirectToBooster('garmin=error&reason=missing_oauth')
-  }
-  if (input.state !== input.oauthState) {
-    return redirectToBooster('garmin=error&reason=state_mismatch')
-  }
-  if (!input.boosterMemberId) {
-    return redirectToBooster('garmin=error&reason=missing_member')
+  const validation = validateGarminBoosterCallback({
+    code: input.code,
+    state: input.state,
+    oauthState: input.oauthState,
+    codeVerifier: input.codeVerifier,
+    boosterMemberId: input.boosterMemberId,
+  })
+  if (!validation.ok) {
+    return redirectToBooster(`garmin=error&reason=${validation.reason}`)
   }
 
-  const crewMember = await getCrewMemberById(input.boosterMemberId)
+  const crewMember = await getCrewMemberById(validation.boosterMemberId)
   if (!crewMember) {
     return redirectToBooster('garmin=error&reason=member_not_found')
   }
 
   try {
     const token = await exchangeGarminAuthorizationCode({
-      code: input.code,
-      codeVerifier: input.codeVerifier,
+      code: input.code!,
+      codeVerifier: validation.codeVerifier,
     })
     const garminUserId = await fetchGarminUserId(token.access_token)
     const permissions = await fetchGarminPermissions(token.access_token)
@@ -127,16 +133,30 @@ async function handleBoosterCallback(input: {
 
 export async function GET(request: NextRequest) {
   const oauth = await readGarminOAuthCookies()
+  const stateParam = request.nextUrl.searchParams.get('state')
 
-  // ── 크루허브(CrewHub) 가민 연결 콜백
-  if (oauth.mode === 'booster') {
+  // ── 크루원(CrewOne)발 가민 연결 판별
+  //  · OAuth 쿠키가 남아 있으면 기존처럼 mode=booster 쿠키로 판별
+  //  · iOS PWA·인앱 브라우저처럼 가민 동의 중 브라우저가 바뀌어 쿠키가 사라졌으면
+  //    state 파라미터에 봉인된(서명·암호화) 크루원 연동 정보로 판별한다 — 원스텝 로그인으로 튕기지 않는다.
+  const flow = resolveGarminCallbackFlow({
+    cookies: oauth,
+    stateParam,
+    secret: getGarminOAuthStateSecret(),
+    nowEpochSec: Math.floor(Date.now() / 1000),
+  })
+  if (flow.flow === 'booster') {
+    if (flow.origin === 'sealed_state') {
+      // 운영 확인용 — iOS PWA·인앱 브라우저에서 쿠키 없이 돌아온 크루원발 콜백이 정상 복원됐는지 로그로 남긴다
+      console.info('[garmin] booster callback restored from sealed state', { hasCookieState: Boolean(oauth.state) })
+    }
     return handleBoosterCallback({
       request,
       code: request.nextUrl.searchParams.get('code'),
-      state: request.nextUrl.searchParams.get('state'),
-      oauthState: oauth.state,
-      codeVerifier: oauth.codeVerifier,
-      boosterMemberId: oauth.boosterMemberId,
+      state: stateParam,
+      oauthState: flow.expectedState,
+      codeVerifier: flow.codeVerifier,
+      boosterMemberId: flow.boosterMemberId,
     })
   }
 

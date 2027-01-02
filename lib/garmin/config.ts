@@ -38,6 +38,14 @@ export function getGarminClientCredentials(): {
   return { clientId, clientSecret }
 }
 
+/**
+ * 가민 OAuth state 봉인(서명·암호화) 키 원천 — 이미 있는 GARMIN_CLIENT_SECRET 에서 파생한다(새 환경변수 없음).
+ * 쿠키가 사라진 크루원발 콜백에서 state 자체를 검증하는 데만 쓴다. (lib/garmin/oauth-state.ts)
+ */
+export function getGarminOAuthStateSecret(): string | null {
+  return process.env.GARMIN_CLIENT_SECRET?.trim() || null
+}
+
 export function getGarminBasicAuthHeader(): string {
   const { clientId, clientSecret } = getGarminClientCredentials()
   return `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`
