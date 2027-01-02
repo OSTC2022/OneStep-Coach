@@ -86,7 +86,8 @@ export async function uploadProfileAvatar(
       .upload(path, blob, {
         upsert: true,
         contentType: mime,
-        cacheControl: '3600',
+        // 경로가 고정(upsert)이지만 반환 URL에 ?v=타임스탬프를 붙여 갱신 시 캐시를 우회한다.
+        cacheControl: '31536000',
       })
 
     if (uploadError) {

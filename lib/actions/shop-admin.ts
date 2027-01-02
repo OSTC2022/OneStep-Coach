@@ -221,6 +221,8 @@ export async function uploadShopProductImage(
     const { error } = await admin.storage.from('shop-products').upload(path, buffer, {
       contentType: file.type,
       upsert: false,
+      // 파일명이 crypto.randomUUID()로 매번 달라 불변 콘텐츠다.
+      cacheControl: '31536000',
     })
     if (error) {
       console.error('[shop-admin] uploadShopProductImage', error)

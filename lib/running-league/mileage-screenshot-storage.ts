@@ -20,7 +20,8 @@ export async function uploadMileageScreenshot(params: {
     const { error } = await supabase.storage.from(BUCKET).upload(path, buffer, {
       contentType: 'image/jpeg',
       upsert: false,
-      cacheControl: '3600',
+      // 파일명이 Date.now()로 매번 달라 불변 콘텐츠다.
+      cacheControl: '31536000',
     })
 
     if (error) {
