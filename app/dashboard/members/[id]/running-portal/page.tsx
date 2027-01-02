@@ -11,6 +11,8 @@ import { MemberRunningPortalAdminBanner } from '@/components/dashboard/member-ru
 import { MemberMyPage } from '@/app/dashboard/my/member-my-page'
 import { parseRunningPortalTab } from '@/lib/running-portal-tabs'
 import { loadVdotDetailData } from '@/lib/vdot-detail-data'
+import { getKstDateKey } from '@/lib/date'
+import { buildMemberWeeklyTrainingPreview } from '@/lib/running-portal-training-preview'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,6 +55,12 @@ export default async function MemberRunningPortalPreviewPage({
       })
     : null
 
+  const weeklyTrainingPreview = buildMemberWeeklyTrainingPreview({
+    member: data.member,
+    pbRecords: runningLeagueHome?.pbRecords ?? [],
+    todayKst: getKstDateKey(),
+  })
+
   const canPin =
     viewer.role === 'admin' || viewer.role === 'instructor'
 
@@ -77,6 +85,7 @@ export default async function MemberRunningPortalPreviewPage({
         canExtendMonthlyPlan={viewer.role === 'admin'}
         canManageTeamBattle={viewer.role === 'admin'}
         trainingLab={trainingLab}
+        weeklyTrainingPreview={weeklyTrainingPreview}
         surface="portal"
       />
     </div>

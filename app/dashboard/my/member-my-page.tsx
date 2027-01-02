@@ -48,6 +48,8 @@ import {
   useRunningPortalTab,
 } from '@/components/dashboard/running-portal-segment-tabs'
 import { TrainingLabView } from '@/components/pace/training-lab-view'
+import { MemberWeeklyTrainingPlan } from '@/components/running-portal/member-weekly-training-plan'
+import type { WeeklyTrainingPreview } from '@/lib/running-portal-training-preview'
 import type { VdotDetailData } from '@/lib/vdot-detail-data'
 import type { MemberRunningLeagueHome } from '@/lib/actions/running-league'
 import type { AdultRunningPortalDisplaySettings } from '@/lib/actions/adult-running-portal-settings'
@@ -90,6 +92,8 @@ interface MemberMyPageProps {
   surface?: 'home' | 'portal'
   /** 트레이닝 랩 탭 데이터 — 「트레이닝 랩」 탭을 열 때만 서버에서 불러온다 (그 외에는 null) */
   trainingLab?: VdotDetailData | null
+  /** 러닝 포털 「이번 주 훈련 스케줄」 미리보기 — 회원 PB·프로필 기반 순수 계산 결과 (1단계) */
+  weeklyTrainingPreview?: WeeklyTrainingPreview | null
 }
 
 function formatSportProfile(member: Member): string | null {
@@ -193,6 +197,7 @@ export function MemberMyPage({
   canManageTeamBattle = false,
   surface = 'portal',
   trainingLab = null,
+  weeklyTrainingPreview = null,
 }: MemberMyPageProps) {
   const { member, summary, sessionStatus } = data
   const isAdultMember =
@@ -270,6 +275,9 @@ export function MemberMyPage({
             <RunningOnboardingBanner memberId={member.id} />
           </Suspense>
           <MonthlyRunningRecapButton memberId={member.id} />
+          {weeklyTrainingPreview ? (
+            <MemberWeeklyTrainingPlan preview={weeklyTrainingPreview} adminPreview={adminPreview} />
+          ) : null}
           <MemberPortalAccordionMenus
             trainingUpdateIds={trainingUpdateIds}
             hasNotice={Boolean(portalDisplay?.notice?.trim())}

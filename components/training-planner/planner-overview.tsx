@@ -1,12 +1,21 @@
 'use client'
 
 import { useState } from 'react'
-import { PLANNER_DURATIONS, PLANNER_WEEKDAYS } from '@/lib/training-planner-patterns'
+import {
+  BMI_BODYFAT_NOTE,
+  PLANNER_DURATIONS,
+  PLANNER_WEEKDAYS,
+  PLANNER_WEIGHT_TIERS,
+  resolveWeightTier,
+  weightTierBandFor,
+} from '@/lib/training-planner-patterns'
 import {
   buildPaceTable,
   formatRaceTime,
+  plannerProgramTierLabel,
   type TrainingPlan,
 } from '@/lib/training-planner'
+import { plannerIntensityLabel } from '@/lib/planner-intensity-labels'
 import { Card, CardTitle } from './planner-ui'
 
 function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -30,6 +39,15 @@ export function PlannerOverview({ plan }: { plan: TrainingPlan }) {
   const dur = PLANNER_DURATIONS[plan.input.duration]
   const w = plan.weight
   const v = plan.vdot
+  const weightTier = resolveWeightTier(w.tier)
+  const weightTierLabel = PLANNER_WEIGHT_TIERS[weightTier].label
+  const tierBandFallback = weightTierBandFor(weightTier, plan.input.gender)
+  const bodyFatLow = w.band.bodyFatLow ?? tierBandFallback.bodyFatLow
+  const bodyFatHigh = w.band.bodyFatHigh ?? tierBandFallback.bodyFatHigh
+  const bmiBodyFatNote = w.bmiBodyFatNote ?? BMI_BODYFAT_NOTE
+  const tierSafetyNote = w.tierSafetyNote ?? null
+  const bodyFatNote = w.bodyFatNote ?? null
+  const tierLabel = plannerProgramTierLabel(plan.programTier)
   const gapMode = v.currentVdot != null && Math.abs(v.endVdot - v.startVdot) > 0.05
   const goalTable = buildPaceTable(v.goalResult, plan.hr.zones)
   const startTable = buildPaceTable(v.startResult, plan.hr.zones)
@@ -43,6 +61,21 @@ export function PlannerOverview({ plan }: { plan: TrainingPlan }) {
 
   return (
     <div className="space-y-3">
+      {/* 엔진 · 등급 · 강도 배지 */}
+      <div className="flex flex-wrap items-center gap-1.5" data-testid="planner-engine-badges">
+        {tierLabel ? (
+          <span className="rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[10.5px] font-bold leading-none text-violet-800">
+            {plan.goal.label} · {tierLabel} 엔진 (4종목 × 3레벨)
+          </span>
+        ) : null}
+        <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[10.5px] font-bold leading-none text-sky-800">
+          강도 {plannerIntensityLabel(plan.intensityMode)}
+        </span>
+        <span className="text-[10.5px] font-semibold text-slate-500">
+          5단계 실행 풀이 · 1km/400m 페이스 · 쉬운 용어 설명
+        </span>
+      </div>
+
       {/* KPI */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Kpi label="목표 기록" value={plan.goal.timeLabel} sub={`${plan.goal.label} · ${plan.goal.paceLabel}`} />
@@ -92,7 +125,15 @@ export function PlannerOverview({ plan }: { plan: TrainingPlan }) {
         <Card className="p-3 sm:p-4" dataTestId="weight-card">
           <CardTitle
             title="추천 감량 · 컨디션 분석"
-            hint="성별·키·체중·근력/근육 상태·기간을 반영한 보수적 권장치 (의학적 진단 아님)"
+            hint="성별·키·체중·수준·근력/근육 상태·기간을 반영한 보수적 권장치 (의학적 진단 아님)"
+            right={
+              <span
+                data-testid="weight-tier-badge"
+                className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[10.5px] font-bold text-sky-700"
+              >
+                {weightTierLabel}
+              </span>
+            }
           />
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded-xl bg-sky-50/70 px-3 py-2">
@@ -107,6 +148,9 @@ export function PlannerOverview({ plan }: { plan: TrainingPlan }) {
                 <span className="text-[11px] font-bold text-slate-500">kg</span>
               </p>
               <p className="text-[10.5px] text-slate-500">BMI {w.band.lowBmi}~{w.band.highBmi}</p>
+              <p className="text-[10px] leading-snug text-slate-400" data-testid="weight-bodyfat-band">
+                체지방 참고 {bodyFatLow}~{bodyFatHigh}%
+              </p>
             </div>
             <div className="rounded-xl bg-sky-50/70 px-3 py-2">
               <p className="text-[10.5px] font-semibold text-sky-700/80">권장 감량</p>
@@ -141,8 +185,25 @@ export function PlannerOverview({ plan }: { plan: TrainingPlan }) {
             {w.statusLabel}
           </p>
 
+          {tierSafetyNote ? (
+            <p
+              data-testid="weight-elite-safety"
+              className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-semibold leading-relaxed text-amber-800"
+            >
+              {tierSafetyNote}
+            </p>
+          ) : null}
+
           <p className="mt-2 text-[11.5px] leading-relaxed text-slate-600">{w.paceGainNote}</p>
           <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{w.safeRateNote}</p>
+          <p className="mt-1 text-[10.5px] leading-relaxed text-slate-500" data-testid="weight-bmi-note">
+            · {bmiBodyFatNote}
+          </p>
+          {bodyFatNote ? (
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-600" data-testid="weight-bodyfat-note">
+              · {bodyFatNote}
+            </p>
+          ) : null}
 
           <ul className="mt-2 space-y-1 text-[11.5px] leading-relaxed text-slate-600">
             {w.rationale.map((r, i) => (
