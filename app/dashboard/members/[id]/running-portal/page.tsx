@@ -13,6 +13,7 @@ import { parseRunningPortalTab } from '@/lib/running-portal-tabs'
 import { loadVdotDetailData } from '@/lib/vdot-detail-data'
 import { getKstDateKey } from '@/lib/date'
 import { buildMemberWeeklyTrainingPreview } from '@/lib/running-portal-training-preview'
+import { SHOW_WEEKLY_TRAINING_PREVIEW } from '@/lib/running-portal-feature-flags'
 
 export const dynamic = 'force-dynamic'
 
@@ -55,11 +56,13 @@ export default async function MemberRunningPortalPreviewPage({
       })
     : null
 
-  const weeklyTrainingPreview = buildMemberWeeklyTrainingPreview({
-    member: data.member,
-    pbRecords: runningLeagueHome?.pbRecords ?? [],
-    todayKst: getKstDateKey(),
-  })
+  const weeklyTrainingPreview = SHOW_WEEKLY_TRAINING_PREVIEW
+    ? buildMemberWeeklyTrainingPreview({
+        member: data.member,
+        pbRecords: runningLeagueHome?.pbRecords ?? [],
+        todayKst: getKstDateKey(),
+      })
+    : null
 
   const canPin =
     viewer.role === 'admin' || viewer.role === 'instructor'
