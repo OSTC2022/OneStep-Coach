@@ -49,6 +49,7 @@ import {
 } from '@/components/dashboard/running-portal-segment-tabs'
 import { TrainingLabView } from '@/components/pace/training-lab-view'
 import { MemberWeeklyTrainingPlan } from '@/components/running-portal/member-weekly-training-plan'
+import { SHOW_WEEKLY_TRAINING_PREVIEW } from '@/lib/running-portal-feature-flags'
 import type { WeeklyTrainingPreview } from '@/lib/running-portal-training-preview'
 import type { VdotDetailData } from '@/lib/vdot-detail-data'
 import type { MemberRunningLeagueHome } from '@/lib/actions/running-league'
@@ -275,7 +276,7 @@ export function MemberMyPage({
             <RunningOnboardingBanner memberId={member.id} />
           </Suspense>
           <MonthlyRunningRecapButton memberId={member.id} />
-          {weeklyTrainingPreview ? (
+          {SHOW_WEEKLY_TRAINING_PREVIEW && weeklyTrainingPreview ? (
             <MemberWeeklyTrainingPlan preview={weeklyTrainingPreview} adminPreview={adminPreview} />
           ) : null}
           <MemberPortalAccordionMenus

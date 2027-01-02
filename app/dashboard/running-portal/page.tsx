@@ -19,6 +19,7 @@ import { parseRunningPortalTab } from '@/lib/running-portal-tabs'
 import { loadVdotDetailData } from '@/lib/vdot-detail-data'
 import { getKstDateKey } from '@/lib/date'
 import { buildMemberWeeklyTrainingPreview } from '@/lib/running-portal-training-preview'
+import { SHOW_WEEKLY_TRAINING_PREVIEW } from '@/lib/running-portal-feature-flags'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,11 +72,13 @@ export default async function StaffRunningPortalPage({ searchParams }: RunningPo
           : Promise.resolve(null),
       ])
 
-    const weeklyTrainingPreview = buildMemberWeeklyTrainingPreview({
-      member: portalData.member,
-      pbRecords: runningLeagueHome?.pbRecords ?? [],
-      todayKst: getKstDateKey(),
-    })
+    const weeklyTrainingPreview = SHOW_WEEKLY_TRAINING_PREVIEW
+      ? buildMemberWeeklyTrainingPreview({
+          member: portalData.member,
+          pbRecords: runningLeagueHome?.pbRecords ?? [],
+          todayKst: getKstDateKey(),
+        })
+      : null
 
     return (
       <div className="p-4 md:p-6">
@@ -152,11 +155,13 @@ export default async function StaffRunningPortalPage({ searchParams }: RunningPo
     )
   }
 
-  const weeklyTrainingPreview = buildMemberWeeklyTrainingPreview({
-    member: data.member,
-    pbRecords: runningLeagueHome?.pbRecords ?? [],
-    todayKst: getKstDateKey(),
-  })
+  const weeklyTrainingPreview = SHOW_WEEKLY_TRAINING_PREVIEW
+    ? buildMemberWeeklyTrainingPreview({
+        member: data.member,
+        pbRecords: runningLeagueHome?.pbRecords ?? [],
+        todayKst: getKstDateKey(),
+      })
+    : null
 
   return (
     <MemberMyPage

@@ -395,7 +395,7 @@ test('이상한 PB·프로필도 throw 없이 안전하게 처리한다', () => 
   assert.equal(preview.mondayOfWeek('2026-12-28'), '2026-12-28')
 })
 
-test('러닝포털 연결 — 미리보기 컴포넌트 · 페이지 3곳 · 기존 탭/리그 기능 유지', () => {
+test('러닝포털 연결 — 미리보기 컴포넌트 · 페이지 3곳 · 기존 탭/리그 기능 유지 (카드 자체는 2단계 전까지 임시 숨김)', () => {
   const comp = readFileSync(path.join(root, 'components/running-portal/member-weekly-training-plan.tsx'), 'utf8')
   assert.ok(comp.includes('이번 주 훈련 스케줄'))
   assert.ok(comp.includes('VDOT 기반 미리보기 · 코치 맞춤 배정 예정'))
@@ -414,5 +414,22 @@ test('러닝포털 연결 — 미리보기 컴포넌트 · 페이지 3곳 · 기
     const page = readFileSync(path.join(root, pagePath), 'utf8')
     assert.ok(page.includes('buildMemberWeeklyTrainingPreview'), `${pagePath} 미리보기 계산`)
     assert.ok(page.includes('weeklyTrainingPreview'), `${pagePath} prop 전달`)
+    assert.ok(page.includes('SHOW_WEEKLY_TRAINING_PREVIEW'), `${pagePath} 숨김 플래그로 계산 차단`)
+  }
+  const flags = readFileSync(path.join(root, 'lib/running-portal-feature-flags.ts'), 'utf8')
+  assert.match(flags, /SHOW_WEEKLY_TRAINING_PREVIEW:\s*boolean\s*=\s*false/, '미리보기 카드 임시 숨김 상태')
+  assert.ok(
+    myPage.includes('SHOW_WEEKLY_TRAINING_PREVIEW && weeklyTrainingPreview'),
+    'MemberMyPage 렌더도 같은 플래그로 막힌다',
+  )
+  // 숨김과 무관하게 2단계에서 그대로 재사용할 자산은 유지
+  for (const keptPath of [
+    'lib/running-portal-training-preview.ts',
+    'lib/training-planner.ts',
+    'lib/training-session-steps.ts',
+    'components/running-portal/member-weekly-training-plan.tsx',
+    'app/dashboard/training-planner/page.tsx',
+  ]) {
+    assert.ok(existsSync(path.join(root, keptPath)), `유지 자산 ${keptPath}`)
   }
 })
