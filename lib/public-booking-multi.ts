@@ -48,6 +48,46 @@ export function resolveBookingSlotIds(
   return { ids }
 }
 
+/** 같은 날짜에는 시간을 1개만 선택할 수 있다 */
+export const DUPLICATE_BOOKING_DATE_MESSAGE =
+  '같은 날짜에는 시간을 1개만 선택할 수 있어요.'
+
+export type BookingSlotChoice = {
+  id: string
+  date: string
+}
+
+/**
+ * 시간 슬롯 선택 토글 (예약 화면)
+ *  · 이미 선택된 시간을 다시 누르면 해제
+ *  · 같은 날짜의 다른 시간을 누르면 그 날짜의 기존 선택을 빼고 새 시간으로 교체
+ *  · 다른 날짜의 선택은 그대로 둔다 (다른 날짜끼리는 여러 날 동시 선택 가능)
+ */
+export function toggleBookingSlotSelection<T extends BookingSlotChoice>(
+  selectedIds: string[],
+  slots: T[],
+  slotId: string,
+): string[] {
+  if (selectedIds.includes(slotId)) return selectedIds.filter((id) => id !== slotId)
+  const target = slots.find((slot) => slot.id === slotId)
+  if (!target) return selectedIds
+  const sameDateIds = new Set(
+    slots.filter((slot) => slot.date === target.date).map((slot) => slot.id),
+  )
+  return [...selectedIds.filter((id) => !sameDateIds.has(id)), slotId]
+}
+
+/** 제출 방어 검증 — 같은 날짜가 2건 이상이면 그 날짜, 없으면 null */
+export function findDuplicateBookingDate(slots: BookingSlotKey[]): string | null {
+  const seen = new Set<string>()
+  for (const slot of slots) {
+    const date = String(slot.date).slice(0, 10)
+    if (seen.has(date)) return date
+    seen.add(date)
+  }
+  return null
+}
+
 /** 날짜·시간 순 정렬 (같은 시간대는 순서 유지) */
 export function sortBookingSlotsByTime<T extends BookingSlotKey>(slots: T[]): T[] {
   return [...slots].sort(

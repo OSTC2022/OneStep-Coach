@@ -14,12 +14,15 @@ import {
 import {
   MAX_BOOKING_SLOTS,
   sortBookingSlotsByTime,
+  toggleBookingSlotSelection,
   type BookingSlotKey,
 } from '@/lib/public-booking-multi'
 import { formatBookingMemberHeadline } from '@/lib/booking-offer-member'
 import {
   BOOKING_LINK_EXPIRED_NOTICE,
   BOOKING_LINK_EXPIRY_NOTICE,
+  BOOKING_PAGE_GREETING_DESC,
+  BOOKING_PAGE_GREETING_TITLE,
 } from '@/lib/booking-offer-copy'
 import { cn } from '@/lib/utils'
 
@@ -51,7 +54,7 @@ export function PublicBookingForm({
   offer: PublicBookingOffer
 }) {
   const router = useRouter()
-  /** 여러 날짜·시간을 골라 한 번에 예약 — 슬롯 id 를 토글로 쌓는다 */
+  /** 날짜마다 시간 1개씩, 다른 날짜와 함께 골라 한 번에 예약 — 슬롯 id 를 토글로 쌓는다 */
   const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([])
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
@@ -119,44 +122,24 @@ export function PublicBookingForm({
   const selectedSlotIdSet = useMemo(() => new Set(selectedSlotIds), [selectedSlotIds])
   const selectedDateCount = selectedCountByDate.size
 
-  const activeBookableIds = useMemo(
-    () => activeSlots.filter((slot) => slot.remaining > 0).map((slot) => slot.id),
-    [activeSlots],
-  )
-  const allActiveSelected =
-    activeBookableIds.length > 0 &&
-    activeBookableIds.every((id) => selectedSlotIdSet.has(id))
-
+  /**
+   * 같은 날짜에는 시간 1개만 — 그 날짜의 다른 시간을 누르면 교체, 이미 고른 시간을 다시 누르면 해제.
+   * 다른 날짜끼리는 함께 고를 수 있다.
+   */
   function toggleSlot(slotId: string) {
-    if (selectedSlotIdSet.has(slotId)) {
-      setSelectedSlotIds(selectedSlotIds.filter((id) => id !== slotId))
-      return
+    const alreadySelected = selectedSlotIdSet.has(slotId)
+    if (!alreadySelected) {
+      const target = offer.slots.find((slot) => slot.id === slotId)
+      const replacesSameDate = Boolean(
+        target && selectedSlots.some((slot) => slot.date === target.date),
+      )
+      // 같은 날짜 교체는 개수가 늘지 않으므로 최대 개수 제한에 걸리지 않는다
+      if (!replacesSameDate && selectedSlotIds.length >= MAX_BOOKING_SLOTS) {
+        toast.error(`한 번에 최대 ${MAX_BOOKING_SLOTS}개 시간까지 선택할 수 있습니다.`)
+        return
+      }
     }
-    if (selectedSlotIds.length >= MAX_BOOKING_SLOTS) {
-      toast.error(`한 번에 최대 ${MAX_BOOKING_SLOTS}개 시간까지 선택할 수 있습니다.`)
-      return
-    }
-    setSelectedSlotIds([...selectedSlotIds, slotId])
-  }
-
-  /** 지금 보고 있는 날짜의 받을 수 있는 시간을 한 번에 고르거나 빼기 */
-  function toggleActiveDateAll() {
-    if (activeBookableIds.length === 0) return
-    if (allActiveSelected) {
-      const removeSet = new Set(activeBookableIds)
-      setSelectedSlotIds(selectedSlotIds.filter((id) => !removeSet.has(id)))
-      return
-    }
-    const missing = activeBookableIds.filter((id) => !selectedSlotIdSet.has(id))
-    const room = MAX_BOOKING_SLOTS - selectedSlotIds.length
-    if (room <= 0) {
-      toast.error(`한 번에 최대 ${MAX_BOOKING_SLOTS}개 시간까지 선택할 수 있습니다.`)
-      return
-    }
-    if (missing.length > room) {
-      toast.error(`최대 ${MAX_BOOKING_SLOTS}개까지만 선택할 수 있어 ${room}개만 추가했습니다.`)
-    }
-    setSelectedSlotIds([...selectedSlotIds, ...missing.slice(0, room)])
+    setSelectedSlotIds(toggleBookingSlotSelection(selectedSlotIds, offer.slots, slotId))
   }
 
   function clearSelection() {
@@ -306,12 +289,12 @@ export function PublicBookingForm({
       onSubmit={(e) => void onSubmit(e)}
       className="rounded-xl border bg-white p-5 shadow-sm sm:p-6"
     >
-      <h1 className="text-xl font-bold tracking-tight">수업 예약</h1>
-      <p className="mt-1 text-sm text-zinc-600">
-        ONE STEP TRAINING CENTER · 날짜를 고른 뒤 시간을 선택해 주세요.
-      </p>
+      <p className="text-[13px] font-semibold text-zinc-900">{BOOKING_PAGE_GREETING_TITLE}</p>
+      <p className="mt-1 text-[13px] leading-relaxed text-zinc-700">{BOOKING_PAGE_GREETING_DESC}</p>
+      <h1 className="mt-4 text-xl font-bold tracking-tight">수업 예약</h1>
       <p className="mt-1 text-[12px] leading-relaxed text-zinc-500">
-        다른 날짜의 시간도 함께 골라 한 번에 예약할 수 있어요. (최대 {MAX_BOOKING_SLOTS}건)
+        같은 날짜는 시간 1개만, 다른 날짜는 함께 골라 한 번에 예약할 수 있어요. (최대{' '}
+        {MAX_BOOKING_SLOTS}건)
       </p>
       <p className="mt-2 flex items-start gap-1.5 text-[12px] leading-relaxed text-zinc-500">
         <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -388,7 +371,7 @@ export function PublicBookingForm({
                       active ? 'text-[#AAFF00]' : 'text-zinc-900',
                     )}
                   >
-                    선택 {selectedCount}개
+                    선택됨
                   </span>
                 ) : null}
               </button>
@@ -407,15 +390,6 @@ export function PublicBookingForm({
               </span>
             ) : null}
           </p>
-          {activeBookableIds.length > 1 ? (
-            <button
-              type="button"
-              onClick={toggleActiveDateAll}
-              className="shrink-0 rounded-md border border-zinc-300 px-2 py-1 text-[11px] font-semibold text-zinc-700 transition-colors hover:border-zinc-900 hover:text-zinc-900"
-            >
-              {allActiveSelected ? '이 날짜 선택 해제' : '이 날짜 모두 선택'}
-            </button>
-          ) : null}
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {activeSlots.map((slot) => {

@@ -12,15 +12,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  DUPLICATE_BOOKING_DATE_MESSAGE,
   MAX_BOOKING_SLOTS,
   bookingSlotFullMessage,
   bookingSlotTakenMessage,
+  findDuplicateBookingDate,
   findUnavailableBookingSlot,
   formatBookingDateShort,
   formatBookingWhenList,
   reservePublicBookingSlots,
   resolveBookingSlotIds,
   sortBookingSlotsByTime,
+  toggleBookingSlotSelection,
 } from '../lib/public-booking-multi.ts'
 
 const ID_A = '11111111-1111-4111-8111-111111111111'
@@ -296,5 +299,73 @@ test('findUnavailableBookingSlot — full 상태이거나 정원 도달 슬롯',
       planSlot(ID_C, '2026-12-31', '16:00', { capacity: 2, bookedCount: 2 }),
     ]).id,
     ID_C,
+  )
+})
+
+// ── 같은 날짜는 시간 1개 — 선택 토글 · 서버 중복 날짜 거부 ───────────────
+const CHOICE_SLOTS = [
+  { id: 'a-1100', date: '2026-12-29', time: '11:00' },
+  { id: 'a-1400', date: '2026-12-29', time: '14:00' },
+  { id: 'a-1600', date: '2026-12-29', time: '16:00' },
+  { id: 'b-1100', date: '2026-12-30', time: '11:00' },
+  { id: 'b-1400', date: '2026-12-30', time: '14:00' },
+  { id: 'c-1000', date: '2026-12-31', time: '10:00' },
+]
+
+test('toggleBookingSlotSelection — 같은 날짜의 다른 시간을 누르면 교체된다', () => {
+  const first = toggleBookingSlotSelection([], CHOICE_SLOTS, 'a-1100')
+  assert.deepEqual(first, ['a-1100'])
+  const replaced = toggleBookingSlotSelection(first, CHOICE_SLOTS, 'a-1400')
+  assert.deepEqual(replaced, ['a-1400'])
+  // 같은 날짜에 2개가 쌓이지 않는다
+  assert.equal(replaced.filter((id) => id.startsWith('a-')).length, 1)
+})
+
+test('toggleBookingSlotSelection — 이미 선택된 시간을 다시 누르면 해제된다', () => {
+  assert.deepEqual(toggleBookingSlotSelection(['a-1100'], CHOICE_SLOTS, 'a-1100'), [])
+  assert.deepEqual(
+    toggleBookingSlotSelection(['a-1100', 'b-1100'], CHOICE_SLOTS, 'b-1100'),
+    ['a-1100'],
+  )
+})
+
+test('toggleBookingSlotSelection — 다른 날짜끼리는 함께(중복) 선택된다', () => {
+  let ids = toggleBookingSlotSelection([], CHOICE_SLOTS, 'a-1100')
+  ids = toggleBookingSlotSelection(ids, CHOICE_SLOTS, 'b-1400')
+  ids = toggleBookingSlotSelection(ids, CHOICE_SLOTS, 'c-1000')
+  assert.deepEqual(ids, ['a-1100', 'b-1400', 'c-1000'])
+  // 중간 날짜를 다른 시간으로 바꿔도 다른 날짜 선택은 그대로
+  ids = toggleBookingSlotSelection(ids, CHOICE_SLOTS, 'b-1100')
+  assert.deepEqual(ids, ['a-1100', 'c-1000', 'b-1100'])
+})
+
+test('서버 검증 — 같은 날짜 슬롯이 2건 이상이면 거부하고 안내 문구를 돌려준다', () => {
+  assert.equal(DUPLICATE_BOOKING_DATE_MESSAGE, '같은 날짜에는 시간을 1개만 선택할 수 있어요.')
+  // 날짜마다 1건 → 통과
+  assert.equal(
+    findDuplicateBookingDate([
+      { date: '2026-12-29', time: '11:00' },
+      { date: '2026-12-30', time: '14:00' },
+    ]),
+    null,
+  )
+  // 같은 날짜 2건 → 그 날짜를 돌려주고 서버가 이 메시지로 거부한다
+  const duplicateDate = findDuplicateBookingDate([
+    { date: '2026-12-29', time: '11:00' },
+    { date: '2026-12-29', time: '14:00' },
+    { date: '2026-12-30', time: '14:00' },
+  ])
+  assert.equal(duplicateDate, '2026-12-29')
+  assert.deepEqual(
+    duplicateDate ? { error: DUPLICATE_BOOKING_DATE_MESSAGE } : null,
+    { error: '같은 날짜에는 시간을 1개만 선택할 수 있어요.' },
+  )
+  // timestamp 가 붙어 와도 날짜(YYYY-MM-DD) 기준으로 잡는다
+  assert.equal(
+    findDuplicateBookingDate([
+      { date: '2026-12-29T00:00:00Z', time: '11:00' },
+      { date: '2026-12-29', time: '16:00' },
+    ]),
+    '2026-12-29',
   )
 })

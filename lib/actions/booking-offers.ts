@@ -11,6 +11,8 @@ import {
 import { getLessonsForRange } from '@/lib/actions/lessons'
 import { buildBookingOfferUrl } from '@/lib/booking-offer-url'
 import {
+  DUPLICATE_BOOKING_DATE_MESSAGE,
+  findDuplicateBookingDate,
   formatBookingWhenList,
   reservePublicBookingSlots,
   resolveBookingSlotIds,
@@ -1250,6 +1252,11 @@ export async function submitPublicBooking(input: {
       }
     }),
   )
+
+  // 같은 날짜에는 시간 1개만 — 클라이언트 검증을 우회한 요청도 서버에서 거부한다
+  if (findDuplicateBookingDate(slotPlans)) {
+    return { error: DUPLICATE_BOOKING_DATE_MESSAGE }
+  }
 
   const bookedNow = new Date()
   const bookedAtLabel = bookedNow.toLocaleTimeString('ko-KR', {

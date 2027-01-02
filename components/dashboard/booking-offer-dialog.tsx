@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Clock, Copy, Link2, Loader2, Lock, Pencil, Search, X } from 'lucide-react'
+import { Check, Clock, Copy, Link2, Loader2, Lock, Pencil, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -45,6 +45,7 @@ import {
 import { formatBookingMemberMeta } from '@/lib/booking-offer-member'
 import {
   BOOKING_LINK_EXPIRY_NOTICE,
+  buildBookingLinkCopyText,
   buildBookingLinkShareText,
 } from '@/lib/booking-offer-copy'
 import { normalizeBookingTimeInput } from '@/lib/booking-offer-time'
@@ -163,6 +164,9 @@ export function BookingOfferToolbarButton({
   const [coachOptions, setCoachOptions] = useState<Instructor[]>([])
   const [instructorId, setInstructorId] = useState('')
   const [createdUrl, setCreatedUrl] = useState<string | null>(null)
+  /** 방금 복사한 버튼 키 — 버튼마다 따로 '복사됨' 을 잠깐 보여 준다 */
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const copiedTimerRef = useRef<number | null>(null)
   /** 기존 링크를 불러와 수정 중이면 그 링크 id — null 이면 새 링크 만들기 */
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingUrl, setEditingUrl] = useState<string | null>(null)
@@ -614,8 +618,9 @@ export function BookingOfferToolbarButton({
       setCreatedUrl(result.url)
       setMemberWarning(result.memberSaved === false ? result.memberWarning ?? null : null)
       try {
-        await navigator.clipboard.writeText(buildBookingLinkShareText(result.url))
-        toast.success('예약 링크가 복사되었습니다. (만료 안내 포함)')
+        // 클립보드에는 예약 링크 주소만 복사한다 (안내문은 사이트 화면에만 표시)
+        await navigator.clipboard.writeText(buildBookingLinkCopyText(result.url))
+        toast.success('예약 링크 주소가 복사되었습니다.')
       } catch {
         toast.success('예약 링크가 생성되었습니다.')
       }
@@ -747,11 +752,20 @@ export function BookingOfferToolbarButton({
     }
   }
 
-  async function handleCopy(url: string) {
+  async function handleCopy(url: string, key: string, mode: 'url' | 'share' = 'url') {
     try {
-      // 링크 첫 줄 그대로 + 둘째 줄에 짧은 만료 안내문
-      await navigator.clipboard.writeText(buildBookingLinkShareText(url))
-      toast.success('링크가 복사되었습니다. (만료 안내 포함)')
+      // 링크 복사 = 예약 링크 주소만 / 안내문 복사 = 인사말·안내문과 함께
+      await navigator.clipboard.writeText(
+        mode === 'share' ? buildBookingLinkShareText(url) : buildBookingLinkCopyText(url),
+      )
+      setCopiedKey(key)
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev))
+      }, 1800)
+      toast.success(
+        mode === 'share' ? '안내문과 함께 복사되었습니다.' : '예약 링크 주소가 복사되었습니다.',
+      )
     } catch {
       toast.error('복사에 실패했습니다. 링크를 길게 눌러 복사해 주세요.')
     }
@@ -1340,19 +1354,41 @@ export function BookingOfferToolbarButton({
                 </p>
               ) : null}
               <p className="break-all text-xs text-muted-foreground">{createdUrl}</p>
-              <p className="mt-1.5 text-[11px] text-muted-foreground">
-                복사하면 링크 아래에 만료 안내문도 함께 복사됩니다.
+              <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                <Clock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                <span>{BOOKING_LINK_EXPIRY_NOTICE}</span>
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-2"
-                onClick={() => void handleCopy(createdUrl)}
-              >
-                <Copy className="mr-1.5 h-3.5 w-3.5" />
-                다시 복사
-              </Button>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                링크 복사는 예약 주소만, 안내문 복사는 인사말·안내 문구와 함께 복사됩니다.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleCopy(createdUrl, 'created:url', 'url')}
+                >
+                  {copiedKey === 'created:url' ? (
+                    <Check className="mr-1.5 h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  {copiedKey === 'created:url' ? '복사됨' : '링크 복사'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleCopy(createdUrl, 'created:share', 'share')}
+                >
+                  {copiedKey === 'created:share' ? (
+                    <Check className="mr-1.5 h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  {copiedKey === 'created:share' ? '복사됨' : '안내문 복사'}
+                </Button>
+              </div>
             </div>
           ) : null}
 
@@ -1424,9 +1460,24 @@ export function BookingOfferToolbarButton({
                       variant="outline"
                       size="sm"
                       className="h-8"
-                      onClick={() => void handleCopy(offer.url)}
+                      onClick={() => void handleCopy(offer.url, `${offer.id}:url`, 'url')}
                     >
-                      복사
+                      {copiedKey === `${offer.id}:url` ? (
+                        <Check className="mr-1 h-3.5 w-3.5" />
+                      ) : null}
+                      {copiedKey === `${offer.id}:url` ? '복사됨' : '링크 복사'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8"
+                      onClick={() => void handleCopy(offer.url, `${offer.id}:share`, 'share')}
+                    >
+                      {copiedKey === `${offer.id}:share` ? (
+                        <Check className="mr-1 h-3.5 w-3.5" />
+                      ) : null}
+                      {copiedKey === `${offer.id}:share` ? '복사됨' : '안내문 복사'}
                     </Button>
                     {offer.status === 'open' ? (
                       <Button
