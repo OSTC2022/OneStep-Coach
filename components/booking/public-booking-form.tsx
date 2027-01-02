@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, Loader2, X } from 'lucide-react'
+import { Check, Clock, Loader2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,6 +16,11 @@ import {
   sortBookingSlotsByTime,
   type BookingSlotKey,
 } from '@/lib/public-booking-multi'
+import { formatBookingMemberHeadline } from '@/lib/booking-offer-member'
+import {
+  BOOKING_LINK_EXPIRED_NOTICE,
+  BOOKING_LINK_EXPIRY_NOTICE,
+} from '@/lib/booking-offer-copy'
 import { cn } from '@/lib/utils'
 
 function formatKoreanDate(value: string): string {
@@ -167,6 +172,11 @@ export function PublicBookingForm({
             ? '만료된 예약 링크입니다.'
             : '마감된 예약 링크입니다. 센터에 다시 문의해 주세요.'}
         </p>
+        {offer.expired ? (
+          <p className="mt-2 rounded-md bg-zinc-50 px-3 py-2 text-[12px] leading-relaxed text-zinc-600">
+            {BOOKING_LINK_EXPIRED_NOTICE}
+          </p>
+        ) : null}
       </div>
     )
   }
@@ -244,8 +254,18 @@ export function PublicBookingForm({
       toast.error('날짜와 시간을 선택해 주세요.')
       return
     }
-    if (!age.trim()) {
-      toast.error('나이(만)를 입력해 주세요.')
+    // 지정 회원 링크 — 이름·나이는 회원 저장값을 쓰고 시간만 고른다
+    if (!offer.member) {
+      if (!name.trim()) {
+        toast.error('이름을 입력해 주세요.')
+        return
+      }
+      if (!age.trim()) {
+        toast.error('나이(만)를 입력해 주세요.')
+        return
+      }
+    } else if (offer.member.phoneRequired && !phone.trim()) {
+      toast.error('연락처를 입력해 주세요.')
       return
     }
     setPending(true)
@@ -253,9 +273,9 @@ export function PublicBookingForm({
       const result = await submitPublicBooking({
         token: offer.token,
         slotIds: selectedSlots.map((slot) => slot.id),
-        name,
+        name: offer.member?.name ?? name,
         phone,
-        age,
+        age: offer.member ? undefined : age,
       })
       if (result.error || !result.booked) {
         toast.error(result.error ?? '예약에 실패했습니다.')
@@ -270,7 +290,7 @@ export function PublicBookingForm({
       const now = new Date()
       setDone({
         slots: bookedSlots.map((slot) => ({ date: slot.date, time: slot.time })),
-        name: name.trim(),
+        name: offer.member?.name ?? name.trim(),
         bookedAtShort:
           result.booked.bookedAtShort || formatPressedAtShort(now),
       })
@@ -293,6 +313,21 @@ export function PublicBookingForm({
       <p className="mt-1 text-[12px] leading-relaxed text-zinc-500">
         다른 날짜의 시간도 함께 골라 한 번에 예약할 수 있어요. (최대 {MAX_BOOKING_SLOTS}건)
       </p>
+      <p className="mt-2 flex items-start gap-1.5 text-[12px] leading-relaxed text-zinc-500">
+        <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span>{BOOKING_LINK_EXPIRY_NOTICE}</span>
+      </p>
+      {offer.member ? (
+        <div className="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3">
+          <p className="text-[11px] font-medium text-zinc-500">예약자</p>
+          <p className="mt-0.5 break-keep text-base font-bold leading-snug tracking-tight text-zinc-900">
+            {formatBookingMemberHeadline(offer.member)}
+          </p>
+          <p className="mt-1 text-[12px] leading-relaxed text-zinc-600">
+            이름·나이 입력 없이 시간만 선택하면 바로 예약됩니다.
+          </p>
+        </div>
+      ) : null}
       {offer.note ? (
         <p className="mt-3 rounded-md bg-zinc-100 px-3 py-2 text-sm text-zinc-700">
           {offer.note}
@@ -458,50 +493,56 @@ export function PublicBookingForm({
         </div>
       ) : null}
 
-      <div className="mt-6 grid gap-3">
-        <div>
-          <Label htmlFor="book-name" className="mb-1.5 block text-zinc-900">
-            이름
-          </Label>
-          <Input
-            id="book-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            autoComplete="name"
-            className="h-11 border-zinc-300 bg-white text-base text-zinc-900 shadow-none placeholder:text-zinc-500 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15 [&:-webkit-autofill]:[-webkit-text-fill-color:#18181b] [&:-webkit-autofill]:[box-shadow:inset_0_0_0_1000px_#fff]"
-          />
+      {!offer.member || offer.member.phoneRequired ? (
+        <div className="mt-6 grid gap-3">
+          {!offer.member ? (
+            <>
+              <div>
+                <Label htmlFor="book-name" className="mb-1.5 block text-zinc-900">
+                  이름
+                </Label>
+                <Input
+                  id="book-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  autoComplete="name"
+                  className="h-11 border-zinc-300 bg-white text-base text-zinc-900 shadow-none placeholder:text-zinc-500 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15 [&:-webkit-autofill]:[-webkit-text-fill-color:#18181b] [&:-webkit-autofill]:[box-shadow:inset_0_0_0_1000px_#fff]"
+                />
+              </div>
+              <div>
+                <Label htmlFor="book-age" className="mb-1.5 block text-zinc-900">
+                  나이 (만)
+                </Label>
+                <Input
+                  id="book-age"
+                  value={age}
+                  onChange={(e) => setAge(e.target.value.replace(/[^\d]/g, ''))}
+                  required
+                  inputMode="numeric"
+                  placeholder="예: 12"
+                  className="h-11 border-zinc-300 bg-white text-base text-zinc-900 shadow-none placeholder:text-zinc-500 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15 [&:-webkit-autofill]:[-webkit-text-fill-color:#18181b] [&:-webkit-autofill]:[box-shadow:inset_0_0_0_1000px_#fff]"
+                />
+              </div>
+            </>
+          ) : null}
+          <div>
+            <Label htmlFor="book-phone" className="mb-1.5 block text-zinc-900">
+              연락처
+            </Label>
+            <Input
+              id="book-phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              required
+              type="tel"
+              autoComplete="tel"
+              placeholder="010-0000-0000"
+              className="h-11 border-zinc-300 bg-white text-base text-zinc-900 shadow-none placeholder:text-zinc-500 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15 [&:-webkit-autofill]:[-webkit-text-fill-color:#18181b] [&:-webkit-autofill]:[box-shadow:inset_0_0_0_1000px_#fff]"
+            />
+          </div>
         </div>
-        <div>
-          <Label htmlFor="book-age" className="mb-1.5 block text-zinc-900">
-            나이 (만)
-          </Label>
-          <Input
-            id="book-age"
-            value={age}
-            onChange={(e) => setAge(e.target.value.replace(/[^\d]/g, ''))}
-            required
-            inputMode="numeric"
-            placeholder="예: 12"
-            className="h-11 border-zinc-300 bg-white text-base text-zinc-900 shadow-none placeholder:text-zinc-500 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15 [&:-webkit-autofill]:[-webkit-text-fill-color:#18181b] [&:-webkit-autofill]:[box-shadow:inset_0_0_0_1000px_#fff]"
-          />
-        </div>
-        <div>
-          <Label htmlFor="book-phone" className="mb-1.5 block text-zinc-900">
-            연락처
-          </Label>
-          <Input
-            id="book-phone"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            required
-            type="tel"
-            autoComplete="tel"
-            placeholder="010-0000-0000"
-            className="h-11 border-zinc-300 bg-white text-base text-zinc-900 shadow-none placeholder:text-zinc-500 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15 [&:-webkit-autofill]:[-webkit-text-fill-color:#18181b] [&:-webkit-autofill]:[box-shadow:inset_0_0_0_1000px_#fff]"
-          />
-        </div>
-      </div>
+      ) : null}
 
       <Button
         type="submit"
@@ -521,6 +562,11 @@ export function PublicBookingForm({
           `${selectedDateCount}일 ${selectedSlots.length}건 예약하기`
         )}
       </Button>
+      {offer.member && !offer.member.phoneRequired ? (
+        <p className="mt-2 text-center text-[12px] leading-relaxed text-zinc-500">
+          시간만 선택하면 바로 예약돼요.
+        </p>
+      ) : null}
     </form>
   )
 }

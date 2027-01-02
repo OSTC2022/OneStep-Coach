@@ -32,6 +32,11 @@ import { normalizeKrPhone } from '@/lib/brand-site/solapi-sms'
 import { isKakaoNotifyInstructorName } from '@/lib/lesson-instructor-kakao'
 import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { createStaffDataClient } from '@/lib/supabase/staff-data-client'
+import { getMembers } from '@/lib/actions/members'
+import { filterSortMembersForPicker, isChosungOnlyQuery } from '@/lib/korean-search'
+import { resolveMemberAgeAndBirthDate } from '@/lib/member-utils'
+import { bookingMemberBirthYear } from '@/lib/booking-offer-member'
 
 const DEFAULT_CAPACITY = 4
 
@@ -46,6 +51,16 @@ export type BookingOfferAppliedSlot = {
   bookedCount: number
 }
 
+/** 예약 링크에 지정한 회원 — 모달 카드·최근 링크·받는 사람 화면 공용 */
+export type BookingOfferMemberSummary = {
+  id: string
+  name: string
+  /** 만 나이 (저장값이 없으면 생년월일로 계산) */
+  age: number | null
+  birthDate: string | null
+  remainingSessions: number | null
+}
+
 export type BookingOfferListItem = {
   id: string
   token: string
@@ -56,6 +71,8 @@ export type BookingOfferListItem = {
   openSeatCount: number
   bookedSeatCount: number
   appliedSlots: BookingOfferAppliedSlot[]
+  /** 지정 회원 — 없으면 일반(공용) 예약 링크 */
+  member: BookingOfferMemberSummary | null
 }
 
 export type BookingOfferEditableSlot = {
@@ -76,6 +93,8 @@ export type BookingOfferDetail = {
   note: string | null
   status: 'open' | 'closed'
   instructorId: string | null
+  memberId: string | null
+  member: BookingOfferMemberSummary | null
   slots: BookingOfferEditableSlot[]
 }
 
@@ -94,12 +113,25 @@ export type PublicBookingSlot = {
   attendees: PublicBookingAttendee[]
 }
 
+/** 받는 사람 화면에 내려가는 지정 회원 정보 (연락처 원문은 내리지 않는다) */
+export type PublicBookingMember = {
+  name: string
+  age: number | null
+  /** 출생 연도만 — 나이가 없을 때 '2014년생' 표시용 */
+  birthYear: number | null
+  remainingSessions: number | null
+  /** 회원 연락처가 없어 예약 화면에서 연락처만 입력받아야 함 */
+  phoneRequired: boolean
+}
+
 export type PublicBookingOffer = {
   token: string
   note: string | null
   status: 'open' | 'closed'
   expired: boolean
   slots: PublicBookingSlot[]
+  /** 지정 회원 — 있으면 받는 분은 이름·나이 입력 없이 시간만 골라 바로 예약 */
+  member: PublicBookingMember | null
 }
 
 export type CalendarDayRosterItem = {
@@ -162,6 +194,104 @@ function isMissingTableError(error: { message?: string; code?: string } | null) 
 const TABLE_HINT =
   '예약 링크 테이블이 없습니다. supabase/booking-offers.sql (또는 booking-offers-v2-capacity.sql) 을 실행해주세요.'
 
+const BOOKING_MEMBER_COLUMN_HINT =
+  '예약 링크 회원 지정 컬럼이 없습니다. supabase/booking-offers-v3-member.sql 을 실행해 주세요.'
+
+/** 회원 지정 컬럼(member_id) 마이그레이션 전 DB 호환 — '컬럼 없음' 오류만 골라낸다 */
+function isMissingMemberColumnError(error: { message?: string; code?: string } | null): boolean {
+  if (!error) return false
+  const lower = (error.message ?? '').toLowerCase()
+  if (!lower.includes('member_id')) return false
+  return (
+    error.code === '42703' ||
+    error.code === 'PGRST204' ||
+    lower.includes('could not find the') ||
+    lower.includes('does not exist')
+  )
+}
+
+function toBookingOfferMemberSummary(row: {
+  id: string
+  name: string
+  age?: number | null
+  birth_date?: string | null
+  remaining_sessions?: number | null
+}): BookingOfferMemberSummary {
+  const { age } = resolveMemberAgeAndBirthDate(row.birth_date ?? null, row.age ?? null)
+  const remaining = row.remaining_sessions
+  return {
+    id: row.id,
+    name: row.name,
+    age,
+    birthDate: row.birth_date ?? null,
+    remainingSessions:
+      typeof remaining === 'number' && Number.isFinite(remaining) ? remaining : null,
+  }
+}
+
+/** 회원 연락처(본인 → 보호자 순) 중 쓸 수 있는 번호 하나 */
+function pickUsablePhone(phone?: string | null, parentPhone?: string | null): string {
+  for (const candidate of [phone, parentPhone]) {
+    const raw = candidate?.trim() ?? ''
+    const digits = normalizePhone(raw)
+    if (digits.length >= 10 && digits.length <= 11) return raw
+  }
+  return ''
+}
+
+const BOOKING_MEMBER_SEARCH_LIMIT = 12
+
+/** 예약 링크 만들기 — 회원 검색 (부분 일치 + 한글 초성) */
+export async function searchBookingOfferMembers(
+  search: string,
+): Promise<{ items?: BookingOfferMemberSummary[]; error?: string }> {
+  await requireRole(['admin', 'instructor'])
+  const q = (search ?? '').trim()
+  if (!q) return { items: [] }
+
+  try {
+    // 초성(ㅎㄱㄷ)은 DB ilike 로 못 찾음 → 활성 회원 전체에서 메모리 매칭
+    const { data } = isChosungOnlyQuery(q)
+      ? await getMembers({ isActive: true, limit: 800, orderBy: 'name', orderAsc: true })
+      : await getMembers({ search: q, isActive: true, limit: 50 })
+    const items = filterSortMembersForPicker(data, q, { limit: BOOKING_MEMBER_SEARCH_LIMIT })
+      .map((member) => toBookingOfferMemberSummary(member))
+    return { items }
+  } catch (error) {
+    console.error('searchBookingOfferMembers:', error)
+    return { error: '회원을 검색하지 못했습니다.' }
+  }
+}
+
+/** 회원을 고른 직후 — 남은 세션을 최신 값으로 다시 읽는다 */
+export async function getBookingOfferMemberSummary(
+  memberId: string,
+): Promise<{ member?: BookingOfferMemberSummary | null; error?: string }> {
+  await requireRole(['admin', 'instructor'])
+  const id = (memberId ?? '').trim()
+  if (!id) return { member: null }
+
+  const supabase = await createStaffDataClient()
+  const { data, error } = await supabase
+    .from('members')
+    .select('id, name, age, birth_date, remaining_sessions')
+    .eq('id', id)
+    .maybeSingle()
+
+  if (error) {
+    // remaining_sessions 컬럼이 없는 오래된 DB — 이름·나이·생년만이라도
+    const fallback = await supabase
+      .from('members')
+      .select('id, name, age, birth_date')
+      .eq('id', id)
+      .maybeSingle()
+    if (fallback.data) return { member: toBookingOfferMemberSummary(fallback.data) }
+    console.error('getBookingOfferMemberSummary:', error)
+    return { error: '회원 정보를 불러오지 못했습니다.' }
+  }
+  return { member: data ? toBookingOfferMemberSummary(data) : null }
+}
+
 /** 특정 날짜 — 캘린더에 잡힌 회원 전부 (반복 일정 포함) */
 export async function getCalendarDayRoster(
   date: string,
@@ -206,7 +336,16 @@ export async function createBookingOffer(input: {
   note?: string
   capacity?: number
   instructorId?: string | null
-}): Promise<{ url?: string; token?: string; error?: string }> {
+  /** 지정 회원 — 있으면 받는 사람은 이름·나이 입력 없이 시간만 고른다 */
+  memberId?: string | null
+}): Promise<{
+  url?: string
+  token?: string
+  error?: string
+  /** 회원 지정이 저장됐는지 (컬럼 없는 DB 에서는 일반 링크로 폴백) */
+  memberSaved?: boolean
+  memberWarning?: string
+}> {
   const user = await requireRole(['admin', 'instructor'])
   const capacity = Math.min(
     8,
@@ -248,19 +387,78 @@ export async function createBookingOffer(input: {
     const instructor = await getInstructorForCurrentUser()
     instructorId = instructor?.id ?? null
   }
+  const requestedMemberId = input.memberId?.trim() || ''
+  let member: BookingOfferMemberSummary | null = null
+  if (requestedMemberId) {
+    const staff = await createStaffDataClient()
+    const pickedResult = await staff
+      .from('members')
+      .select('id, name, age, birth_date, remaining_sessions')
+      .eq('id', requestedMemberId)
+      .maybeSingle()
+    let picked = pickedResult.data as {
+      id: string
+      name: string
+      age?: number | null
+      birth_date?: string | null
+      remaining_sessions?: number | null
+    } | null
+    if (pickedResult.error) {
+      // remaining_sessions 컬럼이 없는 오래된 DB — 나머지 정보만이라도
+      const fallback = await staff
+        .from('members')
+        .select('id, name, age, birth_date')
+        .eq('id', requestedMemberId)
+        .maybeSingle()
+      picked = fallback.data as typeof picked
+    }
+    if (!picked) return { error: '회원을 찾을 수 없습니다.' }
+    member = toBookingOfferMemberSummary(picked)
+  }
+
   const token = makeToken()
 
-  const { data: offer, error: offerError } = await supabase
-    .from('booking_offers')
-    .insert({
-      token,
-      created_by: user.id,
-      instructor_id: instructorId,
-      note: input.note?.trim() || null,
-      status: 'open',
-    })
-    .select('id, token')
-    .single()
+  const baseOffer = {
+    token,
+    created_by: user.id,
+    instructor_id: instructorId,
+    note: input.note?.trim() || null,
+    status: 'open',
+  }
+
+  let memberSaved = true
+  let offer: { id: string; token: string } | null = null
+  let offerError: { message?: string; code?: string } | null = null
+
+  if (member) {
+    const withMember = await supabase
+      .from('booking_offers')
+      .insert({ ...baseOffer, member_id: member.id })
+      .select('id, token')
+      .single()
+    if (withMember.error && isMissingMemberColumnError(withMember.error)) {
+      // 안전 폴백: 회원 지정 컬럼이 없는 DB 에서도 일반 예약 링크는 만들어진다
+      memberSaved = false
+      const fallback = await supabase
+        .from('booking_offers')
+        .insert(baseOffer)
+        .select('id, token')
+        .single()
+      offer = fallback.data
+      offerError = fallback.error
+    } else {
+      offer = withMember.data
+      offerError = withMember.error
+    }
+  } else {
+    const inserted = await supabase
+      .from('booking_offers')
+      .insert(baseOffer)
+      .select('id, token')
+      .single()
+    offer = inserted.data
+    offerError = inserted.error
+  }
 
   if (offerError || !offer) {
     if (isMissingTableError(offerError)) return { error: TABLE_HINT }
@@ -287,7 +485,12 @@ export async function createBookingOffer(input: {
   }
 
   revalidatePath('/dashboard/calendar')
-  return { token: offer.token, url: buildBookingOfferUrl(offer.token) }
+  return {
+    token: offer.token,
+    url: buildBookingOfferUrl(offer.token),
+    memberSaved: member ? memberSaved : undefined,
+    memberWarning: member && !memberSaved ? BOOKING_MEMBER_COLUMN_HINT : undefined,
+  }
 }
 
 export async function listMyBookingOffers(): Promise<{
@@ -297,12 +500,37 @@ export async function listMyBookingOffers(): Promise<{
   const user = await requireRole(['admin', 'instructor'])
   const supabase = await createClient()
 
-  const { data: offers, error } = await supabase
+  let memberColumnAvailable = true
+  const primaryOffers = await supabase
     .from('booking_offers')
-    .select('id, token, note, status, created_at')
+    .select('id, token, note, status, created_at, member_id')
     .eq('created_by', user.id)
     .order('created_at', { ascending: false })
     .limit(20)
+
+  type BookingOfferRow = {
+    id: string
+    token: string
+    note: string | null
+    status: string
+    created_at: string
+    member_id?: string | null
+  }
+  let offers = primaryOffers.data as BookingOfferRow[] | null
+  let error = primaryOffers.error
+
+  if (error && isMissingMemberColumnError(error)) {
+    // 회원 지정 컬럼 마이그레이션 전 DB — 일반 링크 목록은 그대로 보여 준다
+    memberColumnAvailable = false
+    const fallbackOffers = await supabase
+      .from('booking_offers')
+      .select('id, token, note, status, created_at')
+      .eq('created_by', user.id)
+      .order('created_at', { ascending: false })
+      .limit(20)
+    offers = fallbackOffers.data as BookingOfferRow[] | null
+    error = fallbackOffers.error
+  }
 
   if (error) {
     if (isMissingTableError(error)) return { error: TABLE_HINT }
@@ -311,6 +539,28 @@ export async function listMyBookingOffers(): Promise<{
   }
 
   const ids = (offers ?? []).map((o) => o.id)
+
+  // 지정 회원 이름·나이·남은 세션 — 링크마다 붙은 member_id 를 한 번에 읽는다
+  const memberById = new Map<string, BookingOfferMemberSummary>()
+  const memberIds = memberColumnAvailable
+    ? [
+        ...new Set(
+          (offers ?? [])
+            .map((offer) => offer.member_id)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ]
+    : []
+  if (memberIds.length > 0) {
+    const staff = await createStaffDataClient()
+    const { data: memberRows } = await staff
+      .from('members')
+      .select('id, name, age, birth_date, remaining_sessions')
+      .in('id', memberIds)
+    for (const row of memberRows ?? []) {
+      memberById.set(row.id, toBookingOfferMemberSummary(row))
+    }
+  }
   const counts = new Map<
     string,
     { open: number; booked: number; appliedSlots: BookingOfferAppliedSlot[] }
@@ -359,6 +609,7 @@ export async function listMyBookingOffers(): Promise<{
         openSeatCount: c.open,
         bookedSeatCount: c.booked,
         appliedSlots: c.appliedSlots,
+        member: memberById.get(offer.member_id ?? '') ?? null,
       }
     }),
   }
@@ -419,12 +670,33 @@ export async function getBookingOfferDetail(
   if (!id) return { error: '예약 링크를 찾을 수 없습니다.' }
   const supabase = await createClient()
 
-  const { data: offer, error } = await supabase
+  let memberColumnAvailable = true
+  let offerResult = await supabase
     .from('booking_offers')
-    .select('id, token, note, status, instructor_id')
+    .select('id, token, note, status, instructor_id, member_id')
     .eq('id', id)
     .eq('created_by', user.id)
     .maybeSingle()
+
+  if (offerResult.error && isMissingMemberColumnError(offerResult.error)) {
+    memberColumnAvailable = false
+    offerResult = await supabase
+      .from('booking_offers')
+      .select('id, token, note, status, instructor_id')
+      .eq('id', id)
+      .eq('created_by', user.id)
+      .maybeSingle()
+  }
+
+  const offer = offerResult.data as {
+    id: string
+    token: string
+    note: string | null
+    status: string
+    instructor_id: string | null
+    member_id?: string | null
+  } | null
+  const error = offerResult.error
 
   if (error) {
     if (isMissingTableError(error)) return { error: TABLE_HINT }
@@ -461,6 +733,17 @@ export async function getBookingOfferDetail(
     }
   }
 
+  let member: BookingOfferMemberSummary | null = null
+  if (memberColumnAvailable && offer.member_id) {
+    const staff = await createStaffDataClient()
+    const { data: memberRow } = await staff
+      .from('members')
+      .select('id, name, age, birth_date, remaining_sessions')
+      .eq('id', offer.member_id)
+      .maybeSingle()
+    if (memberRow) member = toBookingOfferMemberSummary(memberRow)
+  }
+
   return {
     offer: {
       id: offer.id,
@@ -469,6 +752,8 @@ export async function getBookingOfferDetail(
       note: offer.note,
       status: offer.status as 'open' | 'closed',
       instructorId: offer.instructor_id ?? null,
+      memberId: member?.id ?? null,
+      member,
       slots: (slots ?? []).map((slot) => {
         const bookedCount = slot.booked_count ?? 0
         const reservationCount = reservationCounts.get(slot.id) ?? 0
@@ -498,18 +783,41 @@ export async function updateBookingOffer(input: {
   note?: string
   instructorId?: string | null
   capacity?: number
+  /** 지정 회원 — undefined 면 유지, null·빈 값이면 해제, id 면 그 회원으로 */
+  memberId?: string | null
 }): Promise<{ ok?: true; token?: string; url?: string; error?: string }> {
   const user = await requireRole(['admin', 'instructor'])
   const offerId = input.offerId?.trim()
   if (!offerId) return { error: '예약 링크를 찾을 수 없습니다.' }
 
   const supabase = await createClient()
-  const { data: offer, error: offerError } = await supabase
+  let memberColumnAvailable = true
+  let offerResult = await supabase
     .from('booking_offers')
-    .select('id, token, note, instructor_id, status')
+    .select('id, token, note, instructor_id, status, member_id')
     .eq('id', offerId)
     .eq('created_by', user.id)
     .maybeSingle()
+
+  if (offerResult.error && isMissingMemberColumnError(offerResult.error)) {
+    memberColumnAvailable = false
+    offerResult = await supabase
+      .from('booking_offers')
+      .select('id, token, note, instructor_id, status')
+      .eq('id', offerId)
+      .eq('created_by', user.id)
+      .maybeSingle()
+  }
+
+  const offer = offerResult.data as {
+    id: string
+    token: string
+    note: string | null
+    instructor_id: string | null
+    status: string
+    member_id?: string | null
+  } | null
+  const offerError = offerResult.error
 
   if (offerError) {
     if (isMissingTableError(offerError)) return { error: TABLE_HINT }
@@ -528,6 +836,25 @@ export async function updateBookingOffer(input: {
       .maybeSingle()
     if (!picked) return { error: '담당 강사를 찾을 수 없습니다.' }
     nextInstructorId = picked.id
+  }
+
+  const prevMemberId = memberColumnAvailable ? offer.member_id ?? null : null
+  let nextMemberId = prevMemberId
+  if (input.memberId !== undefined) {
+    const requestedMemberId = input.memberId?.trim() || ''
+    if (requestedMemberId) {
+      if (!memberColumnAvailable) return { error: BOOKING_MEMBER_COLUMN_HINT }
+      const staff = await createStaffDataClient()
+      const { data: pickedMember } = await staff
+        .from('members')
+        .select('id')
+        .eq('id', requestedMemberId)
+        .maybeSingle()
+      if (!pickedMember) return { error: '회원을 찾을 수 없습니다.' }
+      nextMemberId = pickedMember.id
+    } else {
+      nextMemberId = null
+    }
   }
 
   const { data: existingRows, error: slotsError } = await supabase
@@ -575,10 +902,16 @@ export async function updateBookingOffer(input: {
   const prevInstructorId = offer.instructor_id ?? null
   const nextNote = input.note?.trim() || null
 
-  // ① 메모·담당 강사 먼저 저장 (실패하면 슬롯은 그대로)
+  const offerPatch: Record<string, unknown> = {
+    note: nextNote,
+    instructor_id: nextInstructorId,
+  }
+  if (memberColumnAvailable) offerPatch.member_id = nextMemberId
+
+  // ① 메모·담당 강사(·지정 회원) 먼저 저장 (실패하면 슬롯은 그대로)
   const { error: updateOfferError } = await supabase
     .from('booking_offers')
-    .update({ note: nextNote, instructor_id: nextInstructorId })
+    .update(offerPatch)
     .eq('id', offer.id)
     .eq('created_by', user.id)
   if (updateOfferError) {
@@ -587,9 +920,14 @@ export async function updateBookingOffer(input: {
   }
 
   const revertOffer = async () => {
+    const revertPatch: Record<string, unknown> = {
+      note: prevNote,
+      instructor_id: prevInstructorId,
+    }
+    if (memberColumnAvailable) revertPatch.member_id = prevMemberId
     const { error } = await supabase
       .from('booking_offers')
-      .update({ note: prevNote, instructor_id: prevInstructorId })
+      .update(revertPatch)
       .eq('id', offer.id)
       .eq('created_by', user.id)
     if (error) console.error('updateBookingOffer revert offer:', error)
@@ -652,6 +990,40 @@ export async function updateBookingOffer(input: {
   return { ok: true, token: offer.token, url: buildBookingOfferUrl(offer.token) }
 }
 
+type BookingOfferMemberRow = {
+  id: string
+  name: string
+  age: number | null
+  birth_date: string | null
+  remaining_sessions: number | null
+  phone: string | null
+  parent_phone: string | null
+}
+
+/** 공개 예약 링크에 지정된 회원 — 연락처는 서버에서만 쓰고 화면에는 내리지 않는다 */
+async function loadBookingOfferMemberRow(
+  admin: ReturnType<typeof createServiceRoleClient>,
+  memberId: string,
+): Promise<BookingOfferMemberRow | null> {
+  const primary = await admin
+    .from('members')
+    .select('id, name, age, birth_date, remaining_sessions, phone, parent_phone')
+    .eq('id', memberId)
+    .maybeSingle()
+  if (primary.data) return primary.data as BookingOfferMemberRow
+  if (primary.error) {
+    const fallback = await admin
+      .from('members')
+      .select('id, name, age, birth_date, phone, parent_phone')
+      .eq('id', memberId)
+      .maybeSingle()
+    if (fallback.data) {
+      return { ...(fallback.data as Omit<BookingOfferMemberRow, 'remaining_sessions'>), remaining_sessions: null }
+    }
+  }
+  return null
+}
+
 export async function getPublicBookingOffer(
   token: string,
 ): Promise<PublicBookingOffer | null> {
@@ -659,11 +1031,30 @@ export async function getPublicBookingOffer(
   if (!trimmed) return null
 
   const admin = createServiceRoleClient()
-  const { data: offer, error } = await admin
+  let offerResult = await admin
     .from('booking_offers')
-    .select('id, token, note, status, expires_at')
+    .select('id, token, note, status, expires_at, member_id')
     .eq('token', trimmed)
     .maybeSingle()
+
+  if (offerResult.error && isMissingMemberColumnError(offerResult.error)) {
+    // 회원 지정 컬럼 마이그레이션 전 DB — 일반 예약 링크로 그대로 동작
+    offerResult = await admin
+      .from('booking_offers')
+      .select('id, token, note, status, expires_at')
+      .eq('token', trimmed)
+      .maybeSingle()
+  }
+
+  const offer = offerResult.data as {
+    id: string
+    token: string
+    note: string | null
+    status: string
+    expires_at: string | null
+    member_id?: string | null
+  } | null
+  const error = offerResult.error
 
   if (error || !offer) {
     if (error && !isMissingTableError(error)) {
@@ -675,6 +1066,24 @@ export async function getPublicBookingOffer(
   const expired = Boolean(
     offer.expires_at && new Date(offer.expires_at).getTime() < Date.now(),
   )
+
+  let member: PublicBookingMember | null = null
+  if (offer.member_id) {
+    const memberRow = await loadBookingOfferMemberRow(admin, offer.member_id)
+    if (memberRow) {
+      const { age } = resolveMemberAgeAndBirthDate(memberRow.birth_date, memberRow.age)
+      member = {
+        name: memberRow.name,
+        age,
+        birthYear: bookingMemberBirthYear(memberRow.birth_date),
+        remainingSessions:
+          typeof memberRow.remaining_sessions === 'number' && Number.isFinite(memberRow.remaining_sessions)
+            ? memberRow.remaining_sessions
+            : null,
+        phoneRequired: !pickUsablePhone(memberRow.phone, memberRow.parent_phone),
+      }
+    }
+  }
 
   const { data: slots } = await admin
     .from('booking_offer_slots')
@@ -706,6 +1115,7 @@ export async function getPublicBookingOffer(
     status: offer.status as 'open' | 'closed',
     expired,
     slots: visible,
+    member,
   }
 }
 
@@ -722,8 +1132,10 @@ export async function submitPublicBooking(input: {
   slotId?: string
   /** 여러 날짜·시간 한 번에 예약 (2건 이상) */
   slotIds?: string[]
-  name: string
-  phone: string
+  /** 일반 링크에서 입력한 이름 — 지정 회원 링크면 회원 저장값을 쓴다 */
+  name?: string
+  /** 일반 링크 연락처 · 지정 회원 링크에서 회원 연락처가 없을 때만 */
+  phone?: string
   age?: string
 }): Promise<{
   ok?: true
@@ -736,31 +1148,37 @@ export async function submitPublicBooking(input: {
   reservationIds?: string[]
 }> {
   const token = input.token?.trim()
-  const name = input.name?.trim() ?? ''
-  const phoneRaw = input.phone?.trim() ?? ''
-  const phone = normalizePhone(phoneRaw)
-  const ageRaw = input.age?.trim() ?? ''
-  const age = ageRaw ? Number(ageRaw.replace(/[^\d]/g, '')) : null
 
   if (!token) return { error: '잘못된 예약 링크입니다.' }
   const resolvedSlotIds = resolveBookingSlotIds(input.slotId, input.slotIds)
   if ('error' in resolvedSlotIds) return { error: resolvedSlotIds.error }
   const slotIds = resolvedSlotIds.ids
-  if (!name || name.length > 40) return { error: '이름을 올바르게 입력해 주세요.' }
-  if (phone.length < 10 || phone.length > 11) {
-    return { error: '연락처를 올바르게 입력해 주세요.' }
-  }
-  if (ageRaw && (age == null || Number.isNaN(age) || age < 1 || age > 100)) {
-    return { error: '나이(만)를 올바르게 입력해 주세요.' }
-  }
 
   const admin = createServiceRoleClient()
 
-  const { data: offer, error: offerError } = await admin
+  let offerResult = await admin
     .from('booking_offers')
-    .select('id, status, expires_at, created_by, instructor_id')
+    .select('id, status, expires_at, created_by, instructor_id, member_id')
     .eq('token', token)
     .maybeSingle()
+
+  if (offerResult.error && isMissingMemberColumnError(offerResult.error)) {
+    offerResult = await admin
+      .from('booking_offers')
+      .select('id, status, expires_at, created_by, instructor_id')
+      .eq('token', token)
+      .maybeSingle()
+  }
+
+  const offer = offerResult.data as {
+    id: string
+    status: string
+    expires_at: string | null
+    created_by: string | null
+    instructor_id: string | null
+    member_id?: string | null
+  } | null
+  const offerError = offerResult.error
 
   if (offerError) {
     if (isMissingTableError(offerError)) return { error: TABLE_HINT }
@@ -771,6 +1189,35 @@ export async function submitPublicBooking(input: {
   if (offer.status !== 'open') return { error: '마감된 예약 링크입니다.' }
   if (offer.expires_at && new Date(offer.expires_at).getTime() < Date.now()) {
     return { error: '만료된 예약 링크입니다.' }
+  }
+
+  // 지정 회원 링크 — 이름·나이·연락처는 회원 저장값을 쓰고, 받는 분은 시간만 고른다
+  let linkedMemberId: string | null = null
+  let memberName: string | null = null
+  let memberPhone = ''
+  let memberAge: number | null = null
+  if (offer.member_id) {
+    const memberRow = await loadBookingOfferMemberRow(admin, offer.member_id)
+    if (memberRow) {
+      linkedMemberId = memberRow.id
+      memberName = memberRow.name?.trim() || null
+      memberPhone = pickUsablePhone(memberRow.phone, memberRow.parent_phone)
+      memberAge = resolveMemberAgeAndBirthDate(memberRow.birth_date, memberRow.age).age
+    }
+  }
+
+  const name = memberName ?? (input.name?.trim() ?? '')
+  const phoneRaw = memberPhone || (input.phone?.trim() ?? '')
+  const phone = normalizePhone(phoneRaw)
+  const ageRaw = memberName ? '' : input.age?.trim() ?? ''
+  const age = memberName ? memberAge : ageRaw ? Number(ageRaw.replace(/[^\d]/g, '')) : null
+
+  if (!name || name.length > 40) return { error: '이름을 올바르게 입력해 주세요.' }
+  if (phone.length < 10 || phone.length > 11) {
+    return { error: '연락처를 올바르게 입력해 주세요.' }
+  }
+  if (!memberName && ageRaw && (age == null || Number.isNaN(age) || age < 1 || age > 100)) {
+    return { error: '나이(만)를 올바르게 입력해 주세요.' }
   }
 
   // 선택한 슬롯 전부를 이 링크(offer) 소속으로 한 번에 읽는다 — 다른 링크의 슬롯 id 가 섞여도 걸러진다
@@ -858,7 +1305,7 @@ export async function submitPublicBooking(input: {
       const { data: lesson, error } = await admin
         .from('lessons')
         .insert({
-          member_id: null,
+          member_id: linkedMemberId,
           instructor_id: offer.instructor_id,
           lesson_date: slot.date,
           start_time: slot.time,
