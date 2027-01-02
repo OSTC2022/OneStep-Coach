@@ -5,7 +5,7 @@
  * 검증 목적
  *  ① 지정 회원 표시 — 이름 · 나이/생년(데이터 있는 값만) · 남은 세션 N회
  *  ② 값이 없으면 그 항목만 빼고, 순서·구분자(' · ')는 그대로
- *  ③ 링크 만료·재요청 짧은 안내문과 복사 문구(첫 줄 링크 그대로)
+ *  ③ 링크 만료·재요청 안내문, 링크 복사(순수 URL)·안내문 복사(인사말+빈 줄+URL+안내문), 공개 예약 화면 상단 인사 상수
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -20,6 +20,9 @@ import {
 import {
   BOOKING_LINK_EXPIRED_NOTICE,
   BOOKING_LINK_EXPIRY_NOTICE,
+  BOOKING_PAGE_GREETING_DESC,
+  BOOKING_PAGE_GREETING_TITLE,
+  buildBookingLinkCopyText,
   buildBookingLinkShareText,
 } from '../lib/booking-offer-copy.ts'
 
@@ -72,12 +75,49 @@ test('만료·재요청 안내문은 짧고, 만료 화면 문구도 있다', ()
   assert.ok(BOOKING_LINK_EXPIRED_NOTICE.length <= 40)
 })
 
-test('복사 문구 — 첫 줄 링크 그대로 + 둘째 줄 안내문', () => {
+test('링크 복사 값 — 예약 링크 주소만 (안내문·줄바꿈 없음)', () => {
+  const url = 'https://onesteptc.com/book/abc123'
+  assert.equal(buildBookingLinkCopyText(url), url)
+  assert.equal(buildBookingLinkCopyText(`  ${url}  `).trim(), url)
+  assert.equal(buildBookingLinkCopyText(`  ${url}  `), url)
+  assert.equal(buildBookingLinkCopyText('   '), '')
+  // 안내문·줄바꿈이 클립보드 값에 섞이지 않는다
+  assert.equal(buildBookingLinkCopyText(url).includes(BOOKING_LINK_EXPIRY_NOTICE), false)
+  assert.equal(buildBookingLinkCopyText(url).includes('\n'), false)
+})
+
+test('안내문 복사 값 — 인사말 + 빈 줄로 독립된 URL (만료 안내 없음)', () => {
   const url = 'https://onesteptc.com/book/abc123'
   assert.equal(
     buildBookingLinkShareText(url),
-    `${url}\n${BOOKING_LINK_EXPIRY_NOTICE}`,
+    [
+      '원스텝 수업 예약 링크 안내드립니다.',
+      '원하시는 날짜와 시간을 선택해 예약을 진행해 주세요.',
+      '',
+      url,
+    ].join('\n'),
   )
-  assert.equal(buildBookingLinkShareText(`  ${url}  `).split('\n')[0], url)
+  // URL 줄은 앞뒤가 빈 줄로 완전히 떼어져 있다 — 카톡·문자에서 링크가 깨지지 않는다
+  const blocks = buildBookingLinkShareText(url).split('\n\n')
+  assert.equal(blocks.length, 2)
+  assert.equal(blocks[1], url)
+  assert.equal(blocks[1].includes(' '), false)
+  // 만료 안내문은 화면 내부 전용 — 안내문 복사 값에 넣지 않는다
+  assert.equal(buildBookingLinkShareText(url).includes('※'), false)
+  assert.equal(buildBookingLinkShareText(url).includes(BOOKING_LINK_EXPIRY_NOTICE), false)
+  assert.equal(buildBookingLinkShareText(`  ${url}  `), buildBookingLinkShareText(url))
   assert.equal(buildBookingLinkShareText('   '), '')
+})
+
+test('공개 예약 화면 상단 인사 — 사이트 화면 전용 상수', () => {
+  assert.equal(BOOKING_PAGE_GREETING_TITLE, '원스텝 수업 예약 링크 안내드립니다.')
+  assert.equal(
+    BOOKING_PAGE_GREETING_DESC,
+    '원하시는 날짜와 시간을 선택해 예약을 진행해 주세요.',
+  )
+  const url = 'https://onesteptc.com/book/abc123'
+  // 상단 인사는 사이트 화면에만 — 링크 복사(순수 URL)에는 들어가지 않는다
+  assert.equal(buildBookingLinkCopyText(url), url)
+  assert.equal(buildBookingLinkCopyText(url).includes(BOOKING_PAGE_GREETING_TITLE), false)
+  assert.equal(buildBookingLinkCopyText(url).includes(BOOKING_PAGE_GREETING_DESC), false)
 })
