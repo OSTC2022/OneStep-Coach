@@ -13,6 +13,8 @@ import {
 import { addExdateToRecurrence } from '@/lib/calendar-recurrence/expand-lessons'
 import {
   filterOccurrenceRowsForGoogleCancel,
+  findActiveSlotSiblingRows,
+  isCancelledEventStaleByLessonId,
   isRowOwnedByOtherGoogleEvent,
 } from '@/lib/google-calendar/cancel-guard'
 import {
@@ -1203,6 +1205,121 @@ async function findLessonForGoogleCancellation(
   return null
 }
 
+type CancelSlotCandidateRow = {
+  id: string
+  lesson_date?: string | null
+  start_time?: string | null
+  member_id?: string | null
+  title?: string | null
+  event_type?: string | null
+  event_status?: string | null
+  attendance_status?: string | null
+  google_event_id?: string | null
+  google_calendar_id?: string | null
+  session_deducted?: boolean | null
+  sync_origin?: string | null
+  member?: { name?: string | null } | Array<{ name?: string | null }> | null
+}
+
+/**
+ * 취소된 Google 이벤트와 같은 (날짜, 시작시각, 회원) 슬롯에
+ * '취소 이벤트 자신의 행이 아닌' 다른 활성 수업이 살아 있는지 DB에서 확인한다.
+ * (강사 변경 exception이 다른 onestepLessonId로 살아 있을 때 옛 반복 회차 취소가 덮어쓰지 않게)
+ */
+async function findActiveSlotSiblingForCancel(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  event: GoogleCalendarEvent,
+  existing: ExistingLesson | null,
+): Promise<{ id: string } | null> {
+  const schedule = parseGoogleEventDateTime({
+    ...event,
+    start: event.originalStartTime ?? event.start,
+  })
+  if (!schedule?.lessonDate || !schedule.startTime) return null
+
+  let memberId: string | null = existing?.member_id ?? null
+  let memberName: string | null = event.summary?.trim()
+    ? normalizeGoogleEventTitle(event.summary)
+    : null
+
+  if (event.recurringEventId && (!memberId || !memberName)) {
+    const masterId = await resolveMasterIdByGoogleRecurringEventId(
+      supabase,
+      event.recurringEventId,
+    )
+    if (masterId) {
+      const { data: master } = await supabase
+        .from('lessons')
+        .select('member_id, title')
+        .eq('id', masterId)
+        .maybeSingle()
+      if (master) {
+        memberId = memberId ?? ((master.member_id as string | null) ?? null)
+        if (!memberName && master.title) memberName = String(master.title)
+      }
+    }
+  }
+  if (!memberId && !memberName) return null
+
+  const { data, error } = await supabase
+    .from('lessons')
+    .select(
+      'id, lesson_date, start_time, member_id, title, event_type, event_status, attendance_status, google_event_id, google_calendar_id, session_deducted, sync_origin, member:members(name)',
+    )
+    .eq('lesson_date', schedule.lessonDate)
+    .limit(400)
+
+  if (error) {
+    console.warn('[google-calendar] active slot sibling lookup failed:', error.message)
+    return null
+  }
+
+  const rows = ((data ?? []) as CancelSlotCandidateRow[]).map((row) => {
+    const member = Array.isArray(row.member) ? row.member[0] : row.member
+    return { ...row, member_name: member?.name ?? null }
+  })
+
+  const siblings = findActiveSlotSiblingRows(
+    rows,
+    {
+      lessonDate: schedule.lessonDate,
+      startTime: schedule.startTime,
+      memberId,
+      memberName,
+    },
+    {
+      cancelledEventId: event.id ?? null,
+      cancelledLessonId: googleEventLessonId(event),
+    },
+  )
+  return siblings[0] ?? null
+}
+
+async function loadLessonCancelLinkState(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  lessonId: string,
+): Promise<{
+  id: string
+  google_event_id: string | null
+  event_type: string | null
+  event_status: string | null
+  attendance_status: string | null
+} | null> {
+  const { data, error } = await supabase
+    .from('lessons')
+    .select('id, google_event_id, event_type, event_status, attendance_status')
+    .eq('id', lessonId)
+    .maybeSingle()
+  if (error || !data?.id) return null
+  return {
+    id: String(data.id),
+    google_event_id: (data.google_event_id as string | null) ?? null,
+    event_type: (data.event_type as string | null) ?? null,
+    event_status: (data.event_status as string | null) ?? null,
+    attendance_status: (data.attendance_status as string | null) ?? null,
+  }
+}
+
 async function applyGoogleEventCancellation(
   supabase: ReturnType<typeof createServiceRoleClient>,
   event: GoogleCalendarEvent,
@@ -1229,6 +1346,43 @@ async function applyGoogleEventCancellation(
 
   if (protectsMaster) {
     return 'skipped'
+  }
+
+  const isSeriesCancellation =
+    existing?.event_type === 'recurring_master' || isGoogleRecurringMaster(event)
+
+  if (!isSeriesCancellation) {
+    // 에코 가드 ①: 오래된 onestepLessonId 기준 삭제 이벤트 무시
+    if (linkedLessonId && existing?.id !== linkedLessonId) {
+      const linkedLesson = await loadLessonCancelLinkState(supabase, linkedLessonId)
+      if (
+        isCancelledEventStaleByLessonId({
+          eventLessonId: linkedLessonId,
+          eventId: event.id,
+          matchedOwnRow: Boolean(existing && existing.google_event_id === event.id),
+          linkedLesson,
+        })
+      ) {
+        console.warn('[google-calendar] cancel skipped: stale lessonId echo', {
+          eventId: event.id,
+          eventLessonId: linkedLessonId,
+          linkedGoogleEventId: linkedLesson?.google_event_id ?? null,
+        })
+        return 'skipped'
+      }
+    }
+
+    // 에코 가드 ②: 같은 (날짜·시작시각·회원) 슬롯에 다른 활성 수업(예: 강사 변경 exception)이 살아 있으면
+    // 옛 반복 회차 취소·삭제·EXDATE 를 적용하지 않는다.
+    const sibling = await findActiveSlotSiblingForCancel(supabase, event, existing)
+    if (sibling) {
+      console.warn('[google-calendar] cancel skipped: active slot sibling exists', {
+        eventId: event.id,
+        siblingLessonId: sibling.id,
+        recurringEventId: event.recurringEventId ?? null,
+      })
+      return 'skipped'
+    }
   }
 
   if (event.recurringEventId) {

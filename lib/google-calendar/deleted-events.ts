@@ -119,6 +119,35 @@ export async function recordGoogleAppDeletions(
   }
 }
 
+/**
+ * 앱이 스스로 지운 Google 이벤트(캘린더 이동 후 원본 삭제·중복 정리)의 에코 웹훅을 무시하기 위한 기록.
+ * lesson_id 는 실제 레슨 id가 아닌 `selfdel:<eventId>` 라서 어떤 수업도 차단하지 않고,
+ * event id 로만 취소 이벤트를 무시한다.
+ */
+export async function recordGoogleSelfDeletedEvents(
+  events: Array<{ googleEventId?: string | null; googleCalendarId?: string | null }>,
+): Promise<void> {
+  const records = (events ?? [])
+    .map((item) => {
+      const googleEventId = item.googleEventId?.trim() ?? ''
+      return {
+        lessonId: googleEventId ? `selfdel:${googleEventId}` : '',
+        googleEventId,
+        googleCalendarId: item.googleCalendarId ?? null,
+      }
+    })
+    .filter((item) => item.lessonId && item.googleEventId)
+  if (!records.length) return
+  try {
+    await recordGoogleAppDeletions(records)
+  } catch (error) {
+    console.warn(
+      '[google-calendar] self-delete tombstone write failed:',
+      error instanceof Error ? error.message : error,
+    )
+  }
+}
+
 function addFallbackRow(
   index: GoogleAppDeletionIndex,
   row: { lesson_id?: string | null; google_event_id?: string | null; last_error?: string | null },
