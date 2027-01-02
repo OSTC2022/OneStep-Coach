@@ -4,6 +4,7 @@ import { getRunningPortalMemberForCurrentUser } from '@/lib/actions/staff-runnin
 import {
   GARMIN_AUTHORIZE_URL,
   GARMIN_REDIRECT_URI,
+  GARMIN_OAUTH_COOKIE_MAX_AGE,
   getBoosterSiteUrl,
   getGarminClientCredentials,
   isGarminConfigured,
@@ -14,6 +15,7 @@ import {
   createGarminCodeVerifier,
   createGarminOAuthState,
 } from '@/lib/garmin/pkce'
+import { sealGarminOAuthState } from '@/lib/garmin/oauth-state'
 import { buildLoginRedirectUrl } from '@/lib/auth/safe-next-path'
 import { getCrewMemberForBoosterLink } from '@/lib/garmin/booster-bridge'
 
@@ -60,15 +62,27 @@ async function handleBoosterConnect(request: NextRequest) {
   const crewMember = await getCrewMemberForBoosterLink(memberId, linkToken)
   if (!crewMember) return fail('invalid_member_link')
 
+  let clientSecret = ''
   try {
-    getGarminClientCredentials()
+    clientSecret = getGarminClientCredentials().clientSecret
   } catch {
     return fail('not_configured')
   }
 
-  const state = createGarminOAuthState()
   const codeVerifier = createGarminCodeVerifier()
   const codeChallenge = createGarminCodeChallenge(codeVerifier)
+  // state 자체에 크루원 연동 정보를 봉인한다 — 가민 동의가 다른 앱/브라우저(Safari 등)를 거쳐 돌아와
+  // 콜백 시점에 OAuth 쿠키(state·verifier·mode)가 사라져도 원스텝 로그인으로 튕기지 않고
+  // 크루원 가민 연결로 이어지게 한다. (위조 불가 · 10분 만료 · code_verifier 는 암호문)
+  const state = sealGarminOAuthState(
+    {
+      mode: 'booster',
+      boosterMemberId: crewMember.id,
+      codeVerifier,
+      expiresAt: Math.floor(Date.now() / 1000) + GARMIN_OAUTH_COOKIE_MAX_AGE,
+    },
+    clientSecret,
+  )
 
   const response = NextResponse.redirect(buildGarminAuthorizeUrl(state, codeChallenge))
   applyGarminOAuthCookies(response, {
